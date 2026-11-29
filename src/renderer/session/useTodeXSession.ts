@@ -768,8 +768,9 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
   const agentPresetsByIdRef = useRef(agentPresetsById);
   agentPresetsByIdRef.current = agentPresetsById;
   const agentPresetLoadsRef = useRef(new Map<string, number>());
-  const loadAgentPresetsFor = useCallback((backendId: string, children: readonly ConversationManifest[]) => {
-    const missing = children.some((child) => child.agentPreset && !agentPresetsByIdRef.current[child.agentPreset.id]);
+  /** Loads `backendId`'s presets when one of `presetIds` is not known yet. */
+  const loadAgentPresetsFor = useCallback((backendId: string, presetIds: readonly (string | undefined)[]) => {
+    const missing = presetIds.some((id) => id && !agentPresetsByIdRef.current[id]);
     const last = agentPresetLoadsRef.current.get(backendId) ?? 0;
     if (!missing || Date.now() - last < 60_000) return;
     const profile = profileFor(backendId);
@@ -785,7 +786,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
   }, []);
   const takeAgentCallChildren = useCallback((backendId: string, manifests: ConversationManifest[]): ConversationManifest[] => {
     const children = manifests.filter((manifest) => manifest.parentConversationId);
-    loadAgentPresetsFor(backendId, children);
+    loadAgentPresetsFor(backendId, children.map((child) => child.agentPreset?.id));
     setAgentCallChildrenByBackend((current) => {
       const previous = current[backendId] ?? [];
       const same = previous.length === children.length && previous.every((item, index) => {
@@ -2421,6 +2422,8 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     }
     if (projected?.agentCalls !== state.agentCalls) {
       setAgentCallsByConversation((current) => ({ ...current, [localId]: state.agentCalls }));
+      // A call that just started from a preset draws its avatar at once.
+      loadAgentPresetsFor(backendIdForConversation(localId), state.agentCalls.map((call) => call.presetId));
     }
     setMemoryEntriesByConversation((current) => current[localId] === state.memoryEntries ? current : { ...current, [localId]: state.memoryEntries });
     if (projected?.usageRecords !== state.usageRecords) {
