@@ -820,6 +820,34 @@ function replay(journal: Journal, query: URLSearchParams) {
 }
 
 /** `GET /v2/conversations/{id}/turns`, as the daemon pages it. */
+/** Conversations whose finished turns have workspace checkpoints in the
+ * demo: just the design-tokens sync, so other replies keep their actions. */
+const DEMO_CHECKPOINTED = new Set(['2d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f6a']);
+
+function demoCheckpoints(journal: Journal) {
+  if (!DEMO_CHECKPOINTED.has(journal.manifest.id)) return [];
+  return journal.events
+    .filter((event) => event.type === 'turn.completed')
+    .map((event) => {
+      const turnId = String((event.payload as Record<string, unknown>).turnId ?? '');
+      return { checkpointId: turnId, kind: 'turn', turnId, createdAt: event.time, terminal: 'turn.completed', skippedCount: 1 };
+    });
+}
+
+function demoCheckpointPreview(checkpointId: string) {
+  return {
+    checkpointId,
+    changes: [
+      { path: 'packages/tokens/dist/tokens.css', change: 'modify' },
+      { path: 'packages/tokens/src/dark.css', change: 'modify' },
+      { path: 'reports/contrast.md', change: 'delete' },
+    ],
+    totalChanges: 3,
+    skipped: [{ path: 'design/export.fig', reason: 'tooLarge' }],
+    skippedCount: 1,
+  };
+}
+
 function turns(journal: Journal, query: URLSearchParams) {
   const prompts = journal.events.filter((event) => event.type === 'message.created'
     && ['user', 'human'].includes(String((event.payload as Record<string, unknown>).role)));
@@ -1023,7 +1051,7 @@ function route(request: SecureRequest): SecureResponse {
       case '/v2/transport-policy':
         return json({ requiredProtocol: 'none' });
       case '/v2/version':
-        return json({ name: 'todex-agentd', version: demoBackendVersion, data_dir: '/home/demo/.todex-agent', workspace_root: fixtures.DEMO_ROOT, scratch_workspace_root: '/home/demo/.todex-agent/workspace', mesh: 1, meshHub: true });
+        return json({ name: 'todex-agentd', version: demoBackendVersion, data_dir: '/home/demo/.todex-agent', workspace_root: fixtures.DEMO_ROOT, scratch_workspace_root: '/home/demo/.todex-agent/workspace', mesh: 1, meshHub: true, checkpoints: 1 });
       case '/v2/providers':
         return json({ providers: demoClaudeRegionMode() === 'legacy'
           ? fixtures.demoProviders.map(provider => provider.id === 'claude-code'
@@ -1110,6 +1138,13 @@ function route(request: SecureRequest): SecureResponse {
         return json(fixtures.demoGitScan(query.get('workspacePath') ?? ''));
       default:
         break;
+    }
+    const checkpoints = path.match(/^\/v2\/conversations\/([^/]+)\/checkpoints(?:\/([^/]+)\/preview)?$/);
+    if (checkpoints) {
+      const id = decodeURIComponent(checkpoints[1]);
+      const target = journals.get(id);
+      if (!target) return json({ code: 'NOT_FOUND', message: 'conversation not found' }, 404);
+      return json(checkpoints[2] ? demoCheckpointPreview(decodeURIComponent(checkpoints[2])) : { conversationId: id, checkpoints: demoCheckpoints(target) });
     }
     const conversation = path.match(/^\/v2\/conversations\/([^/]+)(\/events|\/turns)?$/);
     const journal = conversation ? journals.get(decodeURIComponent(conversation[1])) : undefined;
@@ -1449,6 +1484,16 @@ class DemoSocket implements SecureSocket {
       } else if (journal) {
         playCannedTurn(journal, String(payload.text ?? ''), smartRun(payload));
         result = { conversationId: journal.manifest.id, status: 'started' };
+      }
+    } else if (message.type === 'conversation.rollback') {
+      const journal = journals.get(String(payload.conversationId));
+      if (journal) {
+        const checkpointId = String(payload.checkpointId ?? '');
+        const mode = payload.mode === 'fork' ? 'fork' : 'filesOnly';
+        const changedFiles = demoCheckpointPreview(checkpointId).totalChanges;
+        // The demo keeps the conversation (no fork) and only notes the rollback.
+        appendDemoEvent(journal, checkpointId, 'checkpoint.restored', { checkpointId, mode: 'filesOnly', undoCheckpointId: 'undo_demo', changedFiles });
+        result = { conversationId: journal.manifest.id, mode, checkpointId, undoCheckpointId: 'undo_demo', changedFiles };
       }
     } else if (message.type === 'conversation.warm') {
       // The demo has no agent processes to start.

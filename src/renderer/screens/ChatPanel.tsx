@@ -11,30 +11,7 @@ import { ScheduleConversationDialog } from '../components/ScheduleConversationDi
 import { RadialMenu, useRadialMenuTrigger, type RadialMenuItem } from '@/components/ui/radial-menu';
 import { useFeatureModes } from '../session/featureToggles';
 import { NoticeToast } from '../components/NoticeToast';
-import {
-  RiArrowDownDoubleLine,
-  RiArrowUpLine,
-  RiAttachment2,
-  RiBarChartBoxLine,
-  RiChat3Line,
-  RiCloseLine,
-  RiCodeSSlashLine,
-  RiCpuLine,
-  RiEditLine,
-  RiGitBranchLine,
-  RiGitMergeLine,
-  RiListCheck2,
-  RiListCheck3,
-  RiRouteLine,
-  RiShieldCheckLine,
-  RiShieldLine,
-  RiSparkling2Line,
-  RiSpeedUpLine,
-  RiSpyLine,
-  RiStopFill,
-  RiTimerLine,
-  RiUploadCloud2Line,
-} from '@remixicon/react';
+import { RiArrowDownDoubleLine, RiArrowGoBackLine, RiArrowUpLine, RiAttachment2, RiBarChartBoxLine, RiChat3Line, RiCloseLine, RiCodeSSlashLine, RiCpuLine, RiEditLine, RiGitBranchLine, RiGitMergeLine, RiListCheck2, RiListCheck3, RiRouteLine, RiShieldCheckLine, RiShieldLine, RiSparkling2Line, RiSpeedUpLine, RiSpyLine, RiStopFill, RiTimerLine, RiUploadCloud2Line } from '@remixicon/react';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import type { ComponentProps, Dispatch, KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, SetStateAction } from 'react';
 import { Focusable, ListBox as AriaListBox, ListBoxItem as AriaListBoxItem, type ListBoxItemRenderProps } from 'react-aria-components';
@@ -72,6 +49,7 @@ import {
   ComposerSendButton,
 } from '../components/chat/ComposerControls';
 import { CopyGlyph, FeedbackButton } from '../components/chat/MessageActions';
+import { RollbackDialog } from '../components/chat/RollbackDialog';
 import { ProcessDisclosure, ProcessStep, ProcessSteps } from '../components/chat/ProcessDisclosure';
 import { ToolCallCard, type ToolCallState } from '../components/chat/ToolCallCard';
 import { PlanReviewCard } from '../components/chat/PlanReviewCard';
@@ -745,12 +723,15 @@ function AgentMessageActions({
   conversationId,
   entry,
   latest,
+  checkpointed,
   session,
 }: {
   conversationId: string;
   entry: { id: string; subtitle: string; at: number; turnId?: string };
   /** The conversation's latest reply: a fork keeps all of the history. */
   latest: boolean;
+  /** The reply's turn has a workspace checkpoint. */
+  checkpointed: boolean;
   session: TodeXSession;
 }) {
   const t = useT();
@@ -763,6 +744,10 @@ function AgentMessageActions({
   const [confirmFork, setConfirmFork] = useState(false);
   // Legacy plaintext history is read-only and can never be forked.
   const readOnly = isReadOnlyConversation(conversation);
+  // A reply whose turn has a workspace checkpoint can be rolled back to:
+  // through a fork where the agent can fork there, else files only.
+  const rollbackMode = !latest && provider?.capabilities.controlActions?.includes('forkAt') === true ? 'fork' : 'filesOnly';
+  const [confirmRollback, setConfirmRollback] = useState(false);
   const records = entry.turnId ? session.usageRecords.filter(record =>
     (record.conversationId === conversationId || record.conversationId === conversation?.v2ConversationId)
     && record.turnId === entry.turnId) : [];
@@ -821,6 +806,19 @@ function AgentMessageActions({
           session.forkConversation(conversationId, entry.turnId);
         }}
       />
+      {checkpointed && !readOnly && !isPrivateConversation(conversation) ? (
+        <>
+          <FeedbackButton icon={RiArrowGoBackLine} label={t('chat.rollbackHere')} onPress={() => setConfirmRollback(true)} />
+          <RollbackDialog
+            isOpen={confirmRollback}
+            onOpenChange={setConfirmRollback}
+            mode={rollbackMode}
+            latest={latest}
+            load={() => session.previewCheckpoint(conversationId, entry.turnId!)}
+            onConfirm={() => session.rollbackConversation(conversationId, entry.turnId!, rollbackMode)}
+          />
+        </>
+      ) : null}
       <FeedbackButton icon={RiBarChartBoxLine} label={t('chat.replyStats')} tooltip={<TurnUsageSummary records={records} />} />
     </div>
   );
@@ -846,6 +844,8 @@ function RowEntrance({ enter, className, children, ...props }: { enter: boolean;
 type ChatTimelineItemProps = {
   item: ChatRenderItem;
   conversationId: string;
+  /** The row's turn has a workspace checkpoint it can be rolled back to. */
+  checkpointed: boolean;
   /** The conversation's agent, as notices about its own work name it. */
   agentName: string;
   thinking: boolean;
@@ -896,6 +896,7 @@ function chatRowItemEqual(prev: ChatRenderItem, next: ChatRenderItem): boolean {
 const ChatTimelineItem = memo(function ChatTimelineItem({
   item,
   conversationId,
+  checkpointed,
   agentName,
   thinking,
   isStreamingGroup,
@@ -1056,6 +1057,14 @@ const ChatTimelineItem = memo(function ChatTimelineItem({
       </p>
     );
   }
+  if (entry.checkpointRestore) {
+    const { mode, changedFiles, inFork } = entry.checkpointRestore;
+    return (
+      <p data-message-id={entry.id} role="note" className="py-1 text-center text-caption-1-regular text-text-tertiary">
+        {t(inFork ? 'chat.rollbackNotice.inFork' : mode === 'fork' ? 'chat.rollbackNotice.fork' : 'chat.rollbackNotice.filesOnly', { count: changedFiles })}
+      </p>
+    );
+  }
   if (entry.providerNotice) {
     return (
       <p data-message-id={entry.id} role="note" title={entry.providerNoticeDetail || entry.subtitle || undefined} className="py-1 text-center text-caption-1-regular text-text-tertiary">
@@ -1119,7 +1128,7 @@ const ChatTimelineItem = memo(function ChatTimelineItem({
         </Markdown>
       )}
       {entry.kind === 'incoming' && isActionable && !isPendingReply
-        ? <AgentMessageActions conversationId={conversationId} entry={entry} latest={isLatestReply} session={session} />
+        ? <AgentMessageActions conversationId={conversationId} entry={entry} latest={isLatestReply} checkpointed={checkpointed} session={session} />
         : null}
       {request ? (
         <div className="flex flex-wrap items-center gap-2">
@@ -1131,6 +1140,7 @@ const ChatTimelineItem = memo(function ChatTimelineItem({
 }, (prev, next) =>
   chatRowItemEqual(prev.item, next.item)
   && prev.conversationId === next.conversationId
+  && prev.checkpointed === next.checkpointed
   && prev.agentName === next.agentName
   && prev.thinking === next.thinking
   && prev.isStreamingGroup === next.isStreamingGroup
@@ -1346,6 +1356,8 @@ export function ChatPanel({ session }: Props) {
     }
     return undefined;
   }, [actionableIncoming, chatEntries]);
+  const checkpointList = conversation?.id ? session.checkpointTurns[conversation.id] : undefined;
+  const checkpointTurnIds = useMemo(() => new Set(checkpointList ?? []), [checkpointList]);
   const sentHistory = useMemo(() => {
     const texts: string[] = [];
     for (const entry of chatEntries) {
@@ -2309,6 +2321,7 @@ export function ChatPanel({ session }: Props) {
                 : undefined}
               isActionable={item.type === 'entry' && actionableIncoming.has(item.entry.id)}
               isLatestReply={item.type === 'entry' && item.entry.id === latestReplyId}
+              checkpointed={item.type === 'entry' && Boolean(item.entry.turnId) && checkpointTurnIds.has(item.entry.turnId!)}
               isPendingReply={item.type === 'entry' && item.entry.id === pendingReplyId}
               markdownComponents={markdownComponents}
               onHydrateGroup={session.hydrateProcessGroup}

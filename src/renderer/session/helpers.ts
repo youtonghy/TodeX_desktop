@@ -125,6 +125,9 @@ export type ServerVersion = {
   /** `1` when conversations carry the owner's shared read position
    * (`readSequence`, TodeX_backend docs/API.md "已读位置"). */
   readSync?: number;
+  /** `1` when the backend snapshots the workspace after each turn and can
+   * roll it back (TodeX_backend docs/API.md "工作区检查点"). */
+  checkpoints?: number;
   /** Where the backend runs; `host` on backends that predate it. */
   deployment: BackendDeployment;
   /** Host ↔ backend folder pairs; empty when the backend publishes none. */
@@ -1079,6 +1082,9 @@ export type TimelineEntry = {
   providerNoticeReviewStatus?: AutoReviewStatus;
   /** A warning's details or config file, an auto-review's rationale. */
   providerNoticeDetail?: string;
+  /** `checkpoint.restored`: the files were rolled back here (protocol
+   * `CheckpointRestoreNotice`). */
+  checkpointRestore?: { mode: 'filesOnly' | 'fork'; changedFiles: number; inFork: boolean };
   /** A plan review's plan text (`@todex/protocol/mobileParity`): the row
    * renders as the plan instead of folding into the work steps. */
   plan?: string;

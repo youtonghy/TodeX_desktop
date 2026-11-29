@@ -42,9 +42,9 @@ import {
 } from '@todex/protocol/agentDesktop';
 import type { AgentCallSession } from '@todex/protocol/agentCalling';
 import { parseFollowUpQueue, type ConversationRuntime, type ExtensionEditorRequest, type FollowUpQueueState } from '@todex/protocol/conversationRuntime';
-import { conversationScheduleFrame, followUpQueueFrame } from '@todex/protocol/conversationCommands';
+import { conversationRollbackFrame, conversationScheduleFrame, followUpQueueFrame } from '@todex/protocol/conversationCommands';
 import { conversationTranscriptMarkdown, fetchConversationTranscriptTail, transcriptEntries } from '@todex/protocol/conversationExport';
-import { canonicalConversationEventType, type ConversationEvent, type ConversationTurnsPage } from '@todex/protocol/v2';
+import { canonicalConversationEventType, type CheckpointPreview, type ConversationEvent, type ConversationTurnsPage, type RollbackMode, type RollbackResult } from '@todex/protocol/v2';
 import { mergeTurnOutline, newestLabeledTurn, newestUnlabeledTurn, type TurnOutline } from '@todex/protocol/turnOutline';
 import { ConversationEventBatcher } from '@todex/protocol/frameBatch';
 import { TerminalStreamStore } from '@todex/protocol/terminalStream';
@@ -538,6 +538,15 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
   const [readSyncBackends, setReadSyncBackends] = useState<Record<string, boolean>>({});
   const readSyncBackendsRef = useRef(readSyncBackends);
   readSyncBackendsRef.current = readSyncBackends;
+  /** Backends whose `/v2/version` reports `checkpoints`: they snapshot the
+   * workspace after each turn, so a reply can be rolled back to. */
+  const [checkpointBackends, setCheckpointBackends] = useState<Record<string, boolean>>({});
+  const checkpointBackendsRef = useRef(checkpointBackends);
+  checkpointBackendsRef.current = checkpointBackends;
+  /** Turns with a workspace checkpoint, by local conversation id; loaded for
+   * the open conversation and after each `checkpoint.*` event. */
+  const [checkpointTurns, setCheckpointTurns] = useState<Record<string, readonly string[]>>({});
+  const loadCheckpointsRef = useRef<(conversationId: string) => void>(() => {});
   /** Reports this device's read positions, one reporter per backend. */
   const readReportersRef = useRef(new Map<string, ReadReporter>());
   useEffect(() => () => {
@@ -742,6 +751,8 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
   const [turnIds, setTurnIds] = useState<Record<string, string>>({});
   const [thinkingConversations, setThinkingConversations] = useState<Record<string, boolean>>({});
   const [gitDiffByConversation, setGitDiffByConversation] = useState<Record<string, GitDiffState>>({});
+  const gitDiffByConversationRef = useRef(gitDiffByConversation);
+  gitDiffByConversationRef.current = gitDiffByConversation;
   const [selectedGitRepoByWorkspace, setSelectedGitRepoByWorkspace] = useState<Record<string, string>>({});
   const [terminalById, setTerminalById] = useState<Record<string, TerminalClientState>>({});
   // Output goes with the terminal records evicted or removed.
@@ -2459,6 +2470,12 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
         applySmartPhaseEvent(localId, event.sequence, live.has(event.sequence), 'execute');
       }
       if (type === 'turn.completed') finishSmartRun(localId, event.sequence, turnId);
+      // A new checkpoint (or a rollback) changes which replies can be rolled
+      // back to; only news for the open conversation is fetched.
+      if ((type === 'checkpoint.created' || type === 'checkpoint.restored')
+        && (!recovering || live.has(event.sequence)) && localId === activeConversationRef.current) {
+        loadCheckpointsRef.current(localId);
+      }
       if (type === 'provider.event' && data.providerMethod === 'plan_reentered') applySmartPhaseEvent(localId, event.sequence, live.has(event.sequence), 'plan');
       if (type === 'followups.updated') {
         // The daemon's queue after a failure tells whether it continues the
@@ -3850,6 +3867,8 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       patchLinkStatus(backendId, { serverVersion: json });
       const readSync = json.readSync === 1;
       setReadSyncBackends((current) => (Boolean(current[backendId]) === readSync ? current : { ...current, [backendId]: readSync }));
+      const checkpoints = json.checkpoints === 1;
+      setCheckpointBackends((current) => (Boolean(current[backendId]) === checkpoints ? current : { ...current, [backendId]: checkpoints }));
       terminalSnapshotRef.current.set(backendId, (json.terminalSnapshot ?? 0) >= 1);
       noteTerminalReplayRef.current(backendId, (json.terminalReplay ?? 0) >= 1);
     } catch (error) {
@@ -5937,6 +5956,37 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     // A draft without an agent only has its local title.
   }, [getConversationContext, updateConversation, v2ApiForConversation]);
 
+  /** Lists and opens `forkId`, a fork of `conversation` the backend just
+   * made, with the source's settings. */
+  const adoptForkedConversation = useCallback(async (
+    conversation: ConversationRecord,
+    workspace: { id: string },
+    forkId: string,
+    forkTitle = t('sess.forkTitle', { title: conversation.title || t('sess.conversation') }),
+  ) => {
+    // The fork lives on the source conversation's backend; its sealed
+    // title is decrypted, else the title this device asked for stays.
+    const backendId = backendIdForConversation(conversation.id);
+    bumpManifestEpoch(backendId);
+    const fetched = await withDecryptedManifest(backendId, await v2ApiForConversation(conversation.id).getConversation(forkId));
+    if (!fetched.title) historyEncryptionRef.current?.rememberTitle(backendId, fetched, forkTitle);
+    const created = fetched.title ? fetched : { ...fetched, title: forkTitle };
+    const record = { ...conversationFromManifest(created, workspace.id), backendConnectionId: conversation.backendConnectionId,
+      model: conversation.model, reasoningEffort: conversation.reasoningEffort,
+      permissionMode: conversation.permissionMode, mode: conversation.mode,
+      // A smart fork plans again; the copied history (up to the fork's
+      // last sequence) holds handoffs that must not move it on.
+      ...(conversation.mode === 'smart' ? { smartPhase: 'plan' as const, smartPhaseSequence: created.lastSequence ?? 0 } : {}) };
+    setConversations((current) => [record, ...current.filter((item) => item.id !== record.id)]);
+    setActiveWorkspaceId(workspace.id);
+    setActiveConversationId(record.id);
+    await recoverConversation(record.id);
+    subscribeV2Conversation(created.id, {
+      afterSequence: conversationRecoveryRef.current?.get(created.id)?.appliedSequence ?? 0,
+      limit: 500,
+    });
+  }, [recoverConversation, subscribeV2Conversation, v2ApiForConversation]);
+
   /** Forks the conversation; with `throughTurnId`, only its history through
    * that finished turn (the provider's `forkAt`). */
   const forkConversation = useCallback((conversationId: string, throughTurnId?: string) => {
@@ -5969,27 +6019,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
             conversationId: conversation.v2ConversationId, title: forkTitle, ...(throughTurnId ? { throughTurnId } : {}),
           } }, 45_000);
           if (typeof result.conversationId !== 'string') throw new Error(t('sess.forkNoId'));
-          // The fork lives on the source conversation's backend; its sealed
-          // title is decrypted, else the title this device asked for stays.
-          const backendId = backendIdForConversation(conversation.id);
-          bumpManifestEpoch(backendId);
-          const fetched = await withDecryptedManifest(backendId, await v2ApiForConversation(conversation.id).getConversation(result.conversationId));
-          if (!fetched.title) historyEncryptionRef.current?.rememberTitle(backendId, fetched, forkTitle);
-          const created = fetched.title ? fetched : { ...fetched, title: forkTitle };
-          const record = { ...conversationFromManifest(created, workspace.id), backendConnectionId: conversation.backendConnectionId,
-            model: conversation.model, reasoningEffort: conversation.reasoningEffort,
-            permissionMode: conversation.permissionMode, mode: conversation.mode,
-            // A smart fork plans again; the copied history (up to the fork's
-            // last sequence) holds handoffs that must not move it on.
-            ...(conversation.mode === 'smart' ? { smartPhase: 'plan' as const, smartPhaseSequence: created.lastSequence ?? 0 } : {}) };
-          setConversations((current) => [record, ...current.filter((item) => item.id !== record.id)]);
-          setActiveWorkspaceId(workspace.id);
-          setActiveConversationId(record.id);
-          await recoverConversation(record.id);
-          subscribeV2Conversation(created.id, {
-            afterSequence: conversationRecoveryRef.current?.get(created.id)?.appliedSequence ?? 0,
-            limit: 500,
-          });
+          await adoptForkedConversation(conversation, workspace, result.conversationId, forkTitle);
         } catch (error) { setLastError(error instanceof Error ? error.message : t('sess.forkFailed')); }
       })();
       return null;
@@ -5997,7 +6027,94 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     // Only an agent conversation the backend holds can be forked.
     setLastError(t('sess.forkUnsupported'));
     return null;
-  }, [getConversationContext, recoverConversation, sendProtocolCommand, settings.serverUrl, settings.deviceSecret, settings.encryptionProtocol, settings.encryptionPublicKey, settings.transportVerified, subscribeV2Conversation]);
+  }, [adoptForkedConversation, getConversationContext, sendProtocolCommand, settings.serverUrl, settings.deviceSecret, settings.encryptionProtocol, settings.encryptionPublicKey, settings.transportVerified]);
+
+  /** Loads which turns of `conversationId` can be rolled back to. */
+  const loadCheckpoints = useCallback((conversationId: string) => {
+    const conversation = stores.conversations.get().find((item) => item.id === conversationId);
+    if (!conversation?.v2ConversationId || isPrivateConversation(conversation)) return;
+    if (!checkpointBackendsRef.current[backendIdForConversation(conversationId)]) return;
+    void v2ApiForConversation(conversationId).conversationCheckpoints(conversation.v2ConversationId)
+      .then((listed) => {
+        const turns = listed.flatMap((checkpoint) => (checkpoint.kind === 'turn' && checkpoint.turnId ? [checkpoint.turnId] : []));
+        setCheckpointTurns((current) => {
+          const previous = current[conversationId];
+          return previous && previous.length === turns.length && previous.every((id, index) => id === turns[index])
+            ? current : { ...current, [conversationId]: turns };
+        });
+      })
+      // The rollback action stays as it was; the next event retries.
+      .catch((error) => console.warn('checkpoint list failed', error instanceof Error ? error.message : error));
+  }, [stores, v2ApiForConversation]);
+  loadCheckpointsRef.current = loadCheckpoints;
+
+  useEffect(() => {
+    if (activeConversationId) loadCheckpoints(activeConversationId);
+  }, [activeConversationId, checkpointBackends, loadCheckpoints]);
+
+  /** What rolling `conversationId` back to `checkpointId` would change now. */
+  const previewCheckpoint = useCallback(async (conversationId: string, checkpointId: string): Promise<CheckpointPreview> => {
+    const conversation = stores.conversations.get().find((item) => item.id === conversationId);
+    if (!conversation?.v2ConversationId) throw new Error(t('sess.forkUnsupported'));
+    return v2ApiForConversation(conversationId).checkpointPreview(conversation.v2ConversationId, checkpointId);
+  }, [stores, v2ApiForConversation]);
+
+  /** Rolls the workspace files back to a checkpoint (`conversation.rollback`);
+   * `fork` continues in a fork through the checkpoint's turn. Resolves with
+   * the backend's result, or null after reporting why it did not happen.
+   * Never resent: a lost answer is reported as unknown. */
+  const rollbackConversation = useCallback(async (
+    conversationId: string,
+    checkpointId: string,
+    mode: RollbackMode,
+    options: { undo?: boolean } = {},
+  ): Promise<RollbackResult | null> => {
+    const context = getConversationContext(conversationId);
+    if (!context) {
+      desktopAlert(t('alert.noConversation'), t('alert.pickThread'));
+      return null;
+    }
+    const { workspace, conversation } = context;
+    if (refuseReadOnlyWrite(conversation) || !conversation.v2ConversationId || isPrivateConversation(conversation)) return null;
+    if (thinkingConversationsRef.current[conversation.id]) {
+      setLastError(t('chat.rollbackBlockedRunning'));
+      return null;
+    }
+    const backendId = backendIdForConversation(conversation.id);
+    let result: RollbackResult;
+    try {
+      result = await sendProtocolCommand({ id: createRequestId('rollback'), ...conversationRollbackFrame(conversation.v2ConversationId, checkpointId, mode) }, 120_000, backendId) as unknown as RollbackResult;
+    } catch (error) {
+      if (error instanceof ProtocolCommandError && error.state === 'unknown') setLastError(t('chat.rollbackUnknown'));
+      else toast.danger(t('chat.rollbackFailed'), { description: error instanceof Error ? error.message : undefined, conversationId: conversation.id });
+      return null;
+    }
+    if (gitDiffByConversationRef.current[conversation.id]) void requestGitDiff(conversation.id);
+    if (options.undo) {
+      toast.info(t('chat.rollbackUndone', { count: result.changedFiles }), { conversationId: conversation.id });
+    } else {
+      toast.success(t('chat.rollbackDone', { count: result.changedFiles }), {
+        conversationId: conversation.id,
+        timeout: 10_000,
+        actionProps: {
+          children: t('chat.rollbackUndo'),
+          onPress: () => void rollbackConversationRef.current(conversation.id, result.undoCheckpointId, 'filesOnly', { undo: true }),
+        },
+      });
+    }
+    if (result.forkedFrom && typeof result.conversationId === 'string') {
+      try {
+        await adoptForkedConversation(conversation, workspace, result.conversationId);
+      } catch (error) {
+        setLastError(error instanceof Error ? error.message : t('sess.forkFailed'));
+      }
+    } else {
+      loadCheckpoints(conversation.id);
+    }
+    return result;
+  }, [getConversationContext, loadCheckpoints, requestGitDiff, sendProtocolCommand, v2ApiForConversation]);
+  const rollbackConversationRef = useRef(rollbackConversation);
+  rollbackConversationRef.current = rollbackConversation;
 
   const removeConversation = useCallback((conversationId: string) => {
     const context = getConversationContext(conversationId);
@@ -7595,6 +7712,8 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       decryptedHistoryReplay,
       ensureConversationAgent,
       forkConversation,
+      previewCheckpoint,
+      rollbackConversation,
       getConversationContext,
       getProviderCommandCatalog,
       sendConversationGoal,
@@ -7980,6 +8099,9 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     cancelAgentCall,
     renameConversation,
     forkConversation,
+    checkpointTurns,
+    previewCheckpoint,
+    rollbackConversation,
     sendConversationGoal,
     removeConversation,
     purgeConversations,

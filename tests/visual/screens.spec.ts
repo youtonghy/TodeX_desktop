@@ -940,6 +940,23 @@ test('fork from an earlier reply', async ({ page, openDemo }) => {
   await expect(page).toHaveScreenshot('fork-from-reply-light.png', { mask: volatile(page) });
 });
 
+// A reply whose turn has a workspace checkpoint can be rolled back to: the
+// dialog previews the files that change and those snapshots leave out, and
+// the rollback leaves one quiet line in the conversation.
+test('roll back to an earlier reply', async ({ page, openDemo }) => {
+  await openDemo('light');
+  await page.getByText('design-tokens', { exact: true }).click();
+  await page.getByText('同步 HeroUI 主题变量').first().click();
+  await page.getByRole('button', { name: '回滚到此处' }).first().click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('packages/tokens/dist/tokens.css')).toBeVisible();
+  await expect(dialog.getByText('design/export.fig')).toBeVisible();
+  await settle(page);
+  await expect(page).toHaveScreenshot('rollback-to-reply-light.png', { mask: volatile(page) });
+  await dialog.getByRole('button', { name: '回滚', exact: true }).click();
+  await expect(page.getByText('工作区文件已回滚（3 个文件）')).toBeVisible();
+});
+
 // End-to-end encrypted history this device cannot read: a turn it holds no
 // key for, and one whose content failed its integrity check, each one quiet
 // line.
