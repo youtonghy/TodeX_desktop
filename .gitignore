@@ -15,3 +15,13 @@ playwright-report/
 # agent tooling
 .pi/
 .claude/
+
+# BoardUI source lives in the private ../TodeX_boardui checkout (README "Development")
+/src/renderer/components/base/
+/src/renderer/components/application/
+/src/renderer/components/foundations/
+/src/renderer/utils/
+/src/renderer/hooks/
+/src/renderer/styles/globals.css
+/src/renderer/styles/theme.css
+/src/renderer/styles/typography.css

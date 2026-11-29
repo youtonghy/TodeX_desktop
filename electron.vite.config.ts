@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig } from 'electron-vite';
 import react from '@vitejs/plugin-react';
@@ -6,6 +7,36 @@ import type { Plugin } from 'vite';
 
 const desktopRoot = import.meta.dirname;
 const buildVersion = process.env.TODEX_BUILD_VERSION?.trim() || 'DEV0.0.0';
+
+/**
+ * BoardUI source is licensed, so it lives in the private sibling checkout
+ * ../TodeX_boardui (README "Development") and the renderer keeps importing it
+ * through '@/components/base/…', '@/utils/cx' and friends.
+ */
+const boardUiRoot = resolve(desktopRoot, '../TodeX_boardui/src');
+if (!existsSync(boardUiRoot)) {
+  throw new Error(`BoardUI source not found at ${boardUiRoot}: clone the private youtonghy/TodeX_boardui next to TodeX_desktop.`);
+}
+const boardUiAliases = Object.fromEntries(
+  ['components/base', 'components/application', 'components/foundations', 'utils', 'hooks'].map((dir) => [
+    `@/${dir}`,
+    resolve(boardUiRoot, dir),
+  ]),
+);
+/** Packages the BoardUI files import: the checkout has no node_modules, so they come from this app's. */
+const boardUiDependencies = [
+  'react',
+  'react-dom',
+  'react-aria-components',
+  '@internationalized/date',
+  '@remixicon/react',
+  '@dnd-kit/core',
+  '@dnd-kit/sortable',
+  '@dnd-kit/utilities',
+  'motion',
+  'recharts',
+  'tailwind-merge',
+];
 
 /**
  * Content Security Policy of the bundled renderer. Scripts only come from the
@@ -78,7 +109,9 @@ export default defineConfig({
     },
     resolve: {
       alias: {
-        // BoardUI components import through '@/…' (see AGENTS.md).
+        // BoardUI components import through '@/…' (see AGENTS.md); its
+        // directories must come before the catch-all '@'.
+        ...boardUiAliases,
         '@': resolve(desktopRoot, 'src/renderer'),
         '@renderer': resolve(desktopRoot, 'src/renderer'),
         '@todex/protocol': resolve(desktopRoot, '../TodeX_protocol/src'),
@@ -88,6 +121,7 @@ export default defineConfig({
         '@noble/post-quantum': resolve(desktopRoot, 'node_modules/@noble/post-quantum'),
         '@react-native-community/netinfo': resolve(desktopRoot, 'src/renderer/stubs/netinfo.ts'),
       },
+      dedupe: boardUiDependencies,
     },
     plugins: [react(), tailwindcss(), rendererCsp],
   },

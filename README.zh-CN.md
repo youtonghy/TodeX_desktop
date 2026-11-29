@@ -174,7 +174,9 @@ Agent 之间可以互相调用：对话中的 Agent 能把任务交给另一个 
 
 ## 开发
 
-需要在本仓库旁边检出 [TodeX_protocol](https://github.com/youtonghy/TodeX_protocol)，并安装 Node.js 22+ 和 pnpm 11+。
+需要在本仓库旁边检出 [TodeX_protocol](https://github.com/youtonghy/TodeX_protocol) 和 TodeX_boardui，并安装 Node.js 22+ 和 pnpm 11+。
+
+界面使用的授权组件库 BoardUI 不在本仓库中。它的源码连同 TodeX 的修改放在私有仓库 `youtonghy/TodeX_boardui`；渲染进程仍以 `@/components/base/…`、`@/components/application/…`、`@/components/foundations/…`、`@/utils/…`、`@/hooks/…` 导入，由 `electron.vite.config.ts` 和 `tsconfig.web.json` 解析到 `../TodeX_boardui/src`。CI 通过只读 deploy key（secret `BOARDUI_REPO_SSH_KEY`）检出它。
 
 ```bash
 pnpm install

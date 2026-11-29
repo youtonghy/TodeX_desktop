@@ -1,11 +1,16 @@
-@import "./globals.css";
+@import "tailwindcss";
+@import "../../../../TodeX_boardui/src/styles/globals.css";
 @import "@xterm/xterm/css/xterm.css";
+@source "../../../../TodeX_boardui/src";
 
 /* ---------------------------------------------------------------------------
  * TodeX on BoardUI
  *
- * globals.css brings Tailwind, the BoardUI theme tokens (theme.css) and the
- * type scale (typography.css). This file adds what the desktop app needs on
+ * BoardUI comes from the private sibling checkout ../TodeX_boardui (README
+ * "Development"): its globals.css brings the theme tokens (theme.css) and the
+ * type scale (typography.css); Tailwind itself is imported here so it
+ * resolves from this app's node_modules, and @source scans the BoardUI
+ * components for their classes. This file adds what the desktop app needs on
  * top: the bundled fonts, a few app tokens that follow the same light/dark
  * semantic pattern, the appearance settings (bold text), prose styles for
  * Markdown and code, and the app-specific component CSS below.
