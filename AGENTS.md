@@ -16,7 +16,7 @@
 
 ## Frontend UI
 
-- All user-facing UI uses BoardUI (React + Tailwind CSS v4, source-owned components). BoardUI is licensed, so its source never goes into this public repository: it lives in the private sibling checkout `../TodeX_boardui` (`youtonghy/TodeX_boardui`, branch `upstream` = files as `bdui add` writes them, `main` = with the TodeX changes; see its README). Import it as before through `@/components/{base,application,foundations}/…`, `@/utils/…` and `@/hooks/…`; `electron.vite.config.ts` and `tsconfig.web.json` map those prefixes into `../TodeX_boardui/src` and everything else under `@/` to `src/renderer/`. So app code must not add files under `src/renderer/{utils,hooks}` or those component folders (they are gitignored here), and a new third-party package imported by BoardUI files must be added to `boardUiDependencies` in `electron.vite.config.ts` and to the `paths` in `tsconfig.web.json`. The always-on BoardUI design rules are in the `boardui:rules` section at the end of this file.
+- All user-facing UI uses BoardUI (React + Tailwind CSS v4, source-owned components). BoardUI is licensed, so its source never goes into this public repository: it lives in the private sibling checkout `../TodeX_boardui` (`youtonghy/TodeX_boardui`, branch `upstream` = files as `bdui add` writes them, `main` = with the TodeX changes; see its README). Import it as before through `@/components/{base,application,foundations}/…`, `@/utils/…` and `@/hooks/…`; `electron.vite.config.ts` and `tsconfig.web.json` map those prefixes into `../TodeX_boardui/src` and everything else under `@/` to `src/renderer/`. So app code must not add files under `src/renderer/{utils,hooks}` or those component folders (they are gitignored here), and a new third-party package imported by BoardUI files must be added to `boardUiDependencies` in `electron.vite.config.ts` and to the `paths` in `tsconfig.web.json`. The BoardUI paths were also purged from this repository's Git history on 2026-11-29 (every commit hash changed), so never push a branch, tag or clone made before that date; re-clone or rebase the work onto the current `main` instead. The always-on BoardUI design rules are in the `boardui:rules` section at the end of this file.
 - Patterns BoardUI does not ship (modal and confirm dialog, action/context menus, toasts, cards, alerts, empty states, spinners, progress/meter bars, scroll areas, combobox, Markdown, code blocks, resizable panels, icon toolbar actions) live in `src/renderer/components/ui/`, built from BoardUI recipes. Extend those or the installed BoardUI components instead of writing one-off lookalikes. HeroUI is no longer used.
 - Every time you build or change frontend UI, invoke the `boardui` skill and query the BoardUI MCP server (`get_component`, `get_usage_examples`, `get_theme`) before writing code. Do not rely on memory of the component APIs.
 - Change BoardUI components in `../TodeX_boardui` on its `main` branch, and push that repository before the client commit that needs it (client CI checks out its `main`). Desktop and web both build from that one checkout. To add a component or take a new BoardUI release, run `scripts/refresh-upstream.sh` there on the `upstream` branch, then merge `upstream` into `main`; never run `bdui add` into this repository. Pro components and templates need a license key, which must come from the `BOARDUI_KEY` system environment variable: pass `--key "$BOARDUI_KEY"`. Never commit, log, echo, or hard-code the key, and never paste its value into commands, files, MCP tool arguments, or messages. If `BOARDUI_KEY` is unavailable, stop before installing Pro items and report the missing variable.
@@ -42,6 +42,8 @@
 TodeX lives in sibling checkouts under the same parent directory:
 
 - `../TodeX_backend` — Rust backend/API server (`docs/API.md` holds the API contract)
+- `../TodeX_protocol` — shared TypeScript protocol layer (`@todex/protocol`), compiled from source by this app
+- `../TodeX_boardui` — private repository with the licensed BoardUI source this app builds from (see Frontend UI); its content must never be copied into this or any other public repository
 - `../TodeX_web` — Web client; the Dual-Client Synchronization rules below apply in both directions
 - `../TodeX_container` — Docker image (`todex-agentd` + agent CLIs) that the clients pair with; its pairing, config-sync and path-mapping flows are described in its `docs/PLAN.md`
 - `../TodeX_native` — Expo / React Native mobile client (HeroUI Native + Pro); not part of the Dual-Client Synchronization rules, but match its behavior to the desktop when a task spans both
@@ -58,7 +60,7 @@ When a task requires it — the Dual-Client Synchronization rules, aligning clie
 ## Git delivery
 
 - Before starting each task, sync with the remote so the work is based on the latest code: `git fetch`, then fast-forward the current branch to its upstream (`git pull --ff-only`), and create any task worktree from the updated branch. If the fast-forward is blocked (diverged history, or uncommitted changes in the same files), do not stash, reset, or rebase the user's work; base the task on the fetched upstream instead (for example, a worktree from `origin/<branch>`) and mention it in the final response.
-- Do every complex task — anything beyond a parameter change or a few localized lines — in a dedicated Git worktree on its own branch, not in the main checkout, which may hold the user's uncommitted work. Install dependencies inside the worktree (`pnpm install`) before running builds or checks.
+- Do every complex task — anything beyond a parameter change or a few localized lines — in a dedicated Git worktree on its own branch, not in the main checkout, which may hold the user's uncommitted work. The worktree's parent directory must mirror the sibling layout: next to it there must be `TodeX_protocol` and `TodeX_boardui` (symlinks to the real checkouts work), plus `TodeX_web` when `pnpm check:sync` matters. Install dependencies inside the worktree (`pnpm install`) before running builds or checks.
 - Hand the result back locally: bring the branch into the main checkout (fast-forward or cherry-pick) without modifying the user's uncommitted changes, rerun the relevant checks there, then remove the worktree and its branch.
 - After completing each task, create one or more Git commits for the changes made in that task.
 - Group commits by change category or repository responsibility when the task includes unrelated changes.
@@ -75,12 +77,12 @@ alwaysApply: true
 
 # BoardUI design rules
 
-This project uses BoardUI (React + Tailwind CSS v4, source-owned components under `components/`). These rules always apply when writing UI code. MCP tools are on demand; these rules are not optional context.
+This project uses BoardUI (React + Tailwind CSS v4, source-owned components; here they live in the private `../TodeX_boardui` checkout, imported as `@/components/…`). These rules always apply when writing UI code. MCP tools are on demand; these rules are not optional context.
 
 ## Components first
 
-- Before hand-building any UI element, check for an installed BoardUI component under `components/base/` and `components/application/`, and prefer it.
-- Missing a component? Install it (BoardUI MCP `install_components`, or `npx -y @collectui/bdui add <name>`) instead of writing a lookalike.
+- Before hand-building any UI element, check for an installed BoardUI component under `../TodeX_boardui/src/components/base/` and `…/application/`, and prefer it.
+- Missing a component? Add it to `../TodeX_boardui` (its `scripts/refresh-upstream.sh`, see Frontend UI above) instead of writing a lookalike; never install BoardUI files into this repository.
 - Import through the `@/` alias, e.g. `import { Button } from "@/components/base/buttons/button"`.
 
 ## Color: semantic tokens only
@@ -96,7 +98,7 @@ This project uses BoardUI (React + Tailwind CSS v4, source-owned components unde
 ## Typography: composite utilities only
 
 - Use BoardUI's composite type utilities: `text-title-1-medium`, `text-title-2-medium`, `text-title-3-semibold`, `text-headline-medium`, `text-body-medium`, `text-body-regular`, `text-body-2-*`, `text-caption-1-semibold`, and friends. Each sets size, weight, line-height, and letter-spacing together.
-- Never rebuild type by stacking `text-sm font-medium leading-5`; if a style seems missing, look in `styles/typography.css` before inventing one.
+- Never rebuild type by stacking `text-sm font-medium leading-5`; if a style seems missing, look in `../TodeX_boardui/src/styles/typography.css` before inventing one.
 
 ## Spacing and shape
 
