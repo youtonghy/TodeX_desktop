@@ -176,7 +176,7 @@ Then open **Settings › Local backend** to deploy a backend on this computer, o
 
 The app needs a [TodeX_protocol](https://github.com/youtonghy/TodeX_protocol) checkout and a TodeX_boardui checkout next to this repository, Node.js 22+ and pnpm 11+.
 
-BoardUI, the licensed component library behind the interface, is not part of this repository. Its source, with the TodeX changes, lives in the private `youtonghy/TodeX_boardui` repository; the renderer still imports it as `@/components/base/…`, `@/components/application/…`, `@/components/foundations/…`, `@/utils/…` and `@/hooks/…`, and `electron.vite.config.ts` and `tsconfig.web.json` resolve those into `../TodeX_boardui/src`. CI checks it out with a read-only deploy key (the `BOARDUI_REPO_SSH_KEY` secret).
+BoardUI, the licensed component library behind the interface, is not part of this repository. Its source, with the TodeX changes, lives in the private `youtonghy/TodeX_boardui` repository; the renderer still imports it as `@/components/base/…`, `@/components/application/…`, `@/components/foundations/…`, `@/utils/…` and `@/hooks/…`, and `electron.vite.config.ts` and `tsconfig.web.json` resolve those into `../TodeX_boardui/src`. CI checks it out with a fine-grained personal access token that can read it (the `BOARDUI_REPO_TOKEN` secret).
 
 ```bash
 pnpm install

@@ -93,7 +93,7 @@ jobs:
           repository: youtonghy/TodeX_boardui
           ref: main
           path: TodeX_boardui
-          ssh-key: ${{ secrets.BOARDUI_REPO_SSH_KEY }}
+          token: ${{ secrets.BOARDUI_REPO_TOKEN }}
 
       - name: Record shared protocol revision
         id: protocol
@@ -170,7 +170,7 @@ jobs:
           repository: youtonghy/TodeX_boardui
           ref: ${{ needs.validate.outputs.boardui_sha }}
           path: TodeX_boardui
-          ssh-key: ${{ secrets.BOARDUI_REPO_SSH_KEY }}
+          token: ${{ secrets.BOARDUI_REPO_TOKEN }}
 
       - name: Setup Node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
