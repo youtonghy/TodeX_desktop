@@ -703,6 +703,21 @@ for (const theme of ['light', 'dark'] as Theme[]) {
   });
 }
 
+// An agent the conversation called shows under it in the sidebar: working
+// while the call runs, then kept under the open conversation.
+test('sidebar lists the agents a conversation called', async ({ page, openDemo }) => {
+  await openDemo('light');
+  await page.getByRole('textbox', { name: '消息输入' }).fill('调用代码审查预设检查结账表单');
+  await page.keyboard.press('Enter');
+  const sidebar = page.getByRole('grid', { name: '对话' });
+  await expect(sidebar.getByRole('row', { name: /^代码审查，(执行中|等待授权)$/ })).toBeVisible();
+  await expect(page.getByText('Codex 已完成检查：', { exact: false })).toBeVisible({ timeout: 15_000 });
+  await expect(sidebar.getByRole('row', { name: '代码审查，已完成' })).toBeVisible();
+  await page.mouse.move(900, 300);
+  await settle(page);
+  await expect(sidebar).toHaveScreenshot('sidebar-agent-calls-light.png');
+});
+
 // An agent's `ssh_upload` shows in the Agent SSH tab as a transfer: both
 // ends, the size and the host-side SHA-256 check instead of a command line.
 for (const theme of ['light', 'dark'] as Theme[]) {

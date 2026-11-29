@@ -36,6 +36,9 @@ import { IconAction } from '@/components/ui/icon-action';
 import { Menu, MenuItem, MenuPopover, MenuSeparator, MenuTrigger } from '@/components/ui/menu';
 import { ConfirmDialog } from '@/components/ui/modal';
 import { toast } from '@/components/ui/toast-store';
+import { providerDisplayName, type ProviderKind } from '@todex/protocol/v2';
+import { AGENT_CALL_STATUS_LABELS } from '../screens/agentCallStatus';
+import { sidebarAgentCalls, type SidebarAgentCall } from '../session/sidebarAgentCalls';
 import { cx } from '@/utils/cx';
 import { useSidebarPins } from '../session/useSidebarPins';
 import { searchConversations } from '../session/conversationSearch';
@@ -1091,6 +1094,40 @@ export function AppSidebar({
     }
   };
 
+  // The agents a conversation called (Agent Calling), listed under its row.
+  const agentCallsOf = (conversation: TodeXSession['conversations'][number]) => sidebarAgentCalls({
+    live: session.agentCallsByConversation[conversation.id],
+    children: conversation.v2ConversationId ? session.agentCallChildren.get(conversation.v2ConversationId) : undefined,
+    selected: conversation.id === selectedConversationId,
+  });
+  const openAgentCall = (parentId: string, childId: string) => {
+    void session.openAgentCallConversation(parentId, childId)
+      .then(() => onSelectConversation?.())
+      .catch((error: unknown) => toast.danger(error instanceof Error ? error.message : t('agentCalls.parentMissing')));
+  };
+  const agentCallPieces = (call: SidebarAgentCall) => {
+    const name = call.presetName || providerDisplayName(call.agent as ProviderKind, call.agent || t('sidebar.agentCallUnknown'));
+    const statusLabel = t(AGENT_CALL_STATUS_LABELS[call.status]);
+    return {
+      name,
+      statusLabel,
+      glyph: (
+        <span className="relative flex size-5 shrink-0 items-center justify-center">
+          {call.agent ? <ProviderIcon className="size-3.5 text-foreground-icon-tertiary" provider={call.agent as ProviderKind} /> : null}
+          {call.active ? <span className={cx('absolute -end-0.5 -bottom-0.5 size-1.5 rounded-full', call.status === 'waiting_permission' ? STATUS_DOT_CLASS.issue : STATUS_DOT_CLASS.working)} /> : null}
+        </span>
+      ),
+      label: (
+        <span className={cx('flex min-w-0 flex-1 items-center gap-1 text-body-2-regular', call.active ? 'text-text-secondary' : 'text-text-tertiary')}>
+          <span className="truncate">{name}</span>
+        </span>
+      ),
+      badge: call.active || call.status !== 'completed'
+        ? <span className={cx('shrink-0 text-caption-1-regular', call.status === 'failed' ? 'text-text-error-primary' : 'text-text-tertiary')}>{statusLabel}</span>
+        : null,
+    };
+  };
+
   // One conversation row's pieces, shared by the split list (grid rows) and
   // the unified workspace tree (tree leaves).
   const conversationRow = (conversation: TodeXSession['conversations'][number]) => {
@@ -1381,9 +1418,10 @@ export function AppSidebar({
       )];
     }
     const limit = rowConversationLimits[rowId] ?? 5;
-    const items: ReactNode[] = conversations.slice(0, limit).map((conversation) => {
+    const items: ReactNode[] = conversations.slice(0, limit).flatMap((conversation) => {
       const row = conversationRow(conversation);
-      return (
+      const calls = agentCallsOf(conversation);
+      return [(
         <TreeViewItem
           key={scopedKey(scope, `conversation:${conversation.id}`)}
           id={scopedKey(scope, `conversation:${conversation.id}`)}
@@ -1402,7 +1440,29 @@ export function AppSidebar({
           )}
           onContextMenu={(event) => openContextMenu(event, 'conversation', conversation.id)}
         />
-      );
+      ), ...calls.items.map((call) => {
+        const pieces = agentCallPieces(call);
+        const key = scopedKey(scope, `call:${conversation.id}:${call.childConversationId}`);
+        return (
+          <TreeViewItem
+            key={key}
+            id={key}
+            label={t('sidebar.agentCallRow', { name: pieces.name, status: pieces.statusLabel })}
+            leading={<span className="ms-5 flex">{pieces.glyph}</span>}
+            labelContent={pieces.label}
+            trailingContent={pieces.badge}
+            className={({ isHovered, isPressed }) => (isPressed ? 'bg-background-tertiary-default' : isHovered ? 'bg-background-secondary-hover' : 'bg-transparent')}
+          />
+        );
+      }), ...(calls.hidden ? [(
+        <TreeViewItem
+          key={scopedKey(scope, `calls-more:${conversation.id}`)}
+          id={scopedKey(scope, `calls-more:${conversation.id}`)}
+          label={t('sidebar.agentCallsMore', { count: calls.hidden })}
+          icon={null}
+          className="bg-transparent ps-12 text-caption-1-regular text-text-tertiary"
+        />
+      )] : [])];
     });
     if (conversations.length > 5) {
       const setLimit = (next: number) => setRowConversationLimits((current) => ({ ...current, [rowId]: next }));
@@ -1656,6 +1716,19 @@ export function AppSidebar({
       return;
     }
     if (nested) {
+      if (key.startsWith('call:')) {
+        const [parentId, childId] = key.slice('call:'.length).split(':');
+        if (parentId && childId) openAgentCall(parentId, childId);
+        return;
+      }
+      if (key.startsWith('calls-more:')) {
+        const parent = session.conversations.find((item) => item.id === key.slice('calls-more:'.length));
+        if (parent) {
+          session.selectConversation(parent.workspaceId, parent.id);
+          onSelectConversation?.();
+        }
+        return;
+      }
       if (key.startsWith('conversation:')) {
         const conversation = session.conversations.find((item) => item.id === key.slice('conversation:'.length));
         if (!conversation) return;
@@ -2021,16 +2094,23 @@ export function AppSidebar({
                   aria-label={t('sidebar.conversations')}
                   className="flex flex-col outline-none"
                   onAction={(key) => {
-                    const conversation = displayedConversations.find((item) => item.id === String(key));
+                    const id = String(key);
+                    if (id.startsWith('call:')) {
+                      const [parentId, childId] = id.slice('call:'.length).split(':');
+                      if (parentId && childId) openAgentCall(parentId, childId);
+                      return;
+                    }
+                    const conversation = displayedConversations.find((item) => item.id === (id.startsWith('calls-more:') ? id.slice('calls-more:'.length) : id));
                     if (conversation) {
                       session.selectConversation(conversation.workspaceId, conversation.id);
                       onSelectConversation?.();
                     }
                   }}
                 >
-                  {displayedConversations.map((conversation) => {
+                  {displayedConversations.flatMap((conversation) => {
                     const row = conversationRow(conversation);
-                    return (
+                    const calls = rail || query ? { items: [], hidden: 0 } : agentCallsOf(conversation);
+                    return [(
                       <GridListItem
                         key={conversation.id}
                         id={conversation.id}
@@ -2045,7 +2125,34 @@ export function AppSidebar({
                           {row.running ? <span className="sr-only">{t('sidebar.running')}</span> : null}
                         </RowContent>
                       </GridListItem>
-                    );
+                    ), ...calls.items.map((call) => {
+                      const pieces = agentCallPieces(call);
+                      return (
+                        <GridListItem
+                          key={`call:${conversation.id}:${call.childConversationId}`}
+                          id={`call:${conversation.id}:${call.childConversationId}`}
+                          textValue={t('sidebar.agentCallRow', { name: pieces.name, status: pieces.statusLabel })}
+                          className={rowClassName({ selected: false, rail })}
+                        >
+                          <RowContent rail={rail} indent>
+                            {pieces.glyph}
+                            {pieces.label}
+                            {pieces.badge}
+                          </RowContent>
+                        </GridListItem>
+                      );
+                    }), ...(calls.hidden ? [(
+                      <GridListItem
+                        key={`calls-more:${conversation.id}`}
+                        id={`calls-more:${conversation.id}`}
+                        textValue={t('sidebar.agentCallsMore', { count: calls.hidden })}
+                        className={rowClassName({ selected: false, rail })}
+                      >
+                        <RowContent rail={rail} indent>
+                          <span className="ps-7 text-caption-1-regular text-text-tertiary">{t('sidebar.agentCallsMore', { count: calls.hidden })}</span>
+                        </RowContent>
+                      </GridListItem>
+                    )] : [])];
                   })}
                 </GridList>
 

@@ -2,6 +2,7 @@ import { normalizeBackendLabelColor, type BackendConnectionProfile } from './bac
 import { backendRemovalHeir, dropBackendRecords, ipcDaemonConflicts, isStandbyProfile, moveBackendRecords, moveProfileKeyedEntries, ownerBackendId, resolveNoWorkspaceBackendId, sameDaemonProfiles, sshPasswordDonors, strandedProfileHeirs, tagLegacyBackendRecords, workspaceRemovalScope } from './backendRouting';
 import { deviceIdentityFromSecret } from '@todex/protocol/deviceAuth';
 import { useWorkbenchSharing } from './useWorkbenchSharing';
+import { agentCallChildrenByParent } from './sidebarAgentCalls';
 import { SMART_WORK_MODE_PROVIDER, smartPromptFields, smartPromptPhase, smartRunFinished, smartWorkModeAvailable, useSmartWorkMode } from './smartWorkMode';
 import {
   completionNotificationBody,
@@ -753,6 +754,25 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
   // Conversation manifests as each backend last listed them.
   const [v2ConversationsByBackend, setV2ConversationsByBackend] = useState<Record<string, ConversationManifest[]>>({});
   const v2Conversations = useMemo(() => Object.values(v2ConversationsByBackend).flat(), [v2ConversationsByBackend]);
+  // Agent Calling children as each backend last listed them. They stay out
+  // of `conversations` (and of everything that lists those); the sidebar
+  // shows them under their parent.
+  const [agentCallChildrenByBackend, setAgentCallChildrenByBackend] = useState<Record<string, ConversationManifest[]>>({});
+  const agentCallChildren = useMemo(() => agentCallChildrenByParent(Object.values(agentCallChildrenByBackend).flat()), [agentCallChildrenByBackend]);
+  /** Splits a backend's full list: the children are kept for the sidebar,
+   * the listed conversations returned. */
+  const takeAgentCallChildren = useCallback((backendId: string, manifests: ConversationManifest[]): ConversationManifest[] => {
+    const children = manifests.filter((manifest) => manifest.parentConversationId);
+    setAgentCallChildrenByBackend((current) => {
+      const previous = current[backendId] ?? [];
+      const same = previous.length === children.length && previous.every((item, index) => {
+        const next = children[index];
+        return item.id === next.id && item.status === next.status && item.updatedAt === next.updatedAt && item.agentPreset?.name === next.agentPreset?.name;
+      });
+      return same ? current : { ...current, [backendId]: children };
+    });
+    return children.length ? manifests.filter((manifest) => !manifest.parentConversationId) : manifests;
+  }, []);
   const setBackendManifests = useCallback((backendId: string, manifests: ConversationManifest[]) => {
     const reporter = readReportersRef.current.get(backendId);
     if (reporter) for (const manifest of manifests) reporter.learn(manifest.id, readSequenceOf(manifest.readSequence));
@@ -1013,11 +1033,12 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       let active = true;
       setDirectorySyncByBackend((current) => ({ ...current, [backendId]: 'loading' }));
       const firstEpoch = manifestEpoch(backendId);
-      void Promise.all([api.listProviders(), api.listConversations()])
-        .then(([providers, conversations]) => {
+      void Promise.all([api.listProviders(), api.listConversations({ includeChildren: true })])
+        .then(([providers, listed]) => {
           if (!active) return;
           setBackendProviders(backendId, providers.providers);
           if (manifestEpoch(backendId) === firstEpoch) {
+            const conversations = { conversations: takeAgentCallChildren(backendId, listed.conversations) };
             setBackendManifests(backendId, conversations.conversations);
             retainCachedHistory(backendId, conversations.conversations);
             setConversations((current) => mergeManifestConversations(current, withDecryptedTitles(backendId, conversations.conversations), stores.workspaces.get(), backendId, manifestRunModes(backendId, providers.providers)));
@@ -1033,8 +1054,9 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       const refreshTimer = setInterval(() => {
         if (document.visibilityState === 'hidden') return;
         const epoch = manifestEpoch(backendId);
-        void api.listConversations().then((response) => {
+        void api.listConversations({ includeChildren: true }).then((listed) => {
           if (!active || manifestEpoch(backendId) !== epoch) return;
+          const response = { conversations: takeAgentCallChildren(backendId, listed.conversations) };
           setBackendManifests(backendId, response.conversations);
           retainCachedHistory(backendId, response.conversations);
           setConversations((current) => mergeManifestConversations(current, withDecryptedTitles(backendId, response.conversations), stores.workspaces.get(), backendId, manifestRunModes(backendId)));
@@ -1046,7 +1068,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       });
     }
     return () => stops.forEach((stop) => stop());
-  }, [backendEndpointsKey, hydrated, setBackendManifests, setBackendProviders]);
+  }, [backendEndpointsKey, hydrated, setBackendManifests, setBackendProviders, takeAgentCallChildren]);
 
   // Each manifest refresh re-checks running conversations: a lazily loaded
   // runtime whose turn started below its window (or whose earlier search
@@ -1829,8 +1851,9 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       if (listConversations && !profile.disabled) {
         try {
           const epoch = manifestEpoch(backendId);
-          const conversationResponse = await backendApi(profile).listConversations();
+          const listed = await backendApi(profile).listConversations({ includeChildren: true });
           if (manifestEpoch(backendId) === epoch) {
+            const conversationResponse = { conversations: takeAgentCallChildren(backendId, listed.conversations) };
             setBackendManifests(backendId, conversationResponse.conversations);
             retainCachedHistory(backendId, conversationResponse.conversations);
             setConversations((current) => mergeManifestConversations(current, withDecryptedTitles(backendId, conversationResponse.conversations), stores.workspaces.get(), backendId, manifestRunModes(backendId)));
@@ -1848,7 +1871,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       setLastError(error instanceof Error ? error.message : t('sess.workspaceSyncFailed'));
       return false;
     }
-  }, [notifyRejectedWorkspaces, setBackendManifests, syncWorkspacesToBackend]);
+  }, [notifyRejectedWorkspaces, setBackendManifests, syncWorkspacesToBackend, takeAgentCallChildren]);
 
   // Kanban tasks follow their workspace's backend; the focused backend's
   // zone is the one shown.
@@ -7895,6 +7918,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     compactionByConversation,
     subagentsByConversation,
     agentCallsByConversation,
+    agentCallChildren,
     get conversationRuntimeById() { return stores.runtime.get(); },
     recoveringConversations,
     openStatusByConversation,

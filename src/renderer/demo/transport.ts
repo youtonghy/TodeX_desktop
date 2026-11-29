@@ -1665,7 +1665,8 @@ function playAgentCallTurn(journal: Journal, turnId: string, text: string): void
   const now = new Date().toISOString();
   const child: Journal = {
     manifest: { ...journal.manifest, id: childId, provider: 'codex', title: 'Agent call · Codex', status: 'idle', lastSequence: 0,
-      createdAt: now, updatedAt: now, parentConversationId: journal.manifest.id },
+      createdAt: now, updatedAt: now, parentConversationId: journal.manifest.id,
+      ...(preset ? { agentPreset: { id: preset.id, name: preset.name } } : {}) },
     events: [],
   };
   delete child.manifest.archivedAt;
