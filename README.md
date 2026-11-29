@@ -135,6 +135,8 @@ Agents can call each other: an agent in a conversation hands a task to another a
 
 ![Agent Calling](docs/screenshots/settings-agent-calling-en.png)
 
+**Agent presets** (Settings › Agent presets) are named sub-agents with their own system prompt. Any agent session can launch one through Agent Calling's `agent_run` tool; the child runs with the preset's system prompt. An agent, model or reasoning effort set in the preset is locked, so the calling agent cannot change it; empty fields are left to the caller. Claude Code and Codex receive the prompt as a real system prompt; other agents get it as an instruction block in their first message. Presets need Agent Calling's MCP entry turned on, and config sync copies them between backends by name.
+
 ## Usage profile
 
 The profile page adds up token usage per agent and model: input, output, cache reads and writes, cache hit rate, an activity heatmap, active hours and active conversations per month.

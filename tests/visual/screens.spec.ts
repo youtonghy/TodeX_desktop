@@ -53,6 +53,7 @@ const SETTINGS_TABS = {
   通知: 'notifications',
   'Agent 桌面工具': 'agent-desktop',
   'Agent 调用': 'agent-calling',
+  'Agent 预设': 'agent-presets',
   智能工作模式: 'smart-work-mode',
   关于: 'about',
 };
@@ -372,6 +373,30 @@ for (const [tab, slug] of Object.entries(SETTINGS_TABS)) {
     await expect(page).toHaveScreenshot(`settings-${slug}-light.png`, { mask: volatile(page) });
   });
 }
+
+// A new Agent preset: name, description, system prompt and the locked agent,
+// model and effort, all left to the caller.
+test('settings: agent preset create dialog', async ({ page, openDemo }) => {
+  await openDemo('light');
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await settingsSection(page, 'Agent 预设').click();
+  await page.getByRole('button', { name: '新建预设' }).click();
+  const dialog = page.getByRole('dialog', { name: '新建 Agent 预设' });
+  await expect(dialog.getByText('设置后调用方不能修改；留空则由调用方决定。')).toBeVisible();
+  await dialog.getByRole('textbox', { name: '名称' }).fill('文档写作');
+  await settle(page);
+  await expect(page).toHaveScreenshot('settings-agent-preset-create-light.png', { mask: volatile(page) });
+});
+
+// A backend without Agent presets yet: the empty state.
+test('settings: agent presets empty', async ({ page, openDemo }) => {
+  await openDemo('light', 'agent-presets=empty');
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await settingsSection(page, 'Agent 预设').click();
+  await expect(page.getByText('还没有 Agent 预设')).toBeVisible();
+  await settle(page);
+  await expect(page).toHaveScreenshot('settings-agent-presets-empty-light.png', { mask: volatile(page) });
+});
 
 // Computer Use's page with the optional agent-desktop engine picked.
 test('settings: computer use engine', async ({ page, openDemo }) => {

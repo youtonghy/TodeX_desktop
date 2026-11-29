@@ -142,7 +142,7 @@ import type { SshHost } from '@todex/protocol/ssh';
 import type { HostApp } from '@todex/protocol/agentDesktop';
 import { ConnectionError } from '@todex/protocol/connectionError';
 import { describeToolCall, summarizeToolActions, type ToolAction, type ToolCallKind } from '@todex/protocol/toolPresentation';
-import { agentCallingToolFromName, agentCallingToolSummary, type AgentCallingTool } from '@todex/protocol/agentCalling';
+import { agentCallingToolFromName, agentCallingToolPreset, agentCallingToolSummary, type AgentCallingTool } from '@todex/protocol/agentCalling';
 import { isThinkingProgressEntry } from '@todex/protocol/mobileParity';
 import { getLocale, t, useT, type MessageKey } from '../i18n';
 import { useComposerSelection, useConversationDraft, useConversationRuntime, useConversationTimeline } from '../session/conversationStore';
@@ -384,8 +384,11 @@ function toolCardPresentation(entry: TimelineEntry, active: boolean, background 
   const outputIsError = state === 'failed' && !tool.errorText;
   // Agent Calling tools (`mcp__todex_agents__*`) read as what they do.
   const agentTool = agentCallingToolFromName(tool.name);
+  // `agent_run` with an Agent preset reads as calling that preset.
+  const preset = agentTool === 'agent_run' ? agentCallingToolPreset(tool.argsText) : '';
   return {
-    label: agentTool ? t(AGENT_CALLING_TOOL_LABELS[agentTool])
+    label: preset ? t('chat.agentToolRunPreset', { name: preset })
+      : agentTool ? t(AGENT_CALLING_TOOL_LABELS[agentTool])
       : tool.name === EXIT_PLAN_MODE_TOOL ? t('chat.toolSubmitPlan')
         : tool.name || toolKindLabel(tool.kind),
     summary: agentTool ? agentCallingToolSummary(tool.argsText) || tool.summary : tool.summary,

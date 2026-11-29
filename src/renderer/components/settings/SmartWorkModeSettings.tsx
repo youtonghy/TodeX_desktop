@@ -1,34 +1,14 @@
 import { useEffect } from 'react';
-import { RiCpuLine } from '@remixicon/react';
-import {
-  Button as AriaButton,
-  Dialog as AriaDialog,
-  DialogTrigger as AriaDialogTrigger,
-  Popover as AriaPopover,
-} from 'react-aria-components';
 import type { ProviderModelDescriptor } from '@todex/protocol/v2';
-import { normalizeReasoningEffort } from '@todex/protocol/todex';
 import { Select, SelectItem } from '@/components/base/select/select';
-import { cx } from '@/utils/cx';
 import { useT } from '../../i18n';
-import { modelDisplayLabel, reasoningEffortLabel } from '../../session/helpers';
 import { resolveSmartStage, SMART_WORK_MODE_PROVIDER, type SmartStage, type SmartWorkModeConfig } from '../../session/smartWorkMode';
 import type { TodeXSession } from '../../session/useTodeXSession';
-import { COMPOSER_POPOVER } from '../chat/ComposerControls';
-import { ModelReasoningCard } from '../ModelReasoningCard';
-import { EFFORT_TEXT } from '../modelReasoning';
+import { ModelEffortPicker } from './ModelEffortPicker';
 import { SettingsCard, SettingsGroup, SettingsNote, SettingsRow, SettingsValueField } from './SettingsRows';
 
 /** Compact select trigger for the right side of a settings row (as in SettingsPanel). */
 const ROW_SELECT_TRIGGER = 'h-8 w-auto gap-1 rounded-lg px-2 py-1.5';
-/** The model trigger matches the row select's trigger. */
-const MODEL_TRIGGER = cx(
-  'flex h-8 max-w-60 cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1.5',
-  'border border-border-button-default bg-background-primary-default text-body-medium text-text-primary shadow-xs',
-  'transition-colors duration-150 ease hover:border-border-button-hover hover:bg-background-primary-hover',
-  'outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring focus-visible:ring-offset-2',
-  'disabled:cursor-not-allowed disabled:bg-background-primary-disabled disabled:text-text-tertiary disabled:shadow-none',
-);
 const NO_SKILL = '__none__';
 
 /**
@@ -125,7 +105,7 @@ export function SmartWorkModeSettings({ session }: { session: TodeXSession }) {
   );
 }
 
-/** A stage's model and effort: a row trigger opening the composer's model card. */
+/** A stage's model and effort; an unlisted model shows (and runs) as the default. */
 function StageModelPicker({ session, label, stage, models, isDisabled, onChange }: {
   session: TodeXSession;
   label: string;
@@ -134,45 +114,15 @@ function StageModelPicker({ session, label, stage, models, isDisabled, onChange 
   isDisabled: boolean;
   onChange: (stage: SmartStage) => void;
 }) {
-  // What a prompt would run with: an unlisted model falls back to the default.
   const resolved = resolveSmartStage(stage, models);
-  const descriptor = models.find((item) => item.id === resolved.model);
-  const efforts = descriptor?.supportedReasoningEfforts ?? [];
-  const displayedEffort = resolved.reasoningEffort
-    ?? descriptor?.defaultReasoningEffort
-    ?? (efforts.includes('medium') ? 'medium' : efforts[0])
-    ?? null;
-  const effortLevel = normalizeReasoningEffort(displayedEffort) ?? undefined;
   return (
-    <AriaDialogTrigger>
-      <AriaButton aria-label={label} isDisabled={isDisabled} className={MODEL_TRIGGER}>
-        <RiCpuLine aria-hidden className={cx('size-4 shrink-0', effortLevel ? EFFORT_TEXT[effortLevel] : 'text-foreground-icon-secondary')} />
-        <span className="min-w-0 truncate">{descriptor?.displayName || modelDisplayLabel(resolved.model, session.modelCatalog)}</span>
-        {displayedEffort ? (
-          <span className={cx('shrink-0 text-caption-1-semibold', effortLevel ? EFFORT_TEXT[effortLevel] : 'text-text-accent')}>
-            · {reasoningEffortLabel(displayedEffort)}
-          </span>
-        ) : null}
-      </AriaButton>
-      <AriaPopover placement="bottom end" offset={8} className={cx(COMPOSER_POPOVER, 'w-[min(20.5rem,calc(100vw-2rem))] overflow-hidden')}>
-        <AriaDialog aria-label={label} className="outline-none">
-          <ModelReasoningCard
-            currentModel={resolved.model}
-            currentModelDescriptor={descriptor}
-            modelCatalog={session.modelCatalog}
-            providerModels={models}
-            supportedReasoningEfforts={efforts}
-            currentReasoningEffort={resolved.reasoningEffort}
-            displayedReasoningEffort={displayedEffort}
-            onSelectModel={(model) => {
-              const next = models.find((item) => item.id === model);
-              const keep = resolved.reasoningEffort && next?.supportedReasoningEfforts.includes(resolved.reasoningEffort);
-              onChange({ model, reasoningEffort: keep ? resolved.reasoningEffort : next?.defaultReasoningEffort ?? null });
-            }}
-            onSelectReasoningEffort={(reasoningEffort) => onChange({ model: resolved.model, reasoningEffort })}
-          />
-        </AriaDialog>
-      </AriaPopover>
-    </AriaDialogTrigger>
+    <ModelEffortPicker
+      label={label}
+      value={resolved}
+      models={models}
+      modelCatalog={session.modelCatalog}
+      isDisabled={isDisabled}
+      onChange={(next) => onChange({ model: next.model ?? resolved.model, reasoningEffort: next.reasoningEffort })}
+    />
   );
 }

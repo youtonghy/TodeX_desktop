@@ -99,7 +99,8 @@ export function AgentCallCard({ call, agentName, onOpen, onCancel }: {
   };
   // The daemon's default title ("Agent call · <agent>") only repeats the agent.
   const customTitle = call.title && !call.title.startsWith('Agent call') && call.title !== agentName ? call.title : '';
-  const title = customTitle ? `${agentName} · ${customTitle}` : agentName;
+  // A preset run leads with the preset: it says what the child was called as.
+  const title = [call.presetName, agentName, customTitle !== call.presetName ? customTitle : ''].filter(Boolean).join(' · ');
   return (
     <ToolCallCard
       variant="card"

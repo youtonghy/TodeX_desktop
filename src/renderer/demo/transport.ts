@@ -10,7 +10,7 @@ import type {
   SecureStreamResponse,
   SecureTransport,
 } from '@todex/protocol/secureTransport';
-import type { AgentCallingSettings, ApiKeySummary, ConversationEvent, ConversationManifest, DshPackage, DshPluginList, DshPluginOperation, DshPluginRow, McpCatalog, McpServerCatalogDescriptor, ProviderKind, SkillCatalog, SkillCatalogDescriptor } from '@todex/protocol/v2';
+import type { AgentCallingSettings, AgentPreset, ApiKeySummary, ConversationEvent, ConversationManifest, DshPackage, DshPluginList, DshPluginOperation, DshPluginRow, McpCatalog, McpServerCatalogDescriptor, ProviderKind, SkillCatalog, SkillCatalogDescriptor } from '@todex/protocol/v2';
 import { applyMergePatch, setAt, type SettingsObject } from '../lib/cliSettings';
 import { isDevVersion } from '../session/helpers';
 import { demoMesh } from './mesh';
@@ -669,6 +669,60 @@ function demoApiListenerUpdate(body: Record<string, unknown>): SecureResponse {
   return json(agentCalling);
 }
 
+// Agent presets: `?agent-presets=empty` starts with none (the empty state).
+let agentPresets: AgentPreset[] = typeof location !== 'undefined' && new URLSearchParams(location.search).get('agent-presets') === 'empty' ? [] : [
+  { id: 'ap-designer', name: '设计师', description: '界面与交互设计：出稿、改样式、检查设计系统用法时调用。',
+    systemPrompt: '你是资深产品设计师。遵循项目的设计系统，只用语义 token，先给方案再改代码。',
+    agent: 'claude-code', model: 'opus', reasoningEffort: 'high', revision: 2, updatedAt: Date.now() - 2 * 86_400_000 },
+  { id: 'ap-reviewer', name: '代码审查', description: '提交前审查改动，找出正确性问题和遗漏的测试。',
+    systemPrompt: '你是严格的代码审查者。只报告确有把握的问题，按严重程度排序，并给出修改建议。',
+    agent: null, model: null, reasoningEffort: null, revision: 1, updatedAt: Date.now() - 5 * 86_400_000 },
+];
+
+/** `/v2/agent-presets`, validated like the daemon. */
+function demoAgentPresetsRoute(method: string, path: string, body: Record<string, unknown>): SecureResponse | null {
+  const invalid = (message: string) => json({ error: { code: 'INVALID_REQUEST', message } }, 400);
+  const validate = (id: string | null): { input: Omit<AgentPreset, 'id' | 'revision' | 'updatedAt'> } | { error: SecureResponse } => {
+    const name = String(body.name ?? '').trim();
+    const description = String(body.description ?? '');
+    const systemPrompt = String(body.systemPrompt ?? '');
+    const agent = typeof body.agent === 'string' && body.agent ? body.agent as ProviderKind : null;
+    const model = typeof body.model === 'string' && body.model ? body.model : null;
+    const reasoningEffort = typeof body.reasoningEffort === 'string' && body.reasoningEffort ? body.reasoningEffort : null;
+    if (!name || name.length > 80) return { error: invalid('name must be 1-80 characters') };
+    if (agentPresets.some((item) => item.id !== id && item.name.toLowerCase() === name.toLowerCase())) return { error: json({ error: { code: 'CONFLICT', message: `an agent preset named "${name}" already exists` } }, 409) };
+    if (description.length > 500) return { error: invalid('description must be at most 500 characters') };
+    if (!systemPrompt.trim() || encoder.encode(systemPrompt).length > 64 * 1024) return { error: invalid('systemPrompt must be 1 byte to 64 KiB') };
+    if (model && !agent) return { error: invalid('model requires agent') };
+    if (reasoningEffort && !model) return { error: invalid('reasoningEffort requires model') };
+    return { input: { name, description, systemPrompt, agent, model, reasoningEffort } };
+  };
+  if (path === '/v2/agent-presets') {
+    if (method === 'GET') return json({ presets: agentPresets });
+    if (method !== 'POST') return null;
+    if (agentPresets.length >= 50) return invalid('at most 50 agent presets');
+    const checked = validate(null);
+    if ('error' in checked) return checked.error;
+    const preset: AgentPreset = { id: `ap-${Date.now().toString(36)}`, ...checked.input, revision: 1, updatedAt: Date.now() };
+    agentPresets = [...agentPresets, preset];
+    return json(preset, 201);
+  }
+  const match = path.match(/^\/v2\/agent-presets\/([^/]+)$/);
+  if (!match || (method !== 'PUT' && method !== 'DELETE')) return null;
+  const preset = agentPresets.find((item) => item.id === decodeURIComponent(match[1]));
+  if (!preset) return json({ error: { code: 'NOT_FOUND', message: 'agent preset not found' } }, 404);
+  if (method === 'DELETE') {
+    agentPresets = agentPresets.filter((item) => item !== preset);
+    return { status: 204, headers: {}, body: new Uint8Array() };
+  }
+  if (body.revision !== preset.revision) return json({ error: { code: 'CONFLICT', message: 'agent preset changed meanwhile' } }, 409);
+  const checked = validate(preset.id);
+  if ('error' in checked) return checked.error;
+  const next: AgentPreset = { ...preset, ...checked.input, revision: preset.revision + 1, updatedAt: Date.now() };
+  agentPresets = agentPresets.map((item) => (item === preset ? next : item));
+  return json(next);
+}
+
 function demoApiKeysRoute(method: string, path: string, body: Record<string, unknown>): SecureResponse | null {
   if (path === '/v2/api-keys' && method === 'POST') {
     const id = [...crypto.getRandomValues(new Uint8Array(8))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -896,6 +950,8 @@ function route(request: SecureRequest): SecureResponse {
   if (settingsFile && method === 'GET') return json(demoCliSettingsDocument(settingsFile));
   const instructionsResponse = demoInstructionsRoute(method, path, readBody(request));
   if (instructionsResponse) return instructionsResponse;
+  const agentPresetResponse = demoAgentPresetsRoute(method, path, readBody(request));
+  if (agentPresetResponse) return agentPresetResponse;
   const piPluginsResponse = demoPiPluginsRoute(method, path, readBody(request));
   if (piPluginsResponse) return piPluginsResponse;
   const dshPluginsResponse = demoDshPluginsRoute(method, path, readBody(request));
@@ -1592,7 +1648,8 @@ function playCannedTurn(journal: Journal, text: string, smart: SmartRun = {}): s
 /** A prompt mentioning agents plays an Agent Calling turn: the agent calls
  * Codex through `mcp__todex_agents__agent_run`, which runs in a child
  * conversation (hidden from the list) whose progress the parent journals as
- * `agent.call.*` events. Cancelling the child cancels the call. */
+ * `agent.call.*` events. Cancelling the child cancels the call. A prompt
+ * that also mentions a preset ("预设") runs the 代码审查 Agent preset. */
 function playAgentCallTurn(journal: Journal, turnId: string, text: string): void {
   const toolCallId = `${turnId}-agent-run`;
   const childId = crypto.randomUUID();
@@ -1600,7 +1657,8 @@ function playAgentCallTurn(journal: Journal, turnId: string, text: string): void
   const task = '检查 src/checkout 下的表单校验，列出缺少错误提示的字段。';
   const output = '发现 3 个字段缺少错误提示：\n\n- `email`：格式错误时无提示\n- `zip`：长度校验失败时无提示\n- `phone`：只在提交后才校验\n\n建议统一改用 `FieldError` 组件。';
   const toolName = 'mcp__todex_agents__agent_run';
-  const args = { agent: 'codex', text: task, reasoningEffort: 'high' };
+  const preset = text.includes('预设') ? agentPresets.find((item) => item.id === 'ap-reviewer') : undefined;
+  const args = preset ? { preset: preset.name, agent: 'codex', text: task } : { agent: 'codex', text: task, reasoningEffort: 'high' };
   const startedAt = Date.now();
   let cancelled = false;
   const call = { childConversationId: childId, childTurnId };
@@ -1634,7 +1692,8 @@ function playAgentCallTurn(journal: Journal, turnId: string, text: string): void
         cancelled = true;
         appendDemoEvent(journal, turnId, 'agent.call.cancelled', { ...call, status: 'cancelled', output: '', durationMs: Date.now() - startedAt });
       });
-      return { ...call, agent: 'codex', model: 'gpt-5.5-codex', reasoningEffort: 'high', text: task, title: 'Agent call · Codex', status: 'running', startedAt: new Date().toISOString() };
+      return { ...call, agent: 'codex', model: 'gpt-5.5-codex', reasoningEffort: 'high', text: task, title: 'Agent call · Codex',
+        ...(preset ? { presetId: preset.id, presetName: preset.name } : {}), status: 'running', startedAt: new Date().toISOString() };
     }],
     [2500, 'agent.call.updated', () => (cancelled ? null : { ...call, status: 'waiting_permission' })],
     [4000, 'agent.call.updated', () => (cancelled ? null : { ...call, status: 'running' })],
