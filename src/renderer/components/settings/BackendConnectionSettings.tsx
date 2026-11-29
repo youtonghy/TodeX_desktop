@@ -19,6 +19,7 @@ import { HistoryEncryptionPanel } from '../HistoryEncryptionPanel';
 import { EmptyState } from '../ui/empty-state';
 import { ConfirmDialog } from '../ui/modal';
 import { ConfigSyncSettings } from './ConfigSyncSettings';
+import { LostWorkspacesNote } from './LostWorkspacesNote';
 import { SettingsCard, SettingsEntry, SettingsGroup, SettingsRow, SettingsSubpage } from './SettingsRows';
 import { AGENT_CONFIG_CATEGORIES, CONFIG_SYNC_PAGE, agentConfigSource, linkOf } from './backendConnection';
 
@@ -188,6 +189,8 @@ function BackendDetail({ session, profile, deviceName, pairingAutoStart, history
 }) {
   const t = useT();
   const [confirmRemove, setConfirmRemove] = useState(false);
+  // Read when the dialog renders, so it lists the workspaces at that moment.
+  const lostWorkspaces = confirmRemove ? session.workspacesLostWithBackends([profile.id]) : [];
   const link = linkOf(session, profile.id);
   const state = link?.state ?? 'idle';
   const connected = state === 'open' || state === 'connecting';
@@ -302,7 +305,9 @@ function BackendDetail({ session, profile, deviceName, pairingAutoStart, history
           onBack();
           session.removeBackendConnection(profile.id);
         }}
-      />
+      >
+        {lostWorkspaces.length ? <LostWorkspacesNote workspaces={lostWorkspaces} /> : null}
+      </ConfirmDialog>
     </SettingsSubpage>
   );
 }

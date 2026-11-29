@@ -47,7 +47,6 @@ import { awaitedBackgroundTasks, type ConversationRuntime } from '@todex/protoco
 import { useKanbanTasks } from '../session/kanbanTasks';
 import { setFeaturesMoreOpen, useFeatureModes, useFeaturesMoreOpen, type FeatureId } from '../session/featureToggles';
 import { BACKEND_LABEL_COLORS, backendLabelColor } from '../session/backendColors';
-import type { BackendConnectionProfile } from '../session/backendColors';
 import { WORKSPACE_GROUP_FIELD_MAX, collectWorkspaceTags, groupWorkspaceEntries, groupWorkspaceEntriesByTag, moveWorkspaceEntry, moveWorkspaceToGroup, newWorkspaceGroupId, normalizeWorkspaceTags, removeWorkspaceFromGroup, renameWorkspaceGroup, setWorkspaceGroupTags, ungroupWorkspaceGroup, workspaceLayoutPatches } from '@todex/protocol/todex';
 import type { WorkspaceDragSource, WorkspaceDropTarget, WorkspaceRecord, WorkspaceSidebarEntry, WorkspaceTagSection } from '@todex/protocol/todex';
 import { ProviderIcon } from './ProviderIcon';
@@ -517,24 +516,6 @@ export function AppSidebar({
   const rowById = useMemo(() => new Map(ownWorkspaces.map((workspace) => [workspace.id, workspace])), [ownWorkspaces]);
   const splitNone = ownWorkspaces.filter((workspace) => isNoneRowId(workspace.id)).length > 1;
 
-  const foreignWorkspaceGroups = useMemo(() => {
-    const groups = new Map<string, { profile: BackendConnectionProfile | undefined; workspaces: WorkspaceRecord[] }>();
-    for (const workspace of session.workspaces) {
-      const profileId = workspace.backendConnectionId;
-      if (!profileId || session.backendConnections.some((profile) => profile.id === profileId)) continue;
-      const group = groups.get(profileId) ?? {
-        profile: session.backendConnections.find((item) => item.id === profileId),
-        workspaces: [],
-      };
-      group.workspaces.push(workspace);
-      groups.set(profileId, group);
-    }
-    for (const group of groups.values()) {
-      group.workspaces.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || (a.createdAt - b.createdAt) || a.id.localeCompare(b.id));
-    }
-    return [...groups.values()].sort((a, b) => (a.profile?.name ?? '').localeCompare(b.profile?.name ?? ''));
-  }, [session.backendConnections, session.workspaces]);
-
   // Display names shared by several workspaces; only those rows show the
   // backend dot so same-named workspaces on different backends stay apart.
   const duplicateWorkspaceNames = useMemo(() => {
@@ -902,13 +883,6 @@ export function AppSidebar({
       ? tagSectionWorkspaces(section).map((workspace) => scopedKey(tagSectionKey(section), workspace.id))
       : []))];
   }, [tagView, tagNoneEntries, tagSections, displayedEntries, isGroupFolded]);
-
-  const matchedForeignGroups = useMemo(() => {
-    if (!query) return foreignWorkspaceGroups;
-    return foreignWorkspaceGroups
-      .map((group) => ({ ...group, workspaces: group.workspaces.filter((workspace) => workspaceDisplayName(workspace).toLocaleLowerCase().includes(query)) }))
-      .filter((group) => group.workspaces.length > 0);
-  }, [foreignWorkspaceGroups, query]);
 
   // Persists a regrouped or reordered layout as per-workspace sortOrder/groupId/groupName.
   const applyWorkspaceLayout = useCallback((next: WorkspaceSidebarEntry[]) => {
@@ -1802,7 +1776,6 @@ export function AppSidebar({
   const menuWorkspace = menu?.kind === 'workspace' ? session.workspaces.find((item) => item.id === workspaceIdOfRow(menu.id)) : undefined;
   const nothingMatches = Boolean(query)
     && matchedWorkspaceCount === 0
-    && matchedForeignGroups.length === 0
     && matchedConversations.length === 0;
 
   return (
@@ -1917,7 +1890,7 @@ export function AppSidebar({
         {nothingMatches ? <p className="px-2 py-3 text-body-regular text-text-tertiary">{t('sidebar.noResults')}</p> : null}
 
         {/* Workspace section */}
-        {query && matchedWorkspaceCount === 0 && matchedForeignGroups.length === 0 ? null : (
+        {query && matchedWorkspaceCount === 0 ? null : (
         <section ref={setWorkspaceSection} className="flex flex-col gap-1">
           {rail ? null : (
             <SectionHeader
@@ -2011,47 +1984,6 @@ export function AppSidebar({
                   }}
                 />
               )}
-              {matchedForeignGroups.map((group) => {
-                const backendLabel = group.profile
-                  ? t('sidebar.backendLabel', { name: group.profile.name, url: group.profile.serverUrl })
-                  : t('sidebar.backendRemoved');
-                return (
-                  <div key={group.profile?.id ?? 'removed'} className="mt-1.5 flex flex-col gap-0.5 border-t border-separator-border pt-1.5">
-                    <div className={cx('flex items-center gap-1.5 px-2 pt-1 pb-0.5', rail && 'hidden')}>
-                      <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full ring-1 ring-separator-border" style={{ backgroundColor: backendLabelColor(group.profile) }} />
-                      <span className="min-w-0 flex-1 truncate text-caption-1-medium text-text-secondary" title={backendLabel}>
-                        {group.profile?.name || t('sidebar.backendRemoved')}
-                      </span>
-                    </div>
-                    <GridList
-                      aria-label={backendLabel}
-                      className="flex flex-col outline-none"
-                      onAction={(key) => session.selectWorkspace(String(key))}
-                    >
-                      {group.workspaces.map((workspace) => {
-                        const WorkspaceGlyph = workspaceIconComponent(workspace.icon);
-                        return (
-                          <GridListItem
-                            key={workspace.id}
-                            id={workspace.id}
-                            textValue={workspaceDisplayName(workspace)}
-                            className={rowClassName({ rail })}
-                          >
-                            <RowContent rail={rail} title={rail ? workspaceDisplayName(workspace) : undefined}>
-                              <span className="relative flex size-5 shrink-0 items-center justify-center">
-                                <WorkspaceGlyph className={cx('size-4', !workspace.iconColor && 'text-foreground-icon-secondary')} color={workspace.iconColor} />
-                              </span>
-                              <span className={cx('flex min-w-0 flex-1 flex-col', rail && 'hidden')}>
-                                <span className="truncate text-body-medium text-text-secondary">{workspaceDisplayName(workspace)}</span>
-                              </span>
-                            </RowContent>
-                          </GridListItem>
-                        );
-                      })}
-                    </GridList>
-                  </div>
-                );
-              })}
             </>
           )}
         </section>

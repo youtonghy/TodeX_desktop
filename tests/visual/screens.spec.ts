@@ -1007,6 +1007,29 @@ test('sidebar: offline backend workspaces hidden, then revealed', async ({ page,
   await expect(page).toHaveScreenshot('sidebar-offline-revealed-light.png', { mask: volatile(page) });
 });
 
+// Removing a backend no other profile of its daemon takes over lists the
+// workspaces that leave the sidebar with it; confirming drops them.
+test('settings: removing a backend lists the workspaces that go with it', async ({ page, openDemo }) => {
+  await openDemo('light', 'backends=offline');
+  const sidebar = page.getByRole('complementary');
+  await sidebar.getByRole('button', { name: '显示未连接后端的工作区 (3)' }).click();
+  await expect(sidebar.getByText('g14-firmware')).toBeVisible();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await settingsSection(page, '后端连接').click();
+  await page.getByRole('button', { name: /^G14/ }).click();
+  await page.getByRole('button', { name: '删除后端', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '删除后端“G14”？' });
+  await expect(dialog.getByRole('listitem')).toHaveCount(2);
+  await expect(dialog.getByText('g14-firmware')).toBeVisible();
+  await settle(page);
+  await expect(page).toHaveScreenshot('settings-remove-backend-workspaces-light.png', { mask: volatile(page) });
+  await dialog.getByRole('button', { name: '删除后端', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(sidebar.getByText('g14-firmware')).toHaveCount(0);
+  await expect(sidebar.getByText('后端配置已移除')).toHaveCount(0);
+});
+
 // This computer's backend, running on macOS: the listen card offers to
 // keep the Mac awake on AC power, which the setting toggles in place.
 test('settings: local backend keeps the host awake', async ({ page, openDemo }) => {

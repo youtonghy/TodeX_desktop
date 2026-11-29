@@ -21,6 +21,7 @@ import { IconAction } from '../ui/icon-action';
 import { ConfirmDialog, Modal } from '../ui/modal';
 import { QrCode } from '../ui/qr-code';
 import { Spinner } from '../ui/spinner';
+import { LostWorkspacesNote } from './LostWorkspacesNote';
 import { SettingsCard, SettingsGroup, SettingsNote, SettingsRow } from './SettingsRows';
 
 // Settings → Backend groups (TodeX_backend docs/mesh-v1.md): create or join a
@@ -49,6 +50,17 @@ export function MeshGroupSettings({ session }: { session: TodeXSession }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const close = () => { setDialog(null); setError(''); setBusy(false); };
+  // The backend profiles a remove, leave or forget dialog takes away: the
+  // removed node's, or every one of the group when this device goes.
+  const removedProfileIds = (() => {
+    if (dialog?.kind !== 'remove' && dialog?.kind !== 'leave' && dialog?.kind !== 'forgetLeaving') return [];
+    const groupId = dialog.group.groupId;
+    const nodeId = dialog.kind === 'remove' && dialog.member.id !== dialog.group.deviceId ? dialog.member.id : null;
+    return session.backendConnections
+      .filter((profile) => profile.mesh?.groupId === groupId && (nodeId === null || profile.mesh.nodeId === nodeId))
+      .map((profile) => profile.id);
+  })();
+  const lostWorkspaces = removedProfileIds.length ? session.workspacesLostWithBackends(removedProfileIds) : [];
   /** Runs a dialog's action: errors stay in the dialog. */
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -259,7 +271,12 @@ export function MeshGroupSettings({ session }: { session: TodeXSession }) {
         isPending={busy}
         onConfirm={() => { if (dialog?.kind === 'remove') void run(() => mesh.removeMember(dialog.group.groupId, dialog.member.id)); }}
       >
-        {error ? <Alert status="danger" title={error} /> : null}
+        {lostWorkspaces.length || error ? (
+          <div className="flex flex-col gap-3">
+            <LostWorkspacesNote workspaces={lostWorkspaces} />
+            {error ? <Alert status="danger" title={error} /> : null}
+          </div>
+        ) : null}
       </ConfirmDialog>
       <ConfirmDialog
         isOpen={dialog?.kind === 'leave'}
@@ -272,7 +289,12 @@ export function MeshGroupSettings({ session }: { session: TodeXSession }) {
         isPending={busy}
         onConfirm={() => { if (dialog?.kind === 'leave') void run(() => mesh.leaveGroup(dialog.group.groupId)); }}
       >
-        {error ? <Alert status="danger" title={error} /> : null}
+        {lostWorkspaces.length || error ? (
+          <div className="flex flex-col gap-3">
+            <LostWorkspacesNote workspaces={lostWorkspaces} />
+            {error ? <Alert status="danger" title={error} /> : null}
+          </div>
+        ) : null}
       </ConfirmDialog>
       <ConfirmDialog
         isOpen={dialog?.kind === 'forgetLeaving'}
@@ -285,7 +307,12 @@ export function MeshGroupSettings({ session }: { session: TodeXSession }) {
         isPending={busy}
         onConfirm={() => { if (dialog?.kind === 'forgetLeaving') void run(() => mesh.forgetLeavingGroup(dialog.group.groupId)); }}
       >
-        {error ? <Alert status="danger" title={error} /> : null}
+        {lostWorkspaces.length || error ? (
+          <div className="flex flex-col gap-3">
+            <LostWorkspacesNote workspaces={lostWorkspaces} />
+            {error ? <Alert status="danger" title={error} /> : null}
+          </div>
+        ) : null}
       </ConfirmDialog>
     </>
   );

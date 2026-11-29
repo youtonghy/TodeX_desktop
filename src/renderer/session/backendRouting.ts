@@ -268,6 +268,40 @@ export function reusableNativeProfile<P extends DaemonProfileLike & { updatedAt:
 }
 
 /**
+ * Drops the workspaces, conversations and tombstones filed under a backend
+ * `isGone` matches: a removed profile no other profile of its daemon took
+ * over. Untagged records stay. `conversationIds` lists the dropped
+ * conversations.
+ */
+export function dropBackendRecords<
+  W extends WorkspaceLike,
+  C extends ConversationLike & { id: string },
+  T extends TombstoneLike,
+>(
+  records: { workspaces: W[]; conversations: C[]; tombstones: T[] },
+  isGone: (backendId: string) => boolean,
+): { workspaces: W[]; conversations: C[]; tombstones: T[]; conversationIds: Set<string> } {
+  const gone = (item: { backendConnectionId?: string | null }) => Boolean(item.backendConnectionId) && isGone(item.backendConnectionId!);
+  const conversationIds = new Set(records.conversations.filter(gone).map((conversation) => conversation.id));
+  return {
+    workspaces: records.workspaces.filter((workspace) => !gone(workspace)),
+    conversations: records.conversations.filter((conversation) => !conversationIds.has(conversation.id)),
+    tombstones: records.tombstones.filter((tombstone) => !gone(tombstone)),
+    conversationIds,
+  };
+}
+
+/**
+ * The profile that takes over the records of backend `id` when it is
+ * removed: another profile of the same daemon, enabled first, else the
+ * group standby. None means its records are dropped with it.
+ */
+export function backendRemovalHeir<P extends DaemonProfileLike & { id: string }>(profiles: readonly P[], id: string): P | undefined {
+  const siblings = sameDaemonProfiles(profiles, id);
+  return siblings.find((profile) => !profile.disabled) ?? siblings.find(isStandbyProfile);
+}
+
+/**
  * Files the records of backend `fromId` under `toId`, a profile of the same
  * daemon. A workspace or conversation `toId` already lists (the daemon gave
  * both profiles the same ids) keeps the `toId` record; `conversationIds`

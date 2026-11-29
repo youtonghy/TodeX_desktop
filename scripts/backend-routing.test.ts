@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  backendRemovalHeir,
+  dropBackendRecords,
   ipcDaemonConflicts,
   isStandbyProfile,
   moveBackendRecords,
@@ -225,6 +227,37 @@ test('the profiles of one daemon are the others that pinned its transport key', 
   // No pinned key, no daemon to compare.
   assert.deepEqual(ids('unpaired'), []);
   assert.deepEqual(ids('gone'), []);
+});
+
+test('a removed backend hands its records to another profile of its daemon, else none', () => {
+  const items = [
+    daemonProfile('ipc', 'todex-ipc://local', 'k1'),
+    { ...daemonProfile('standby', 'http://192.168.1.5:7345', 'k1', { disabled: true }), mesh: { nodeId: 'node_local' } },
+    daemonProfile('remote', 'https://remote.example', 'k2'),
+  ];
+  assert.equal(backendRemovalHeir(items, 'ipc')?.id, 'standby');
+  assert.equal(backendRemovalHeir(items, 'standby')?.id, 'ipc');
+  assert.equal(backendRemovalHeir(items, 'remote'), undefined);
+});
+
+test('the records of a removed backend leave this device; untagged ones stay', () => {
+  const dropped = dropBackendRecords({
+    workspaces: [
+      { id: 'ws_a', backendConnectionId: 'gone' },
+      { id: 'ws_a', backendConnectionId: 'kept' },
+      { id: 'ws_b' },
+    ],
+    conversations: [
+      { id: 'c1', workspaceId: 'ws_a', backendConnectionId: 'gone' },
+      { id: 'c2', workspaceId: 'ws_a', backendConnectionId: 'kept' },
+      { id: 'c3', workspaceId: 'ws_b' },
+    ],
+    tombstones: [{ backendConnectionId: 'gone' }, { backendConnectionId: 'kept' }],
+  }, (backendId) => backendId === 'gone');
+  assert.deepEqual(dropped.workspaces, [{ id: 'ws_a', backendConnectionId: 'kept' }, { id: 'ws_b' }]);
+  assert.deepEqual(dropped.conversations.map((item) => item.id), ['c2', 'c3']);
+  assert.deepEqual(dropped.tombstones, [{ backendConnectionId: 'kept' }]);
+  assert.deepEqual([...dropped.conversationIds], ['c1']);
 });
 
 test('an enabled profile takes saved SSH passwords from its daemon\'s disabled profiles, newest first', () => {

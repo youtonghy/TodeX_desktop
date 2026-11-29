@@ -1,5 +1,5 @@
 import { normalizeBackendLabelColor, type BackendConnectionProfile } from './backendColors';
-import { ipcDaemonConflicts, isStandbyProfile, moveBackendRecords, moveProfileKeyedEntries, ownerBackendId, resolveNoWorkspaceBackendId, sameDaemonProfiles, sshPasswordDonors, strandedProfileHeirs, tagLegacyBackendRecords, workspaceRemovalScope } from './backendRouting';
+import { backendRemovalHeir, dropBackendRecords, ipcDaemonConflicts, isStandbyProfile, moveBackendRecords, moveProfileKeyedEntries, ownerBackendId, resolveNoWorkspaceBackendId, sameDaemonProfiles, sshPasswordDonors, strandedProfileHeirs, tagLegacyBackendRecords, workspaceRemovalScope } from './backendRouting';
 import { deviceIdentityFromSecret } from '@todex/protocol/deviceAuth';
 import { useWorkbenchSharing } from './useWorkbenchSharing';
 import { SMART_WORK_MODE_PROVIDER, smartPromptFields, smartPromptPhase, smartRunFinished, smartWorkModeAvailable, useSmartWorkMode } from './smartWorkMode';
@@ -1554,6 +1554,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       // later changes, and loopback profiles matched by address).
       let resolvedProfiles = profiles;
       let records: Pick<typeof tagged, 'workspaces' | 'conversations' | 'tombstones'> = tagged;
+      let restoredWorkspaceId = firstWorkspaceId;
       let restoredConversationId = firstConversationId;
       let restoredNoneBackendId = typeof storedActiveSelection?.noneBackendId === 'string' ? storedActiveSelection.noneBackendId : '';
       for (const { loserId, winnerId } of ipcDaemonConflicts(profiles, isIpcServerUrl)) {
@@ -1572,6 +1573,20 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
         restoredConversationId = moved.conversationIds.get(restoredConversationId) ?? restoredConversationId;
         if (restoredNoneBackendId === fromId) restoredNoneBackendId = toId;
       }
+      // Records of a removed profile (an earlier build kept them, listed
+      // apart in the sidebar) leave this device; the daemon keeps them. Only
+      // against a stored list: the fallback profile stands for none.
+      const profileIds = new Set(resolvedProfiles.map((profile) => profile.id));
+      if (storedProfiles.length || deployment) {
+        const dropped = dropBackendRecords(records, (backendId) => !profileIds.has(backendId));
+        const listed = (workspaces: readonly { id: string }[]) => workspaces.some((workspace) => workspace.id === restoredWorkspaceId);
+        if (listed(records.workspaces) && !listed(dropped.workspaces)) {
+          restoredWorkspaceId = dropped.workspaces[0]?.id ?? '';
+          restoredConversationId = '';
+        }
+        records = dropped;
+        if (dropped.conversationIds.has(restoredConversationId)) restoredConversationId = '';
+      }
       setPreferences(nextSettings);
       setBackendConnections(resolvedProfiles);
       setWorkspaces(records.workspaces);
@@ -1589,7 +1604,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       const normalizedProviderModelPreferences = normalizeProviderModelPreferences(storedProviderModelPreferences);
       providerModelPreferencesRef.current = normalizedProviderModelPreferences;
       setProviderModelPreferences(normalizedProviderModelPreferences);
-      setActiveWorkspaceId(firstWorkspaceId);
+      setActiveWorkspaceId(restoredWorkspaceId);
       setActiveConversationId(restoredConversationId);
       setNoneBackendSelection(restoredNoneBackendId);
       setAutoConnectEnabled(hydratedProfiles.length > 0 || Boolean(storedSettings?.serverUrl?.trim()));
@@ -4866,16 +4881,48 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       });
   }, []);
 
+  /** Drops the records filed under removed backend `fromId` from this device. */
+  const dropProfileRecords = useCallback((fromId: string) => {
+    const dropped = dropBackendRecords({
+      workspaces: stores.workspaces.get(),
+      conversations: stores.conversations.get(),
+      tombstones: stores.workspaceTombstones.get(),
+    }, (backendId) => backendId === fromId);
+    setWorkspaces(dropped.workspaces);
+    setConversations(dropped.conversations);
+    setWorkspaceTombstones(dropped.tombstones);
+    setTimeline((current) => current.filter((entry) => !dropped.conversationIds.has(entry.conversationId ?? '')));
+    const activeDropped = stores.workspaces.get().some((workspace) => workspace.id === activeWorkspaceRef.current && workspace.backendConnectionId === fromId);
+    if (activeDropped || dropped.conversationIds.has(activeConversationRef.current)) {
+      const next = dropped.workspaces[0];
+      setActiveWorkspaceId(next?.id ?? '');
+      setActiveConversationId(dropped.conversations.find((conversation) => conversation.workspaceId === next?.id)?.id ?? '');
+    }
+    setNoneBackendSelection((current) => (current === fromId ? '' : current));
+  }, []);
+
+  /** The workspaces this device drops when the backend profiles `ids` are
+   * removed: those of each one no remaining profile of its daemon takes
+   * over. */
+  const workspacesLostWithBackends = useCallback((ids: readonly string[]) => {
+    const removed = new Set(ids);
+    const profiles = backendConnectionsRef.current;
+    const lost = new Set(ids.filter((id) => !backendRemovalHeir(profiles.filter((profile) => profile.id === id || !removed.has(profile.id)), id)));
+    return stores.workspaces.get().filter((workspace) => lost.has(workspace.backendConnectionId ?? '') && !isNoneWorkspaceId(workspace.id));
+  }, []);
+
   /** Removes a backend profile: its connection closes, and its device key
    * and history keys are forgotten. The last backend cannot be removed. */
   const removeBackendConnection = useCallback((id: string) => {
     const profiles = backendConnectionsRef.current;
     if (platform.deployment || profiles.length <= 1 || !profiles.some((profile) => profile.id === id)) return;
     // Another profile of the same daemon (enabled first, else the group
-    // standby that takes the data back) keeps what was filed under this one.
-    const siblings = sameDaemonProfiles(profiles, id);
-    const heir = siblings.find((profile) => !profile.disabled) ?? siblings.find(isStandbyProfile);
+    // standby that takes the data back) keeps what was filed under this one;
+    // without one, its workspaces and conversations leave this device (the
+    // daemon keeps them).
+    const heir = backendRemovalHeir(profiles, id);
     if (heir) fileProfileRecordsUnder(id, heir.id);
+    else dropProfileRecords(id);
     closeSocket(id, true);
     linksRef.current.get(id)?.commands.dispose();
     linksRef.current.delete(id);
@@ -4893,7 +4940,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       setLastError(error instanceof Error ? error.message : t('history.keyFailed'));
     });
     setBackendConnections((current) => current.filter((profile) => profile.id !== id));
-  }, [closeSocket, fileProfileRecordsUnder]);
+  }, [closeSocket, dropProfileRecords, fileProfileRecordsUnder]);
 
   /** Hands backend `loserId` over to `winnerId`, a profile of the same
    * daemon (its IPC connection, say): the loser disconnects and stays
@@ -7782,6 +7829,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     updateBackendConnection,
     addBackendConnection,
     removeBackendConnection,
+    workspacesLostWithBackends,
     replaceBackendConnection,
     resumeStandbyConnection,
     workspaces,
