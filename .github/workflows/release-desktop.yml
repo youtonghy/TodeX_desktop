@@ -68,6 +68,7 @@ jobs:
     timeout-minutes: 30
     outputs:
       protocol_sha: ${{ steps.protocol.outputs.sha }}
+      boardui_sha: ${{ steps.boardui.outputs.sha }}
     defaults:
       run:
         working-directory: TodeX_desktop
@@ -85,10 +86,24 @@ jobs:
           path: TodeX_protocol
           token: ${{ secrets.PROTOCOL_REPO_TOKEN || github.token }}
 
+      - name: Checkout BoardUI
+        # Licensed BoardUI source, kept in a private repository (README "Development").
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: youtonghy/TodeX_boardui
+          ref: main
+          path: TodeX_boardui
+          ssh-key: ${{ secrets.BOARDUI_REPO_SSH_KEY }}
+
       - name: Record shared protocol revision
         id: protocol
         shell: bash
         run: echo "sha=$(git -C ../TodeX_protocol rev-parse HEAD)" >> "${GITHUB_OUTPUT}"
+
+      - name: Record BoardUI revision
+        id: boardui
+        shell: bash
+        run: echo "sha=$(git -C ../TodeX_boardui rev-parse HEAD)" >> "${GITHUB_OUTPUT}"
 
       - name: Setup Node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
@@ -147,6 +162,15 @@ jobs:
           ref: ${{ needs.validate.outputs.protocol_sha }}
           path: TodeX_protocol
           token: ${{ secrets.PROTOCOL_REPO_TOKEN || github.token }}
+
+      - name: Checkout BoardUI
+        # Licensed BoardUI source, kept in a private repository (README "Development").
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: youtonghy/TodeX_boardui
+          ref: ${{ needs.validate.outputs.boardui_sha }}
+          path: TodeX_boardui
+          ssh-key: ${{ secrets.BOARDUI_REPO_SSH_KEY }}
 
       - name: Setup Node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
