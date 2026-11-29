@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RiAddLine, RiDeleteBinLine, RiEdit2Line, RiUserStarLine } from '@remixicon/react';
 import type { AgentCallingSettings, AgentPreset, AgentPresetInput, ProviderDescriptor, V2ApiClient } from '@todex/protocol/v2';
-import { AGENT_PRESET_LIMITS, providerDisplayName } from '@todex/protocol/v2';
+import { AGENT_PRESET_LIMITS, agentPresetsStoreAvatars, providerDisplayName } from '@todex/protocol/v2';
 import { ConnectionError } from '@todex/protocol/connectionError';
 import { Button } from '@/components/base/buttons/button';
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from '@/components/base/table/table';
@@ -18,7 +18,9 @@ import { scopeAllowsAgent } from '../agentCalling/AgentScopeSettings';
 import { ProviderIcon } from '../ProviderIcon';
 import { BackendScopeRow } from '../settings/BackendScopeRow';
 import { SettingsCard, SettingsGroup, SettingsNote } from '../settings/SettingsRows';
-import { AgentPresetFormModal } from './AgentPresetFormModal';
+import { AgentAvatar } from '@/components/application/agent-avatar/agent-avatar';
+import { presetAvatar } from '../../session/agentPresetAvatar';
+import { AgentPresetEditor } from './AgentPresetEditor';
 
 type Dialog =
   | { kind: 'create' }
@@ -122,8 +124,21 @@ export function AgentPresetsSection({ api, providers, workspace, modelCatalog, o
     api.getAgentCalling().then(setCalling, () => setCalling(null));
   }, [api, refresh]);
 
+  // Whether the backend stores avatars; unknown until it lists a preset.
+  const storesAvatars = presets ? agentPresetsStoreAvatars(presets) : null;
+  /** Sends `input`; a backend that turns out to predate avatars (unknown
+   * while it had no presets) gets it again without the avatar. */
+  const withAvatarFallback = async <T,>(input: AgentPresetInput, send: (input: AgentPresetInput) => Promise<T>): Promise<T> => {
+    try {
+      return await send(input);
+    } catch (error) {
+      if (storesAvatars !== null || !input.avatar || !(error instanceof ConnectionError) || error.httpStatus !== 400) throw error;
+      const { avatar: _avatar, ...rest } = input;
+      return send(rest);
+    }
+  };
   const create = async (input: AgentPresetInput) => {
-    const created = await api.createAgentPreset(input);
+    const created = await withAvatarFallback(input, next => api.createAgentPreset(next));
     setPresets(current => [...(current ?? []).filter(item => item.id !== created.id), created]);
     close();
   };
@@ -131,7 +146,7 @@ export function AgentPresetsSection({ api, providers, workspace, modelCatalog, o
     // A conflict reloads the list, so saving again carries the latest revision.
     const revision = presetsRef.current.find(item => item.id === id)?.revision ?? 0;
     try {
-      const updated = await api.updateAgentPreset(id, revision, input);
+      const updated = await withAvatarFallback(input, next => api.updateAgentPreset(id, revision, next));
       setPresets(current => (current ?? []).map(item => (item.id === id ? updated : item)));
       close();
     } catch (error) {
@@ -169,6 +184,23 @@ export function AgentPresetsSection({ api, providers, workspace, modelCatalog, o
     return provider?.models.find(item => item.id === preset.model)?.displayName || preset.model || '';
   };
   const full = (presets?.length ?? 0) >= AGENT_PRESET_LIMITS.maxPresets;
+
+  if (dialog?.kind === 'create' || dialog?.kind === 'edit') {
+    return (
+      <AgentPresetEditor
+        key={dialog.kind === 'edit' ? dialog.preset.id : 'new'}
+        preset={dialog.kind === 'edit' ? dialog.preset : undefined}
+        presets={presets ?? []}
+        api={api}
+        providers={providers}
+        workspace={workspace}
+        modelCatalog={modelCatalog}
+        storesAvatars={storesAvatars}
+        onSubmit={input => (dialog.kind === 'edit' ? update(dialog.preset.id, input) : create(input))}
+        onClose={close}
+      />
+    );
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -214,11 +246,16 @@ export function AgentPresetsSection({ api, providers, workspace, modelCatalog, o
                   return (
                     <TableRow id={preset.id}>
                       <TableCell>
-                        <div className="flex min-w-0 max-w-56 flex-col">
-                          <span className="truncate text-body-2-medium text-text-primary" title={preset.name}>{preset.name}</span>
-                          {preset.description ? (
-                            <span className="truncate text-caption-1-regular text-text-tertiary" title={preset.description}>{preset.description}</span>
-                          ) : null}
+                        <div className="flex min-w-0 max-w-60 items-center gap-2">
+                          <span className="flex size-8 shrink-0 items-center justify-center">
+                            <AgentAvatar config={presetAvatar(preset)} size={32} paused label={preset.name} />
+                          </span>
+                          <div className="flex min-w-0 flex-col">
+                            <span className="truncate text-body-2-medium text-text-primary" title={preset.name}>{preset.name}</span>
+                            {preset.description ? (
+                              <span className="truncate text-caption-1-regular text-text-tertiary" title={preset.description}>{preset.description}</span>
+                            ) : null}
+                          </div>
                         </div>
                       </TableCell>
                       <TableCell>
@@ -260,18 +297,6 @@ export function AgentPresetsSection({ api, providers, workspace, modelCatalog, o
         )}
       </SettingsGroup>
 
-      {dialog?.kind === 'create' || dialog?.kind === 'edit' ? (
-        <AgentPresetFormModal
-          preset={dialog.kind === 'edit' ? dialog.preset : undefined}
-          presets={presets ?? []}
-          api={api}
-          providers={providers}
-          workspace={workspace}
-          modelCatalog={modelCatalog}
-          onSubmit={input => (dialog.kind === 'edit' ? update(dialog.preset.id, input) : create(input))}
-          onClose={close}
-        />
-      ) : null}
       <ConfirmDialog
         isOpen={dialog?.kind === 'delete'}
         onOpenChange={(open) => { if (!open && !deleting) close(); }}

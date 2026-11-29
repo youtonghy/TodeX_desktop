@@ -2,6 +2,7 @@
 // REST paths answer from ./fixtures; the socket opens at once, backfills
 // subscriptions and plays a canned turn for every prompt, so the real session
 // reducers build the timeline, running state and usage exactly as they would.
+import { FOLD_CONFIG } from '@/components/application/agent-avatar/model';
 import type {
   SecureRequest,
   SecureResponse,
@@ -673,10 +674,12 @@ function demoApiListenerUpdate(body: Record<string, unknown>): SecureResponse {
 let agentPresets: AgentPreset[] = typeof location !== 'undefined' && new URLSearchParams(location.search).get('agent-presets') === 'empty' ? [] : [
   { id: 'ap-designer', name: '设计师', description: '界面与交互设计：出稿、改样式、检查设计系统用法时调用。',
     systemPrompt: '你是资深产品设计师。遵循项目的设计系统，只用语义 token，先给方案再改代码。',
-    agent: 'claude-code', model: 'opus', reasoningEffort: 'high', revision: 2, updatedAt: Date.now() - 2 * 86_400_000 },
+    agent: 'claude-code', model: 'opus', reasoningEffort: 'high',
+    avatar: { ...FOLD_CONFIG, foldShape: 'diamond', hue: 259, saturation: 75, eyes: 'curious', seed: 71 },
+    revision: 2, updatedAt: Date.now() - 2 * 86_400_000 },
   { id: 'ap-reviewer', name: '代码审查', description: '提交前审查改动，找出正确性问题和遗漏的测试。',
     systemPrompt: '你是严格的代码审查者。只报告确有把握的问题，按严重程度排序，并给出修改建议。',
-    agent: null, model: null, reasoningEffort: null, revision: 1, updatedAt: Date.now() - 5 * 86_400_000 },
+    agent: null, model: null, reasoningEffort: null, avatar: null, revision: 1, updatedAt: Date.now() - 5 * 86_400_000 },
 ];
 
 /** `/v2/agent-presets`, validated like the daemon. */
@@ -695,7 +698,10 @@ function demoAgentPresetsRoute(method: string, path: string, body: Record<string
     if (!systemPrompt.trim() || encoder.encode(systemPrompt).length > 64 * 1024) return { error: invalid('systemPrompt must be 1 byte to 64 KiB') };
     if (model && !agent) return { error: invalid('model requires agent') };
     if (reasoningEffort && !model) return { error: invalid('reasoningEffort requires model') };
-    return { input: { name, description, systemPrompt, agent, model, reasoningEffort } };
+    const avatar = body.avatar ?? null;
+    if (avatar !== null && (typeof avatar !== 'object' || Array.isArray(avatar))) return { error: invalid('avatar must be an object') };
+    if (avatar && encoder.encode(JSON.stringify(avatar)).length > 4096) return { error: invalid('avatar is limited to 4 KiB') };
+    return { input: { name, description, systemPrompt, agent, model, reasoningEffort, avatar: avatar as AgentPreset['avatar'] } };
   };
   if (path === '/v2/agent-presets') {
     if (method === 'GET') return json({ presets: agentPresets });

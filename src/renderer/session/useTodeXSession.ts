@@ -59,7 +59,7 @@ import {
   useState,
   type SetStateAction,
 } from 'react';
-import type { ConversationReplay, ProviderDescriptor, ProviderKind, PermissionMode, ConversationManifest, PromptContentRef, PromptSkillRef, SkillCatalogDescriptor, ProviderModelDescriptor, ProviderCommandDescriptor, ContextCompactionState, SubagentRun, MemoryEntry } from '@todex/protocol/v2';
+import type { AgentPreset, ConversationReplay, ProviderDescriptor, ProviderKind, PermissionMode, ConversationManifest, PromptContentRef, PromptSkillRef, SkillCatalogDescriptor, ProviderModelDescriptor, ProviderCommandDescriptor, ContextCompactionState, SubagentRun, MemoryEntry } from '@todex/protocol/v2';
 import { contextCompactionStatus, parseConversationSchedule } from '@todex/protocol/v2';
 import { CONVERSATION_BACKGROUND_TASKS_STOP, HISTORY_ENCRYPTION_CAPABILITY, normalizeConversationEvent } from '@todex/protocol/v2';
 import { verifyTransportPolicy, type SecureSocket } from '@todex/protocol/secureTransport';
@@ -761,8 +761,31 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
   const agentCallChildren = useMemo(() => agentCallChildrenByParent(Object.values(agentCallChildrenByBackend).flat()), [agentCallChildrenByBackend]);
   /** Splits a backend's full list: the children are kept for the sidebar,
    * the listed conversations returned. */
+  // Agent presets by id, for the avatars of the agents they start. Loaded
+  // per backend when a listed child names a preset not known yet (a minute
+  // apart at most), so an old backend or a quiet one costs nothing.
+  const [agentPresetsById, setAgentPresetsById] = useState<Record<string, AgentPreset>>({});
+  const agentPresetsByIdRef = useRef(agentPresetsById);
+  agentPresetsByIdRef.current = agentPresetsById;
+  const agentPresetLoadsRef = useRef(new Map<string, number>());
+  const loadAgentPresetsFor = useCallback((backendId: string, children: readonly ConversationManifest[]) => {
+    const missing = children.some((child) => child.agentPreset && !agentPresetsByIdRef.current[child.agentPreset.id]);
+    const last = agentPresetLoadsRef.current.get(backendId) ?? 0;
+    if (!missing || Date.now() - last < 60_000) return;
+    const profile = profileFor(backendId);
+    if (!profile) return;
+    agentPresetLoadsRef.current.set(backendId, Date.now());
+    backendApi(profile).listAgentPresets()
+      .then(({ presets }) => setAgentPresetsById((current) => {
+        const next = { ...current };
+        for (const preset of presets) next[preset.id] = preset;
+        return next;
+      }))
+      .catch(() => undefined);
+  }, []);
   const takeAgentCallChildren = useCallback((backendId: string, manifests: ConversationManifest[]): ConversationManifest[] => {
     const children = manifests.filter((manifest) => manifest.parentConversationId);
+    loadAgentPresetsFor(backendId, children);
     setAgentCallChildrenByBackend((current) => {
       const previous = current[backendId] ?? [];
       const same = previous.length === children.length && previous.every((item, index) => {
@@ -772,7 +795,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       return same ? current : { ...current, [backendId]: children };
     });
     return children.length ? manifests.filter((manifest) => !manifest.parentConversationId) : manifests;
-  }, []);
+  }, [loadAgentPresetsFor]);
   const setBackendManifests = useCallback((backendId: string, manifests: ConversationManifest[]) => {
     const reporter = readReportersRef.current.get(backendId);
     if (reporter) for (const manifest of manifests) reporter.learn(manifest.id, readSequenceOf(manifest.readSequence));
@@ -7919,6 +7942,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     subagentsByConversation,
     agentCallsByConversation,
     agentCallChildren,
+    agentPresetsById,
     get conversationRuntimeById() { return stores.runtime.get(); },
     recoveringConversations,
     openStatusByConversation,

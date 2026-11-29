@@ -394,14 +394,18 @@ test('settings: Pi provider model options', async ({ page, openDemo }) => {
 
 // A new Agent preset: name, description, system prompt and the locked agent,
 // model and effort, all left to the caller.
-test('settings: agent preset create dialog', async ({ page, openDemo }) => {
+test('settings: agent preset creator', async ({ page, openDemo }) => {
   await openDemo('light');
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await settingsSection(page, 'Agent 预设').click();
   await page.getByRole('button', { name: '新建预设' }).click();
-  const dialog = page.getByRole('dialog', { name: '新建 Agent 预设' });
-  await expect(dialog.getByText('设置后调用方不能修改；留空则由调用方决定。')).toBeVisible();
-  await dialog.getByRole('textbox', { name: '名称' }).fill('文档写作');
+  // A settings subpage: the BoardUI agent creator (avatar, name,
+  // description), then the prompt and the locked agent, model and effort.
+  const editor = page.getByRole('region', { name: 'Agent 编辑器' });
+  await expect(page.getByRole('heading', { name: '新建 Agent 预设' })).toBeVisible();
+  await expect(editor.getByRole('group', { name: '表情' })).toBeVisible();
+  await expect(page.getByText('设置后调用方不能修改；留空则由调用方决定。')).toBeVisible();
+  await editor.getByRole('textbox', { name: '预设名称' }).fill('文档写作');
   await settle(page);
   await expect(page).toHaveScreenshot('settings-agent-preset-create-light.png', { mask: volatile(page) });
 });

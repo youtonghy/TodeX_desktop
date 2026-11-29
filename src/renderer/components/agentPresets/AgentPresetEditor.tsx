@@ -1,16 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { AgentPreset, AgentPresetInput, ProviderDescriptor, ProviderKind, ProviderModelDescriptor, V2ApiClient } from '@todex/protocol/v2';
 import { AGENT_PRESET_LIMITS, providerDisplayName } from '@todex/protocol/v2';
+import { AgentCreator } from '@/components/application/multi-agent-chat/agent-editor';
+import type { Agent } from '@/components/application/multi-agent-chat/data';
 import { Button } from '@/components/base/buttons/button';
-import { Input } from '@/components/base/input/input';
 import { Label } from '@/components/base/input/label';
 import { Select, SelectItem } from '@/components/base/select/select';
 import { Textarea } from '@/components/base/textarea/textarea';
-import { Modal } from '@/components/ui/modal';
+import { TemplateCopyProvider } from '@/components/foundations/template-copy/template-copy';
 import { useT } from '../../i18n';
+import { presetAvatar } from '../../session/agentPresetAvatar';
 import type { TodeXSession } from '../../session/useTodeXSession';
 import { ProviderIcon } from '../ProviderIcon';
 import { ModelEffortPicker } from '../settings/ModelEffortPicker';
+import { SettingsSubpage } from '../settings/SettingsRows';
+import { agentCreatorTranslator } from './agentCreatorCopy';
 
 /** The Select key of "left to the caller". */
 const CALLER = '__caller__';
@@ -20,11 +24,12 @@ const NATIVE_SYSTEM_PROMPT: readonly ProviderKind[] = ['claude-code', 'codex'];
 const encoder = new TextEncoder();
 
 /**
- * Create or edit an Agent preset (`preset` set means edit). The agent, model
- * and effort are each locked when set and left to the calling agent when
- * empty; a model needs an agent and an effort needs a model.
+ * Create or edit an Agent preset (`preset` set means edit) on a settings
+ * subpage: the BoardUI agent creator for its avatar, name and description,
+ * then the system prompt and the agent, model and effort, each locked when
+ * set and left to the calling agent when empty.
  */
-export function AgentPresetFormModal({ preset, presets, api, providers, workspace, modelCatalog, onSubmit, onClose }: {
+export function AgentPresetEditor({ preset, presets, api, providers, workspace, modelCatalog, storesAvatars, onSubmit, onClose }: {
   preset?: AgentPreset;
   /** Every preset of the backend, for the unique-name check. */
   presets: AgentPreset[];
@@ -32,13 +37,24 @@ export function AgentPresetFormModal({ preset, presets, api, providers, workspac
   providers: ProviderDescriptor[];
   workspace: string;
   modelCatalog: TodeXSession['modelCatalog'];
+  /** `false`: the backend keeps no avatar, so changes to it are not saved. */
+  storesAvatars: boolean | null;
   onSubmit: (input: AgentPresetInput) => Promise<void>;
   onClose: () => void;
 }) {
   const t = useT();
+  const translate = useMemo(() => agentCreatorTranslator(t), [t]);
   const editing = Boolean(preset);
-  const [name, setName] = useState(preset?.name ?? '');
-  const [description, setDescription] = useState(preset?.description ?? '');
+  // The creator's own shape; `label` and the voice preferences are not used.
+  const [agentCard, setAgentCard] = useState<Agent>(() => ({
+    id: preset?.id ?? 'new',
+    name: preset?.name ?? '',
+    label: '',
+    description: preset?.description ?? '',
+    // A new preset's generated avatar is seeded by the count: stable, and
+    // different from the previous new one.
+    avatar: presetAvatar({ id: preset?.id ?? `new-${presets.length}`, avatar: preset?.avatar ?? null }),
+  }));
   const [systemPrompt, setSystemPrompt] = useState(preset?.systemPrompt ?? '');
   const [agent, setAgent] = useState<ProviderKind | null>(preset?.agent ?? null);
   const [model, setModel] = useState<string | null>(preset?.model ?? null);
@@ -63,6 +79,7 @@ export function AgentPresetFormModal({ preset, presets, api, providers, workspac
   const listed = providers.filter(provider => provider.available || provider.id === agent);
   const unknownAgent = agent && !providers.some(provider => provider.id === agent) ? agent : null;
 
+  const name = agentCard.name;
   const trimmed = name.trim();
   const nameError = !trimmed ? t('agentPresets.nameRequired')
     : trimmed.length > AGENT_PRESET_LIMITS.nameMaxChars ? t('agentPresets.nameTooLong', { max: AGENT_PRESET_LIMITS.nameMaxChars })
@@ -71,7 +88,7 @@ export function AgentPresetFormModal({ preset, presets, api, providers, workspac
   const promptError = !systemPrompt.trim() ? t('agentPresets.systemPromptRequired')
     : encoder.encode(systemPrompt).length > AGENT_PRESET_LIMITS.systemPromptMaxBytes ? t('agentPresets.systemPromptTooLong')
       : '';
-  const descriptionError = description.length > AGENT_PRESET_LIMITS.descriptionMaxChars;
+  const descriptionError = agentCard.description.length > AGENT_PRESET_LIMITS.descriptionMaxChars;
   const valid = !nameError && !promptError && !descriptionError;
 
   const submit = async () => {
@@ -81,11 +98,13 @@ export function AgentPresetFormModal({ preset, presets, api, providers, workspac
     try {
       await onSubmit({
         name: trimmed,
-        description: description.trim(),
+        description: agentCard.description.trim(),
         systemPrompt,
         agent,
         model: agent ? model : null,
         reasoningEffort: agent && model ? reasoningEffort : null,
+        // A backend without avatars refuses the field.
+        ...(storesAvatars === false ? {} : { avatar: { ...agentCard.avatar } }),
       });
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : t('agentPresets.saveFailed'));
@@ -93,57 +112,36 @@ export function AgentPresetFormModal({ preset, presets, api, providers, workspac
     }
   };
 
-  const formId = editing ? 'agent-preset-edit' : 'agent-preset-create';
   return (
-    <Modal
-      isOpen
-      onOpenChange={(open) => { if (!open && !submitting) onClose(); }}
+    <SettingsSubpage
       title={editing ? t('agentPresets.editTitle') : t('agentPresets.createTitle')}
-      description={editing ? preset?.name : t('agentPresets.formHint')}
-      size="md"
-      isDismissable={!submitting}
-      footer={(
-        <>
-          <Button variant="secondary" onClick={onClose} disabled={submitting}>{t('common.cancel')}</Button>
-          <Button type="submit" form={formId} disabled={!valid || submitting} aria-busy={submitting || undefined}>
-            {editing ? t('common.save') : t('agentPresets.create')}
-          </Button>
-        </>
-      )}
+      description={t('agentPresets.formHint')}
+      onBack={() => { if (!submitting) onClose(); }}
     >
-      <form id={formId} className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-        <Input
-          className="w-full"
-          label={t('agentPresets.name')}
-          placeholder={t('agentPresets.namePlaceholder')}
-          value={name}
-          onChange={setName}
-          autoFocus
-          maxLength={AGENT_PRESET_LIMITS.nameMaxChars}
-          isRequired
-          isInvalid={Boolean(name) && Boolean(nameError)}
-          hint={name ? nameError || undefined : undefined}
-        />
-        <Textarea
-          label={t('agentPresets.descriptionLabel')}
-          placeholder={t('agentPresets.descriptionPlaceholder')}
-          value={description}
-          onChange={setDescription}
-          rows={2}
-          autoResize
-          maxRows={5}
-          maxLength={AGENT_PRESET_LIMITS.descriptionMaxChars}
-          showCount
-          hint={t('agentPresets.descriptionHint')}
-        />
+      <form className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+        <TemplateCopyProvider translate={translate}>
+          {/* The creator is laid out for a ~360px panel (its shape arc spans
+              the width); wider, the arc spreads past its stage. */}
+          <div className="mx-auto w-full max-w-[420px]">
+          <AgentCreator
+            agent={agentCard}
+            onChange={setAgentCard}
+            embedded
+            hideLabel
+            nameMaxLength={AGENT_PRESET_LIMITS.nameMaxChars}
+          />
+          </div>
+        </TemplateCopyProvider>
+        {storesAvatars === false ? <p className="px-3 text-caption-1-regular text-text-tertiary">{t('agentPresets.avatarUnsupported')}</p> : null}
+        {name && nameError ? <p role="alert" className="px-3 text-body-2-regular text-text-error-primary">{nameError}</p> : null}
         <Textarea
           label={t('agentPresets.systemPrompt')}
           placeholder={t('agentPresets.systemPromptPlaceholder')}
           value={systemPrompt}
           onChange={setSystemPrompt}
-          rows={5}
+          rows={6}
           autoResize
-          maxRows={14}
+          maxRows={20}
           isRequired
           isInvalid={Boolean(systemPrompt) && Boolean(promptError)}
           hint={systemPrompt && promptError ? promptError : undefined}
@@ -204,7 +202,13 @@ export function AgentPresetFormModal({ preset, presets, api, providers, workspac
           ) : null}
         </div>
         {error ? <p role="alert" className="text-body-2-regular text-text-error-primary">{error}</p> : null}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose} disabled={submitting}>{t('common.cancel')}</Button>
+          <Button type="submit" disabled={!valid || submitting} aria-busy={submitting || undefined}>
+            {editing ? t('common.save') : t('agentPresets.create')}
+          </Button>
+        </div>
       </form>
-    </Modal>
+    </SettingsSubpage>
   );
 }
