@@ -6,6 +6,7 @@ import {
   claudeUnmanagedKeys,
   extractFormValues,
   isClaudeManagedKey,
+  validateModelForm,
 } from '../src/renderer/lib/agentProviders.ts';
 
 const claude = (env: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({ name: 'P', settingsConfig: { ...extra, env } });
@@ -81,3 +82,60 @@ test('clearing Codex effort and context window drops only the top-level keys', (
   assert.match(config, /^model_context_window = 1$/m);
   assert.match(config, /^base_url = "https:\/\/gw\/v1"$/m);
 });
+
+const piSource = (model: Record<string, unknown>) => ({ name: 'Gateway', settingsConfig: { api: 'openai-responses', models: [model] } });
+
+test('an undeclared Pi input list stays undeclared; toggling image writes it', () => {
+  const source = piSource({ id: 'm', compat: { supportsStore: true } });
+  const form = extractFormValues('pi', source);
+  assert.equal(form.models[0].imageInput, null);
+  const untouched = asRecordModels(buildSettingsConfig('pi', form, source))[0];
+  assert.equal('input' in untouched, false);
+  assert.deepEqual(untouched.compat, { supportsStore: true });
+  const withImage = { ...form, models: [{ ...form.models[0], imageInput: true }] };
+  assert.deepEqual(asRecordModels(buildSettingsConfig('pi', withImage, source))[0].input, ['text', 'image']);
+  const textOnly = { ...form, models: [{ ...form.models[0], imageInput: false }] };
+  assert.deepEqual(asRecordModels(buildSettingsConfig('pi', textOnly, source))[0].input, ['text']);
+});
+
+test('Pi prices round-trip, drop cleared ones, keep tiers, and clear together', () => {
+  const source = piSource({ id: 'm', input: ['text', 'image'], cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75, tiers: [{ above: 200000 }] } });
+  const form = extractFormValues('pi', source);
+  assert.equal(form.models[0].imageInput, true);
+  assert.deepEqual(form.models[0].cost, { input: '3', output: '15', cacheRead: '0.3', cacheWrite: '3.75' });
+  const edited = { ...form, models: [{ ...form.models[0], cost: { input: '2.5', output: '10', cacheRead: '', cacheWrite: '' } }] };
+  assert.deepEqual(asRecordModels(buildSettingsConfig('pi', edited, source))[0].cost, { input: 2.5, output: 10, tiers: [{ above: 200000 }] });
+  const cleared = { ...form, models: [{ ...form.models[0], cost: { input: '', output: '', cacheRead: '', cacheWrite: '' } }] };
+  assert.equal('cost' in asRecordModels(buildSettingsConfig('pi', cleared, source))[0], false);
+  const invalid = { ...form, models: [{ ...form.models[0], cost: { ...form.models[0].cost, output: '-1' } }] };
+  assert.equal(validateModelForm('pi', invalid, source), 'ap.invalidCost');
+});
+
+test('OpenCode writes image input under modalities and snake_case cache prices', () => {
+  const source = { name: 'OC', settingsConfig: { models: { m: { limit: { context: 1000, output: 100 }, cost: { input: 1, output: 2, cache_read: 0.1 } } } } };
+  const form = extractFormValues('opencode', source);
+  assert.equal(form.models[0].imageInput, null);
+  assert.deepEqual(form.models[0].cost, { input: '1', output: '2', cacheRead: '0.1', cacheWrite: '' });
+  // An untouched partial cost survives as is.
+  const same = (buildSettingsConfig('opencode', form, source).models as Record<string, Record<string, unknown>>).m;
+  assert.deepEqual(same.cost, { input: 1, output: 2, cache_read: 0.1 });
+  const edited = { ...form, models: [{ ...form.models[0], imageInput: true, cost: { ...form.models[0].cost, input: '' } }] };
+  const entry = (buildSettingsConfig('opencode', edited, source).models as Record<string, Record<string, unknown>>).m;
+  assert.deepEqual(entry.modalities, { input: ['text', 'image'], output: ['text'] });
+  assert.deepEqual(entry.cost, { input: 0, output: 2, cache_read: 0.1 });
+});
+
+test('DeepSeek Harness routes declare input but never cost', () => {
+  const source = { name: 'GW', settingsConfig: { api: 'openai-completions', models: [{ id: 'm', input: ['text'] }] } };
+  const form = extractFormValues('deepseek-harness', source);
+  assert.equal(form.models[0].imageInput, false);
+  const edited = { ...form, models: [{ ...form.models[0], imageInput: true, cost: { input: 'x', output: '', cacheRead: '', cacheWrite: '' } }] };
+  assert.equal(validateModelForm('deepseek-harness', edited, source), null);
+  const entry = asRecordModels(buildSettingsConfig('deepseek-harness', edited, source))[0];
+  assert.deepEqual(entry.input, ['text', 'image']);
+  assert.equal('cost' in entry, false);
+});
+
+function asRecordModels(settings: Record<string, unknown>): Record<string, unknown>[] {
+  return settings.models as Record<string, unknown>[];
+}

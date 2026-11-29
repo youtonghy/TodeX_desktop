@@ -527,6 +527,39 @@ export const demoAgentProviders: AgentProvidersResponse = {
         { id: 'openai-official', name: 'OpenAI 官方', settingsConfig: {}, category: 'official', createdAt: NOW - 15 * DAY, updatedAt: NOW - 3 * DAY },
       ],
     },
+    // A Pi gateway whose models declare image input and prices, for the
+    // per-model editor.
+    pi: {
+      agent: 'pi',
+      mode: 'additive',
+      currentProviderId: 'team-gateway',
+      live: { kind: 'additive', providers: {}, selection: { providerId: 'team-gateway', modelId: 'gpt-6.2-astra' }, unmanagedProviders: [] },
+      providers: [
+        {
+          id: 'team-gateway',
+          name: '团队网关',
+          settingsConfig: {
+            api: 'openai-responses',
+            baseUrl: 'https://gateway.example.com/v1',
+            apiKey: '__TODEX_MASKED__',
+            models: [
+              {
+                id: 'gpt-6.2-astra',
+                contextWindow: 524288,
+                maxTokens: 65536,
+                reasoning: true,
+                input: ['text', 'image'],
+                cost: { input: 2.5, output: 10, cacheRead: 0.25, cacheWrite: 0 },
+                thinkingLevelMap: { off: null, minimal: null, low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: null },
+              },
+              { id: 'deepseek-flash', contextWindow: 524288, reasoning: true },
+            ],
+          },
+          createdAt: NOW - 5 * DAY,
+          updatedAt: NOW - 5 * DAY,
+        },
+      ],
+    },
     'deepseek-harness': {
       agent: 'deepseek-harness',
       mode: 'additive',

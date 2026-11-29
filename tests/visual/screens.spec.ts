@@ -374,6 +374,24 @@ for (const [tab, slug] of Object.entries(SETTINGS_TABS)) {
   });
 }
 
+// A Pi provider's per-model editor: input types (image declared) and the
+// opened price fold above the thinking levels.
+test('settings: Pi provider model options', async ({ page, openDemo }) => {
+  await openDemo('light');
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await settingsSection(page, 'CLI 管理').click();
+  await page.getByRole('button', { name: 'Pi 设定' }).click();
+  await page.getByRole('tab', { name: '账户' }).click();
+  await page.getByRole('button', { name: '编辑', exact: true }).click();
+  await page.getByRole('button', { name: /^gpt-6\.2-astra/ }).click();
+  await page.getByRole('button', { name: /^价格（USD/ }).click();
+  await expect(page.getByRole('checkbox', { name: '图片' })).toBeChecked();
+  await expect(page.getByRole('textbox', { name: '缓存读' })).toHaveValue('0.25');
+  const options = page.getByRole('group', { name: '输入类型' }).locator('xpath=ancestor::div[contains(@class,"rounded-2xl")][1]');
+  await settle(page);
+  await expect(options).toHaveScreenshot('settings-pi-model-options-light.png');
+});
+
 // A new Agent preset: name, description, system prompt and the locked agent,
 // model and effort, all left to the caller.
 test('settings: agent preset create dialog', async ({ page, openDemo }) => {

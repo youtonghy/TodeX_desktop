@@ -10,6 +10,7 @@ import {
 import { RiAddLine, RiArrowDownSLine, RiCheckLine, RiCloseLine, RiDeleteBinLine, RiDownload2Line, RiEdit2Line, RiRefreshLine, RiUpload2Line } from '@remixicon/react';
 import { Chip } from '@/components/base/badges/chip';
 import { Button } from '@/components/base/buttons/button';
+import { Checkbox } from '@/components/base/checkbox/checkbox';
 import { ButtonGroup, ButtonGroupItem } from '@/components/base/buttons/button-group';
 import { MENU_ITEM, MENU_ITEM_ACTIVE, MENU_ITEMS_CONTAINER, MENU_POPOVER_SURFACE } from '@/components/base/dropdown/menu-styles';
 import { Input } from '@/components/base/input/input';
@@ -44,7 +45,9 @@ import {
   buildSettingsConfig,
   claudeUnmanagedKeys,
   CODEX_REASONING_EFFORTS,
+  COST_FIELDS,
   defaultEfforts,
+  editsModelCost,
   editsModelEfforts,
   OMP_API_KINDS,
   DSH_API_KINDS,
@@ -58,6 +61,7 @@ import {
   providerModelIds,
   thinkingLevelsFor,
   validateModelForm,
+  type ModelCostForm,
   type ModelFormEntry,
   type ProviderConfigSource,
   type ProviderFormValues,
@@ -1083,8 +1087,75 @@ function ReasoningEffortPicker({
   );
 }
 
-/// Per-model settings below the membership picker: context/output limits and
-/// the enabled thinking levels. Rows stay collapsed to a one-line summary.
+const COST_LABELS = {
+  input: 'ap.costInput',
+  output: 'ap.costOutput',
+  cacheRead: 'ap.costCacheRead',
+  cacheWrite: 'ap.costCacheWrite',
+} as const satisfies Record<keyof ModelCostForm, string>;
+
+/// A model's input types: text is always on; image is the declaration that
+/// matters, and an undeclared list says the CLI's catalog decides.
+function InputTypesField({ value, onChange }: { value: boolean | null; onChange: (imageInput: boolean) => void }) {
+  const t = useT();
+  const labelId = useId();
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5 sm:col-span-2">
+      <Label id={labelId} elementType="span">{t('ap.inputTypes')}</Label>
+      <div role="group" aria-labelledby={labelId} className="flex flex-wrap items-center gap-4">
+        <Checkbox size="sm" isSelected isDisabled>{t('ap.inputText')}</Checkbox>
+        <Checkbox size="sm" isSelected={value === true} onChange={onChange}>{t('ap.inputImage')}</Checkbox>
+      </div>
+      <p className="text-caption-1-medium text-text-secondary">
+        {value === null ? t('ap.inputUndeclared') : t('ap.inputHint')}
+      </p>
+    </div>
+  );
+}
+
+/// Per-model prices behind a disclosure, summarized on its header.
+function CostFields({ value, onChange }: { value: ModelCostForm; onChange: (cost: ModelCostForm) => void }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+  const summary = COST_FIELDS.filter((field) => value[field].trim())
+    .map((field) => `${t(COST_LABELS[field])} ${value[field].trim()}`)
+    .join(' · ');
+  return (
+    <div className="flex min-w-0 flex-col gap-2 sm:col-span-2">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        className="flex min-w-0 cursor-pointer items-center gap-1.5 self-start rounded-md text-start outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+        onClick={() => setOpen(!open)}
+      >
+        <RiArrowDownSLine
+          aria-hidden
+          className={cx('size-4 shrink-0 text-foreground-icon-tertiary transition-transform duration-200 ease-out motion-reduce:transition-none', !open && '-rotate-90')}
+        />
+        <span className="text-caption-1-semibold text-text-secondary">{t('ap.cost')}</span>
+        {summary ? <span className="truncate text-caption-1-regular text-text-tertiary">{summary}</span> : null}
+      </button>
+      {open ? (
+        <div id={panelId} className="grid gap-3 sm:grid-cols-2">
+          {COST_FIELDS.map((field) => (
+            <Field
+              key={field}
+              label={t(COST_LABELS[field])}
+              value={value[field]}
+              onChange={(text) => onChange({ ...value, [field]: text })}
+            />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/// Per-model settings below the membership picker: context/output limits,
+/// input types, prices and the enabled thinking levels. Rows stay collapsed
+/// to a one-line summary.
 function ModelConfigList({
   agent,
   models,
@@ -1106,6 +1177,7 @@ function ModelConfigList({
         const open = expanded === model.id;
         const summary = [
           model.contextWindow.trim() ? `${model.contextWindow.trim()} ctx` : '',
+          model.imageInput ? t('ap.inputImage') : '',
           model.reasoning ? model.efforts.join('/') : '',
         ]
           .filter(Boolean)
@@ -1154,6 +1226,13 @@ function ModelConfigList({
                   value={model.maxTokens}
                   onChange={(maxTokens) => update(model.id, { maxTokens })}
                 />
+                <InputTypesField
+                  value={model.imageInput}
+                  onChange={(imageInput) => update(model.id, { imageInput })}
+                />
+                {editsModelCost(agent) ? (
+                  <CostFields value={model.cost} onChange={(cost) => update(model.id, { cost })} />
+                ) : null}
                 <div className="sm:col-span-2">
                   <Switch
                     size="sm"
