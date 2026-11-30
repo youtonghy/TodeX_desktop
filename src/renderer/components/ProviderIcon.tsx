@@ -14,13 +14,14 @@ import piSvg from '@lobehub/icons-static-svg/icons/pi.svg?raw';
 import { RiRobot2Fill, RiRobot2Line } from '@remixicon/react';
 import { useId } from 'react';
 import ompSvg from '@/assets/providers/omp.svg?raw';
+import piColorSvg from '@/assets/providers/pi-color.svg?raw';
 import { cx } from '@/utils/cx';
 
 type Props = {
   provider?: string | null;
   className?: string;
-  /** Draw the brand's own colors where the icon set has them (Claude Code,
-   * Codex, Devin, Antigravity, DeepSeek); monochrome marks take a tint. */
+  /** Draw the brand's own colors where there is a colored mark (Claude Code,
+   * Codex, Devin, Antigravity, DeepSeek, Pi); monochrome marks take a tint. */
   colored?: boolean;
   /** Play the mark's own motion (a colored icon only; e.g. while its agent
    * works). Reduced motion keeps it still. */
@@ -45,7 +46,7 @@ type Brand = {
 const BRANDS = {
   claude: { svg: claudeCodeSvg, colorSvg: claudeCodeColorSvg, motion: 'hop' },
   codex: { svg: codexSvg, colorSvg: codexColorSvg, motion: 'float' },
-  pi: { svg: piSvg, tint: 'text-chart-5-active', motion: 'waddle' },
+  pi: { svg: piSvg, colorSvg: piColorSvg, motion: 'waddle' },
   grok: { svg: grokSvg, tint: 'text-chart-9-active', motion: 'spin' },
   devin: { svg: devinSvg, colorSvg: devinColorSvg, motion: 'pulse' },
   opencode: { svg: opencodeSvg, tint: 'text-chart-1-active', motion: 'breathe' },
