@@ -899,6 +899,20 @@ test('composer work mode menu with Smart', async ({ page, openDemo }) => {
   await expect(page).toHaveScreenshot('work-mode-menu-smart-light.png', { mask: volatile(page) });
 });
 
+// `@agent:` lists the agent presets; picking one inserts its mention.
+test('composer @agent: lists agent presets', async ({ page, openDemo }) => {
+  await openDemo('light');
+  const composer = page.getByRole('textbox', { name: '消息输入' });
+  await composer.click();
+  await composer.pressSequentially('请 @agent:');
+  await expect(page.getByRole('option', { name: /代码审查/ })).toBeVisible();
+  await expect(page.getByRole('option', { name: /设计师/ })).toBeVisible();
+  await settle(page);
+  await expect(page).toHaveScreenshot('composer-agent-mention-light.png', { mask: volatile(page) });
+  await page.getByRole('option', { name: /代码审查/ }).click();
+  await expect(composer).toHaveText(/请 @agent:代码审查/);
+});
+
 // A smart conversation after its plan was approved: one quiet handoff line,
 // and the composer runs the execute stage's model with auto-approval.
 test('smart conversation with a plan handoff', async ({ page, openDemo }) => {

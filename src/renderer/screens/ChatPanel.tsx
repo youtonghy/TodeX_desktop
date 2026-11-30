@@ -33,7 +33,7 @@ import { ConfirmDialog } from '@/components/ui/modal';
 import { toast } from '@/components/ui/toast-store';
 import { cx } from '@/utils/cx';
 import { baseMarkdownComponents } from '../components/markdownComponents';
-import { providerDisplayName, type ProviderKind, type ProviderQuotaSnapshot, type PermissionMode, type SkillCatalogDescriptor } from '@todex/protocol/v2';
+import { providerDisplayName, type AgentPreset, type ProviderKind, type ProviderQuotaSnapshot, type PermissionMode, type SkillCatalogDescriptor } from '@todex/protocol/v2';
 import { ConversationPermissionActions, ConversationPromptInput, ConversationRunStatus, PermissionRequestCard, TurnUsageSummary } from '../components/ConversationRunStatus';
 import { CameraLiveView, CameraRequestCard, cameraRequestDetails } from '../components/AgentCamera';
 import { ReferenceComposer, type ComposerTokenState, type ReferenceComposerHandle } from '../components/ReferenceComposer';
@@ -106,6 +106,7 @@ import { quotaLimits, quotaMessage } from '../session/quota';
 import { EXIT_PLAN_MODE_TOOL, findCapabilityHashTrigger, insertCapabilityReference, normalizeReasoningEffort } from '@todex/protocol/todex';
 import { buildCapabilitySuggestions, capabilityCatalogsPending, type CapabilitySuggestion } from '@todex/protocol/capabilityCatalog';
 import {
+  buildAgentReferenceSuggestions,
   buildCapabilityReferenceSuggestions,
   buildAppReferenceSuggestions,
   buildChatReferenceSuggestions,
@@ -145,6 +146,7 @@ const REFERENCE_TYPE_KEYS = {
   mcp: 'chat.referenceTypeMcp',
   ssh: 'chat.referenceTypeSsh',
   app: 'chat.referenceTypeApp',
+  agent: 'chat.referenceTypeAgent',
 } as const satisfies Record<ReferenceType, string>;
 
 /** Why a turn without a user message began (`TimelineEntry.providerTrigger`). */
@@ -1329,6 +1331,30 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
       });
     return () => { active = false; };
   }, [referenceType, hostApps, session.fetchHostApps]);
+  // `@agent:` lists the backend's agent presets the same way; a 404 is a
+  // backend without presets.
+  const [agentPresets, setAgentPresets] = useState<{ presets: AgentPreset[]; empty?: 'unsupported' | 'failed' } | null>(null);
+  useEffect(() => {
+    let active = true;
+    if (referenceType !== 'agent') {
+      // A failed list is retried on the next @agent:; a fresh one also picks
+      // up presets created in Settings meanwhile.
+      if (agentPresets?.empty !== 'unsupported') setAgentPresets(null);
+      return () => { active = false; };
+    }
+    if (agentPresets !== null) {
+      return () => { active = false; };
+    }
+    void session.fetchAgentPresets()
+      .then((result) => { if (active) setAgentPresets({ presets: result.presets }); })
+      .catch((error: unknown) => {
+        if (!active) return;
+        const status = error instanceof ConnectionError ? error.httpStatus : undefined;
+        if (status !== 404) console.warn('Could not list agent presets', error);
+        setAgentPresets({ presets: [], empty: status === 404 ? 'unsupported' : 'failed' });
+      });
+    return () => { active = false; };
+  }, [referenceType, agentPresets, session.fetchAgentPresets]);
   // Keyboard navigation keeps the active row centered inside the popover;
   // near the list edges scrollTop simply clamps at the boundary.
   useEffect(() => {
@@ -1717,7 +1743,9 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
             : referenceType === 'app'
               ? buildAppReferenceSuggestions(referenceQuery, hostApps?.apps ?? [],
                 (app) => (app.running ? `${app.id} · ${t('chat.appRunning')}` : app.id))
-              : entryRows;
+              : referenceType === 'agent'
+                ? buildAgentReferenceSuggestions(referenceQuery, agentPresets?.presets ?? [])
+                : entryRows;
   const referenceEmptyText = referenceType === 'chat' ? t('chat.noChatSuggestions')
     : referenceType === 'skill' || referenceType === 'mcp'
       ? (capabilityCatalogsPending(session.capabilityCatalogs, capabilityProviderOrder) ? t('chat.loadingCapabilities') : t('chat.noCapabilities'))
@@ -1728,6 +1756,11 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
             : hostApps.empty === 'off' ? t('chat.appsComputerUseOff')
               : hostApps.empty === 'unsupported' ? t('chat.appsUnsupported')
                 : hostApps.empty === 'failed' ? t('chat.appsLoadFailed') : t('chat.noAppSuggestions'))
+        : referenceType === 'agent'
+          ? (agentPresets === null ? t('chat.loadingAgentPresets')
+            : agentPresets.empty === 'unsupported' ? t('chat.agentPresetsUnsupported')
+              : agentPresets.empty === 'failed' ? t('chat.agentPresetsLoadFailed')
+                : agentPresets.presets.length ? t('chat.noAgentSuggestions') : t('chat.noAgentPresets'))
         : mentionSearchPending ? t('chat.searchingFiles')
         : referenceType === 'folder' ? t('chat.noFolderSuggestions') : t('chat.noFileSuggestions');
   /** Shared by the `#` list and `@skill:` / `@mcp:`; `trigger` is the text it replaces. */
