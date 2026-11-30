@@ -390,6 +390,29 @@ export function WorkbenchPanel({ session, tab, target, onTabChange, scopeKey = s
     if (conversationId) showInChatTab(id, conversationId);
   }, [session, showInChatTab]);
 
+  /** Shows `conversationId` in a side chat tab, beside the main view: the tab
+   * already holding it is selected, otherwise a new one opens (an agent
+   * call's child conversation, which the conversation list leaves out). */
+  const openInSideChat = useCallback((conversationId: string) => {
+    const current = itemsRef.current;
+    const showing = current.find((item) => item.chat?.conversationId === conversationId);
+    if (showing) {
+      setActiveId(showing.id);
+      onTabChange('chat');
+      return;
+    }
+    if (current.filter((item) => item.type === 'chat').length >= MAX_SIDE_CHATS) {
+      toast.warning(t('sideChat.tooMany', { count: MAX_SIDE_CHATS }));
+      return;
+    }
+    const count = current.filter((item) => item.type === 'chat').length + 1;
+    const item: WorkbenchItem = { id: `chat-${Date.now()}`, type: 'chat', title: `${workbenchLabel('chat')} ${count}`, chat: { conversationId } };
+    itemsRef.current = [...current, item];
+    setItems((items) => [...items, item]);
+    setActiveId(item.id);
+    onTabChange('chat');
+  }, [onTabChange]);
+
   const updateRemoteBinding = useCallback((id: string, remote: RemoteFilesBinding) => {
     setItems(current => current.map(item => item.id === id ? { ...item, remote, title: remote.label } : item));
   }, []);
@@ -688,7 +711,7 @@ export function WorkbenchPanel({ session, tab, target, onTabChange, scopeKey = s
             ) : null}
             {item.type === 'ssh-exec' && item.sshExec ? <SshExecPane conversationId={item.sshExec.conversationId} runs={tabRuntimes[item.sshExec.conversationId]?.sshExecs ?? NO_SSH_EXECS} isActive={item.id === active?.id} /> : null}
             {item.type === 'subagents' && item.subagents ? <SubagentsPanel session={session} conversationId={item.subagents.conversationId} /> : null}
-            {item.type === 'agent-calls' && item.agentCalls ? <AgentCallsPanel session={session} conversationId={item.agentCalls.conversationId} /> : null}
+            {item.type === 'agent-calls' && item.agentCalls ? <AgentCallsPanel session={session} conversationId={item.agentCalls.conversationId} onOpenConversation={openInSideChat} /> : null}
             {item.type === 'agent-computer' && item.agentComputer ? <ComputerLivePane session={session} isActive={shown && item.id === active?.id} conversationId={item.agentComputer.conversationId} /> : null}
             {item.type === 'agent-browser' && item.agentBrowser ? <AgentBrowserLiveView session={session} isActive={shown && item.id === active?.id} conversationId={item.agentBrowser.conversationId} /> : null}
           </div>

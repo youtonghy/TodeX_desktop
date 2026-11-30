@@ -37,7 +37,7 @@ import { Menu, MenuItem, MenuPopover, MenuSeparator, MenuTrigger } from '@/compo
 import { ConfirmDialog } from '@/components/ui/modal';
 import { toast } from '@/components/ui/toast-store';
 import { providerDisplayName, type ProviderKind } from '@todex/protocol/v2';
-import { AGENT_CALL_STATUS_LABELS } from '../screens/agentCallStatus';
+import { AGENT_CALL_DOT_CLASS, AGENT_CALL_STATUS_LABELS } from '../screens/agentCallStatus';
 import { sidebarAgentCalls, type SidebarAgentCall } from '../session/sidebarAgentCalls';
 import { presetAvatar } from '../session/agentPresetAvatar';
 import { AgentAvatar } from '@/components/application/agent-avatar/agent-avatar';
@@ -1120,7 +1120,7 @@ export function AppSidebar({
             // The preset's avatar; it moves only while the agent works.
             <AgentAvatar config={presetAvatar(preset)} size={20} paused={!call.active} label={name} />
           ) : call.agent ? <ProviderIcon className="size-3.5 text-foreground-icon-tertiary" provider={call.agent as ProviderKind} colored /> : null}
-          {call.active ? <span className={cx('absolute -end-0.5 -bottom-0.5 size-1.5 rounded-full', call.status === 'waiting_permission' ? STATUS_DOT_CLASS.issue : STATUS_DOT_CLASS.working)} /> : null}
+          {AGENT_CALL_DOT_CLASS[call.status] ? <span className={cx('absolute -end-0.5 -bottom-0.5 size-1.5 rounded-full', AGENT_CALL_DOT_CLASS[call.status])} /> : null}
         </span>
       ),
       label: (

@@ -1,175 +1,110 @@
-import { useState } from 'react';
-import { RiChatSmile2Line, RiStopCircleLine, RiTeamLine } from '@remixicon/react';
-import { isActiveAgentCallStatus, type AgentCallSession, type AgentCallStatus, type AgentCallTurn } from '@todex/protocol/agentCalling';
-import { providerDisplayName } from '@todex/protocol/v2';
+import { useMemo } from 'react';
+import { Button as AriaButton } from 'react-aria-components';
+import { RiTeamLine } from '@remixicon/react';
+import { isActiveAgentCallStatus, type AgentCallSession, type AgentCallStatus } from '@todex/protocol/agentCalling';
+import { providerDisplayName, type AgentPreset } from '@todex/protocol/v2';
+import { AgentAvatar } from '@/components/application/agent-avatar/agent-avatar';
 import { Badge } from '@/components/base/badges/badge';
-import { Chip } from '@/components/base/badges/chip';
-import { Button } from '@/components/base/buttons/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { toast } from '@/components/ui/toast-store';
 import { cx } from '@/utils/cx';
 import { ProviderIcon } from '../components/ProviderIcon';
-import { ToolCallCard, ToolCallText, type ToolCallState } from '../components/chat/ToolCallCard';
-import { ToolElapsed } from '../components/chat/ToolRunStatus';
+import { presetAvatar } from '../session/agentPresetAvatar';
 import type { TodeXSession } from '../session/useTodeXSession';
-import { useT, type MessageKey } from '../i18n';
-import { SubagentText } from './SubagentsPanel';
-import { AGENT_CALL_STATUS_COLORS, AGENT_CALL_STATUS_LABELS } from './agentCallStatus';
+import { useT } from '../i18n';
+import { AGENT_CALL_DOT_CLASS, AGENT_CALL_STATUS_LABELS } from './agentCallStatus';
 
 type Props = {
   session: TodeXSession;
   /** Local id of the calling (parent) conversation. */
   conversationId?: string;
+  /** Shows the child conversation beside the main one (a side chat tab). */
+  onOpenConversation?: (conversationId: string) => void;
 };
 
 const NO_CALLS: AgentCallSession[] = [];
 
-const STATUS_TOOL_STATE: Record<AgentCallStatus, ToolCallState> = {
-  running: 'running',
-  waiting_permission: 'running',
-  completed: 'completed',
-  failed: 'failed',
-  cancelled: 'completed',
-  interrupted: 'failed',
-};
-
-/** `startedAt` → epoch ms, and the end implied by `durationMs`. */
-function turnTimes(turn: AgentCallTurn | undefined): { start?: number; end?: number } {
-  const start = turn?.startedAt ? Date.parse(turn.startedAt) : NaN;
-  if (!Number.isFinite(start)) return {};
-  return { start, end: turn?.durationMs !== undefined ? start + turn.durationMs : undefined };
+/** The model and effort of a call's latest turn, as its row's second line. */
+function turnDetails(call: AgentCallSession): string {
+  const latest = call.turns[call.turns.length - 1];
+  return [latest?.model, latest?.reasoningEffort].filter(Boolean).join(' · ');
 }
 
-function TurnElapsed({ turn }: { turn: AgentCallTurn | undefined }) {
-  const { start, end } = turnTimes(turn);
-  return <ToolElapsed startedAt={start} endedAt={end} running={Boolean(turn && isActiveAgentCallStatus(turn.status))} />;
+/** Calls still working first, then the newest, so the ones that need
+ * attention stay in reach as the list grows. */
+function orderedCalls(calls: readonly AgentCallSession[]): AgentCallSession[] {
+  const started = (call: AgentCallSession) => Date.parse(call.turns[call.turns.length - 1]?.startedAt ?? '') || 0;
+  return [...calls].sort((left, right) => Number(isActiveAgentCallStatus(right.status)) - Number(isActiveAgentCallStatus(left.status))
+    || started(right) - started(left));
 }
 
-function StatusChip({ status }: { status: AgentCallStatus }) {
-  const t = useT();
-  return <Chip variant="caption" color={AGENT_CALL_STATUS_COLORS[status]} className="shrink-0">{t(AGENT_CALL_STATUS_LABELS[status])}</Chip>;
-}
-
-function errorText(turn: AgentCallTurn, t: ReturnType<typeof useT>): string {
-  if (!turn.error) return '';
-  if (turn.error.code === 'DAEMON_RESTARTED') return t('agentCalls.daemonRestarted');
-  return turn.error.code && turn.error.code !== turn.error.message ? `${turn.error.code}: ${turn.error.message}` : turn.error.message;
-}
-
-function TurnBlock({ turn, index, count }: { turn: AgentCallTurn; index: number; count: number }) {
-  const t = useT();
-  const details = [turn.model, turn.reasoningEffort].filter(Boolean).join(' · ');
-  const error = errorText(turn, t);
-  return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      {count > 1 ? (
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="text-caption-1-semibold text-text-secondary">{t('agentCalls.turn', { n: index + 1 })}</span>
-          {details ? <span className="min-w-0 truncate text-caption-1-regular text-text-tertiary">{details}</span> : null}
-          <span className="flex-1" />
-          <TurnElapsed turn={turn} />
-          <StatusChip status={turn.status} />
-        </div>
-      ) : null}
-      {turn.text ? <SubagentText label={t('agentCalls.task')} text={turn.text} /> : null}
-      {turn.output ? <SubagentText label={t('agentCalls.result')} text={turn.output} /> : null}
-      {error ? <ToolCallText label={t('agentCalls.error')} tone="error">{error}</ToolCallText> : null}
-    </div>
-  );
-}
-
-/** One child conversation: the agent, its latest turn's model and status,
- * and every turn's task and result. */
-export function AgentCallCard({ call, agentName, onOpen, onCancel }: {
+/** One agent a conversation called: its avatar, its name (the preset's when
+ * it ran as one) and the model it works with. The whole row opens the
+ * child's conversation in a side chat tab; the child's own chat carries the
+ * stop button. */
+function AgentCallRow({ call, name, preset, onOpen }: {
   call: AgentCallSession;
-  agentName: string;
-  onOpen: () => Promise<void>;
-  onCancel: () => Promise<void>;
+  name: string;
+  preset: AgentPreset | undefined;
+  onOpen: () => void;
 }) {
   const t = useT();
-  const [pending, setPending] = useState<'open' | 'cancel' | null>(null);
-  const latest = call.turns[call.turns.length - 1];
-  const active = isActiveAgentCallStatus(call.status);
-  const details = [latest?.model, latest?.reasoningEffort].filter(Boolean).join(' · ');
-  const run = (kind: 'open' | 'cancel', work: () => Promise<void>, failure: MessageKey) => {
-    setPending(kind);
-    void work()
-      .catch((error: unknown) => toast.danger(t(failure), { description: error instanceof Error ? error.message : undefined }))
-      .finally(() => setPending(null));
-  };
-  // The daemon's default title ("Agent call · <agent>") only repeats the agent.
-  const customTitle = call.title && !call.title.startsWith('Agent call') && call.title !== agentName ? call.title : '';
-  // A preset run leads with the preset: it says what the child was called as.
-  const title = [call.presetName, agentName, customTitle !== call.presetName ? customTitle : ''].filter(Boolean).join(' · ');
+  const details = turnDetails(call);
+  const status: AgentCallStatus = call.status;
+  const dot = AGENT_CALL_DOT_CLASS[status];
   return (
-    <ToolCallCard
-      variant="card"
-      state={STATUS_TOOL_STATE[call.status]}
-      active={active}
-      leading={<ProviderIcon provider={call.agent} className="size-4 shrink-0 text-foreground-icon-secondary" />}
-      title={title}
-      isExpandable={call.turns.some(turn => turn.text || turn.output || turn.error)}
-      defaultExpanded={active}
-      footer={(
-        <div className="flex min-w-0 flex-col gap-1.5 pb-1.5">
-          {/* The header carries only the agent name, which stays readable in
-              the narrow aside; status, model, effort, turns and elapsed time
-              share this meta line. */}
-          <div className="flex min-w-0 items-center gap-2">
-            <StatusChip status={call.status} />
-            <span
-              className={cx('min-w-0 flex-1 truncate text-caption-1-regular', details ? 'text-text-tertiary' : 'text-text-placeholder')}
-              title={details || undefined}
-            >
-              {details || t('agentCalls.defaultModel')}
-              {call.turns.length > 1 ? ` · ${t('agentCalls.turns', { count: call.turns.length })}` : ''}
-            </span>
-            <TurnElapsed turn={latest} />
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {active ? (
-              <Button
-                size="xs"
-                variant="secondary"
-                leadingIcon={RiStopCircleLine}
-                disabled={pending !== null}
-                aria-busy={pending === 'cancel' || undefined}
-                onClick={() => run('cancel', onCancel, 'agentCalls.cancelFailed')}
-              >
-                {t('agentCalls.cancel')}
-              </Button>
-            ) : null}
-            <Button
-              size="xs"
-              variant="secondary"
-              leadingIcon={RiChatSmile2Line}
-              disabled={pending !== null}
-              aria-busy={pending === 'open' || undefined}
-              onClick={() => run('open', onOpen, 'agentCalls.openFailed')}
-            >
-              {t('agentCalls.open')}
-            </Button>
-          </div>
-        </div>
+    <AriaButton
+      className={cx(
+        'flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-xl px-2 py-2 text-start',
+        'outline-none transition-colors duration-150 ease hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring',
       )}
+      onPress={onOpen}
     >
-      {call.turns.map((turn, index) => (
-        <TurnBlock key={turn.childTurnId} turn={turn} index={index} count={call.turns.length} />
-      ))}
-    </ToolCallCard>
+      <span className="relative flex size-8 shrink-0 items-center justify-center">
+        {preset ? (
+          // The preset's avatar; it moves only while the agent works.
+          <AgentAvatar config={presetAvatar(preset)} size={32} paused={!isActiveAgentCallStatus(status)} label={name} />
+        ) : (
+          // The provider's own colors, like the sidebar's agent rows.
+          <ProviderIcon provider={call.agent} className="size-6 text-foreground-icon-secondary" colored />
+        )}
+        {dot ? (
+          <span
+            aria-label={t(AGENT_CALL_STATUS_LABELS[status])}
+            className={cx('absolute -end-0.5 -bottom-0.5 size-2 rounded-full', dot)}
+          />
+        ) : null}
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-body-medium text-text-primary">{name}</span>
+        <span className="truncate text-caption-1-regular text-text-tertiary">{details || t('agentCalls.defaultModel')}</span>
+      </span>
+    </AriaButton>
   );
 }
 
 /** Workbench tab: the agents a conversation's agent called through the
- * `todex_agents` MCP server (Agent Calling), running ones first. */
-export function AgentCallsPanel({ session, conversationId }: Props) {
+ * `todex_agents` MCP server (Agent Calling), running ones first. A row opens
+ * the child's conversation beside the main one, without leaving it. */
+export function AgentCallsPanel({ session, conversationId, onOpenConversation }: Props) {
   const t = useT();
-  const calls = conversationId ? session.agentCallsByConversation[conversationId] ?? NO_CALLS : NO_CALLS;
+  const calls = useMemo(
+    () => orderedCalls(conversationId ? session.agentCallsByConversation[conversationId] ?? NO_CALLS : NO_CALLS),
+    [conversationId, session.agentCallsByConversation],
+  );
   const conversation = session.conversations.find(item => item.id === conversationId);
   const providers = session.v2ProvidersByBackend[conversation?.backendConnectionId ?? session.activeBackendConnectionId] ?? session.v2Providers;
   const agentName = (agent: string) => (agent
     ? providers.find(item => item.id === agent)?.displayName || providerDisplayName(agent)
     : t('agentCalls.unknownAgent'));
+  const open = (call: AgentCallSession) => {
+    if (!conversationId || !onOpenConversation) return;
+    // The record is registered without taking the main view: the side chat
+    // shows it and the conversation the call came from stays put.
+    void session.openAgentCallConversation(conversationId, call.childConversationId, call.title, { select: false })
+      .then(localId => onOpenConversation(localId))
+      .catch((error: unknown) => toast.danger(t('agentCalls.openFailed'), { description: error instanceof Error ? error.message : undefined }));
+  };
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 p-5">
       <div className="flex items-center justify-between gap-2">
@@ -179,20 +114,20 @@ export function AgentCallsPanel({ session, conversationId }: Props) {
         </h2>
         {calls.length ? <Badge>{calls.length}</Badge> : null}
       </div>
-      <ScrollArea className="flex-1" contentClassName="flex flex-col gap-2" surface="secondary">
+      <ScrollArea className="flex-1" contentClassName="flex flex-col gap-1" surface="secondary">
         {calls.length && conversationId ? (
-          calls.map((call) => (
-            <AgentCallCard
-              key={call.childConversationId}
-              call={call}
-              agentName={agentName(call.agent)}
-              onOpen={() => session.openAgentCallConversation(conversationId, call.childConversationId, call.title)}
-              onCancel={async () => {
-                const latest = call.turns[call.turns.length - 1];
-                await session.cancelAgentCall(conversationId, call.childConversationId, latest && isActiveAgentCallStatus(latest.status) ? latest.childTurnId : undefined);
-              }}
-            />
-          ))
+          calls.map((call) => {
+            const preset = call.presetId ? session.agentPresetsById[call.presetId] : undefined;
+            return (
+              <AgentCallRow
+                key={call.childConversationId}
+                call={call}
+                name={call.presetName || agentName(call.agent)}
+                preset={preset}
+                onOpen={() => open(call)}
+              />
+            );
+          })
         ) : (
           <p className="text-body-regular text-text-secondary">{t('agentCalls.empty')}</p>
         )}

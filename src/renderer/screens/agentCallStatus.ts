@@ -1,5 +1,4 @@
 import type { AgentCallStatus } from '@todex/protocol/agentCalling';
-import type { ChipProps } from '@/components/base/badges/chip';
 import type { MessageKey } from '../i18n';
 
 export const AGENT_CALL_STATUS_LABELS: Record<AgentCallStatus, MessageKey> = {
@@ -11,11 +10,9 @@ export const AGENT_CALL_STATUS_LABELS: Record<AgentCallStatus, MessageKey> = {
   interrupted: 'agentCalls.statusInterrupted',
 };
 
-export const AGENT_CALL_STATUS_COLORS: Record<AgentCallStatus, NonNullable<ChipProps['color']>> = {
-  running: 'blue',
-  waiting_permission: 'yellow',
-  completed: 'lime',
-  failed: 'rose',
-  cancelled: 'neutral',
-  interrupted: 'yellow',
+/** The dot beside an agent call still working: green while it runs, amber
+ * while it waits for approval; `undefined` once it finished. */
+export const AGENT_CALL_DOT_CLASS: Partial<Record<AgentCallStatus, string>> = {
+  running: 'bg-chart-7',
+  waiting_permission: 'bg-chart-8',
 };

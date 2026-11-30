@@ -5256,12 +5256,14 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
   /** Shows a child conversation (Agent Calling) in the main chat. Children
    * are left out of the conversation list, so one opened for the first time
    * is fetched by id from its parent's backend and kept as a hidden record
-   * in the parent's workspace. */
-  const openAgentCallConversation = useCallback(async (parentConversationId: string, childConversationId: string, fallbackTitle?: string) => {
+   * in the parent's workspace. `select: false` only records it — a side chat
+   * shows it — and leaves the main view where it is. Returns its local id. */
+  const openAgentCallConversation = useCallback(async (parentConversationId: string, childConversationId: string, fallbackTitle?: string, options?: { select?: boolean }) => {
+    const select = options?.select ?? true;
     const existing = stores.conversations.get().find((item) => item.v2ConversationId === childConversationId || item.id === childConversationId);
     if (existing) {
-      selectConversation(existing.workspaceId, existing.id);
-      return;
+      if (select) selectConversation(existing.workspaceId, existing.id);
+      return existing.id;
     }
     const parent = stores.conversations.get().find((item) => item.id === parentConversationId || item.v2ConversationId === parentConversationId);
     if (!parent) throw new Error(t('agentCalls.parentMissing'));
@@ -5284,16 +5286,9 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     };
     setConversations((current) => current.some((item) => item.v2ConversationId === manifest.id) ? current : [record, ...current]);
     const localId = stores.conversations.get().find((item) => item.v2ConversationId === manifest.id)?.id ?? record.id;
-    selectConversation(parent.workspaceId, localId);
+    if (select) selectConversation(parent.workspaceId, localId);
+    return localId;
   }, [selectConversation]);
-
-  /** Cancels a child conversation's running turn (Agent Calling) through its
-   * parent's backend; the parent's journal reports the result. */
-  const cancelAgentCall = useCallback(async (parentConversationId: string, childConversationId: string, childTurnId?: string) => {
-    const profile = profileFor(backendIdForConversation(parentConversationId));
-    if (!profile) throw new Error(t('sidebar.backendRemoved'));
-    return backendApi(profile).cancel(childConversationId, childTurnId);
-  }, []);
 
   /** A turn that finished out of sight goes to the notification history. */
   const recordCompletion = (localId: string, state: { timeline: TimelineEntry[] }) => {
@@ -8291,7 +8286,6 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     pinnedConversationIds: pinnedConversations.ids,
     liveTranscripts,
     openAgentCallConversation,
-    cancelAgentCall,
     renameConversation,
     forkConversation,
     checkpointTurns,

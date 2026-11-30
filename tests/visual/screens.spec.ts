@@ -797,6 +797,44 @@ test('sidebar lists the agents a conversation called', async ({ page, openDemo }
   await expect(sidebar).toHaveScreenshot('sidebar-agent-calls-light.png');
 });
 
+// The agents a conversation called, in the Agent calls tab: one row each,
+// the preset's avatar and name over the model it works with, and a status
+// dot while it runs.
+test('agent calls list', async ({ page, openDemo }) => {
+  await openDemo('light');
+  await page.getByRole('textbox', { name: '消息输入' }).fill('调用代码审查预设检查结账表单');
+  await page.keyboard.press('Enter');
+  const row = page.getByRole('button', { name: /^代码审查/ });
+  await expect(row).toBeVisible();
+  await expect(row).toContainText('gpt-5.5-codex · high');
+  await expect(row.locator('[aria-label="执行中"], [aria-label="等待授权"]')).toHaveCount(1);
+  await expect(page.getByText('Codex 已完成检查：', { exact: false })).toBeVisible({ timeout: 15_000 });
+  // A finished call keeps its row and drops the dot.
+  await expect(row.locator('[aria-label="执行中"], [aria-label="等待授权"]')).toHaveCount(0);
+  await page.mouse.move(0, 0);
+  await settle(page);
+  await expect(page.getByRole('heading', { name: 'Agent 调用' }).locator('xpath=../..')).toHaveScreenshot('agent-calls-list-light.png');
+});
+
+// A row opens the child conversation in a side chat tab: the main view stays
+// on the conversation that called it, and the child's own chat carries its
+// stop button.
+test('agent calls: a row opens the child in a side chat', async ({ page, openDemo }) => {
+  await openDemo('light');
+  await page.getByRole('textbox', { name: '消息输入' }).fill('调用代码审查预设检查结账表单');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: /^代码审查/ }).click();
+  // The tab holds the child, whose title names the agent it ran.
+  await expect(page.getByRole('button', { name: /^对话 Agent call/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: '选择侧边对话' })).toContainText('Agent call · Codex');
+  // Two chats side by side: the main conversation keeps its reply.
+  await expect(page.getByRole('textbox', { name: '消息输入' })).toHaveCount(2);
+  await expect(page.getByText('Codex 已完成检查：', { exact: false })).toBeVisible({ timeout: 15_000 });
+  await page.mouse.move(0, 0);
+  await settle(page);
+  await expect(page).toHaveScreenshot('agent-calls-side-chat-light.png', { mask: volatile(page) });
+});
+
 // An agent's `ssh_upload` shows in the Agent SSH tab as a transfer: both
 // ends, the size and the host-side SHA-256 check instead of a command line.
 for (const theme of ['light', 'dark'] as Theme[]) {
