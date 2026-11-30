@@ -405,6 +405,16 @@ if (typeof location !== 'undefined') {
   if (params.get('board') === 'busy' || params.has('autoplay')) {
     demoJournals[3].manifest.status = 'waiting_permission';
   }
+  // `?demo&conversations=many`: lumen-web gets enough conversations to page
+  // its sidebar list.
+  if (params.get('conversations') === 'many') {
+    const titles = ['补充购物车单元测试', '升级 React Router', '清理未使用的依赖', '修复深色模式图标', '优化首屏图片加载', '整理埋点事件命名'];
+    titles.forEach((title, index) => {
+      demoJournals.push(journal(`c0ffee00-0000-4000-8000-00000000000${index}`, lumenWeb, 'codex', title, NOW - (6 + index) * DAY, (j) => {
+        j.user(title).answer('已完成。', { model: 'gpt-5.5', input: 4_000, output: 300, cacheRead: 0, cacheWrite: 0 });
+      }));
+    });
+  }
 }
 
 /** Two turns of end-to-end encrypted history appended to `target`: one this

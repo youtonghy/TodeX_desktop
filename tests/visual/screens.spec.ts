@@ -1168,7 +1168,8 @@ test.describe('compact window', () => {
 });
 
 // A second backend that never connects (`backends=offline`): its cached
-// workspaces leave the list until the paging row's last step reveals them.
+// workspaces leave the list until the button under it reveals them; they
+// then join the pages.
 test('sidebar: offline backend workspaces hidden, then revealed', async ({ page, openDemo }) => {
   await openDemo('light', 'backends=offline');
   const sidebar = page.getByRole('complementary');
@@ -1180,12 +1181,42 @@ test('sidebar: offline backend workspaces hidden, then revealed', async ({ page,
 
   await reveal.click();
   await expect(sidebar.getByText('g14-firmware')).toBeVisible();
-  await expect(sidebar.getByRole('button', { name: '收起', exact: true })).toBeAttached();
+  await expect(sidebar.getByRole('button', { name: '隐藏未连接后端的工作区 (3)' })).toBeAttached();
+  await expect(sidebar.getByRole('navigation', { name: '分页' })).toBeVisible();
   // The click leaves the pointer over a row that just moved in; keep its
   // tooltip out of the shot.
   await page.mouse.move(720, 880);
   await settle(page);
   await expect(page).toHaveScreenshot('sidebar-offline-revealed-light.png', { mask: volatile(page) });
+});
+
+// Sidebar lists page five rows at a time with BoardUI's pagination: the
+// conversation list under it, and each workspace's conversations in the
+// unified tree.
+test('sidebar: conversation lists are paged', async ({ page, openDemo }) => {
+  await openDemo('light', 'conversations=many');
+  const sidebar = page.getByRole('complementary');
+  const conversations = sidebar.getByRole('grid', { name: '对话' });
+  await expect(conversations.getByRole('row')).toHaveCount(5);
+  await sidebar.getByRole('button', { name: '转到第 2 页' }).click();
+  await expect(conversations.getByRole('row', { name: /^整理埋点事件命名/ })).toBeVisible();
+  await expect(sidebar.getByRole('button', { name: '转到第 2 页' })).toHaveAttribute('aria-current', 'page');
+  await page.mouse.move(900, 300);
+  await settle(page);
+  await expect(sidebar).toHaveScreenshot('sidebar-paging-split-light.png');
+
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await settingsSection(page, '外观').click();
+  await page.getByRole('radio', { name: '统一' }).click();
+  await page.getByRole('button', { name: '关闭', exact: true }).click();
+  const tree = sidebar.getByRole('treegrid');
+  await expect(tree.getByRole('row', { name: '补充购物车单元测试' })).toBeVisible();
+  await sidebar.getByRole('button', { name: '下一页' }).click();
+  await expect(tree.getByRole('row', { name: '整理埋点事件命名' })).toBeVisible();
+  await expect(tree.getByRole('row', { name: '补充购物车单元测试' })).toHaveCount(0);
+  await page.mouse.move(900, 300);
+  await settle(page);
+  await expect(sidebar).toHaveScreenshot('sidebar-paging-tree-light.png');
 });
 
 // Removing a backend no other profile of its daemon takes over lists the

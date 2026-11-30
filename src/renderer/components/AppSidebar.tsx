@@ -1,6 +1,6 @@
 import { RiPushpin2Fill, RiLockLine, RiSpyLine, RiAddLine, RiArrowRightSLine, RiCheckLine, RiFolderReduceLine, RiFoldersLine, RiFolderTransferLine, RiPencilLine, RiEdit2Line, RiErrorWarningLine, RiGitBranchLine, RiDeleteBinLine, RiArrowDownSLine, RiBookOpenLine, RiAddCircleFill, RiCalendarTodoFill, RiCalendarTodoLine, RiFolder3Fill, RiFolder3Line, RiFolderOpenFill, RiFolderOpenLine, RiFoldersFill, RiHome5Fill, RiHome5Line, RiSettings3Fill, RiSettings3Line, RiTerminalBoxFill, RiTerminalLine, RiMoreFill, RiMoreLine, RiPaletteLine, RiPriceTag3Line, RiTimeLine } from '@remixicon/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { MouseEvent, ReactNode } from 'react';
+import type { KeyboardEvent, MouseEvent, ReactNode, SyntheticEvent } from 'react';
 import {
   Button as AriaButton,
   Dialog,
@@ -31,6 +31,7 @@ import {
 } from '@/components/application/dashboard/dashboard-user-menu';
 import { Chip } from '@/components/base/badges/chip';
 import { Button } from '@/components/base/buttons/button';
+import { Pagination } from '@/components/base/pagination/pagination';
 import { Tooltip, TooltipTrigger } from '@/components/base/tooltip/tooltip';
 import { IconAction } from '@/components/ui/icon-action';
 import { Menu, MenuItem, MenuPopover, MenuSeparator, MenuTrigger } from '@/components/ui/menu';
@@ -213,14 +214,44 @@ function SectionHeader({ label, count, collapsed, expandLabel, collapseLabel, on
   );
 }
 
-/** "Show more" / "Collapse" paging under a list. `moreLabel` renames the
- * "Show more" button (e.g. the last step that reveals hidden rows). */
-function ListPaging({ hasMore, canCollapse, onMore, onCollapse, moreLabel }: { hasMore: boolean; canCollapse: boolean; onMore: () => void; onCollapse: () => void; moreLabel?: string }) {
+/** Rows per page of a sidebar list (workspaces, conversations). */
+const PAGE_SIZE = 5;
+const pageCount = (length: number) => Math.max(1, Math.ceil(length / PAGE_SIZE));
+const pageSlice = <T,>(items: T[], page: number) => items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
+const stopPropagation = (event: SyntheticEvent) => event.stopPropagation();
+const stopActivationKeys = (event: KeyboardEvent) => {
+  if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+};
+
+/** BoardUI pagination under a sidebar list; hidden while one page holds it
+ * all. Inside a tree row, the wrapper keeps its button presses from also
+ * pressing (and so activating) the row around it. */
+function SidebarPagination({ page, totalPages, onChange, className }: { page: number; totalPages: number; onChange: (page: number) => void; className?: string }) {
   const t = useT();
+  if (totalPages <= 1) return null;
   return (
-    <div className="flex items-center justify-between px-1 pt-1">
-      {hasMore ? <button type="button" className={QUIET_BUTTON} onClick={onMore}>{moreLabel ?? t('sidebar.showMore')}</button> : <span />}
-      {canCollapse ? <button type="button" className={QUIET_BUTTON} onClick={onCollapse}>{t('sidebar.collapse')}</button> : null}
+    <div
+      className={cx('flex min-w-0 flex-1 px-1 pt-1', className)}
+      onPointerDown={stopPropagation}
+      onPointerUp={stopPropagation}
+      onMouseDown={stopPropagation}
+      onMouseUp={stopPropagation}
+      onClick={stopPropagation}
+      onKeyDown={stopActivationKeys}
+      onKeyUp={stopActivationKeys}
+    >
+      <Pagination
+        page={page}
+        totalPages={totalPages}
+        onChange={onChange}
+        siblingCount={0}
+        aria-label={t('sidebar.pagination')}
+        previousLabel={t('sidebar.previousPage')}
+        nextLabel={t('sidebar.nextPage')}
+        pageLabel={(n) => t('sidebar.goToPage', { n })}
+        pageOfLabel={(n, total) => t('sidebar.pageOf', { n, total })}
+      />
     </div>
   );
 }
@@ -618,16 +649,17 @@ export function AppSidebar({
   const [workspacesCollapsed, setWorkspacesCollapsed] = useState(false);
   const [conversationsCollapsed, setConversationsCollapsed] = useState(false);
 
-  // Progressive disclosure limits (default 5, clicking '显示更多' shows 5 more)
-  const [workspaceLimit, setWorkspaceLimit] = useState(5);
-  // Workspaces of disconnected backends stay out of the list until the rest
-  // has been paged through and the user asks for them.
+  // Lists are paged PAGE_SIZE rows at a time. A page past the end (the list
+  // shrank) is clamped where it is read.
+  const [workspacePage, setWorkspacePage] = useState(1);
+  // Workspaces of disconnected backends stay out of the list until the user
+  // asks for them; they then join the pages.
   const [showOfflineWorkspaces, setShowOfflineWorkspaces] = useState(false);
-  const [conversationLimit, setConversationLimit] = useState(5);
+  const [conversationPageState, setConversationPage] = useState(1);
 
-  // Reset conversation limit when switching workspaces
+  // Switching workspaces starts their conversations at the first page.
   useEffect(() => {
-    setConversationLimit(5);
+    setConversationPage(1);
   }, [activeRowId]);
 
   // Two modes only: the full 260px panel or the 60px icon rail. The rail
@@ -646,7 +678,7 @@ export function AppSidebar({
   const animatedIcons = coloredIcons && iconMotion === 'animated';
   const nested = unifiedLayout && !rail && !query;
   const { expandedWorkspaces, toggleWorkspaceExpanded, expandWorkspace } = useSidebarWorkspaceExpansion();
-  const [rowConversationLimits, setRowConversationLimits] = useState<Record<string, number>>({});
+  const [rowConversationPages, setRowConversationPages] = useState<Record<string, number>>({});
   // The workspace in use opens: on entering the layout, and when a
   // conversation elsewhere is picked. Folding it afterwards is left alone.
   useEffect(() => {
@@ -864,16 +896,14 @@ export function AppSidebar({
     }
     return ids.size;
   }, [tagView, matchedEntries, tagNoneEntries, tagSections]);
-  // Search results are shown whole; paging applies to the full list. Once
-  // the offline rows are revealed (the list was already paged to its end)
-  // everything is shown.
+  // Search results are shown whole; paging applies to the full list (the tag
+  // view lists its sections whole).
+  const workspacePages = pageCount(matchedEntries.length);
+  const currentWorkspacePage = Math.min(workspacePage, workspacePages);
   const displayedEntries = useMemo(
-    () => (query || showOfflineWorkspaces ? matchedEntries : matchedEntries.slice(0, workspaceLimit)),
-    [matchedEntries, query, showOfflineWorkspaces, workspaceLimit],
+    () => (query ? matchedEntries : pageSlice(matchedEntries, currentWorkspacePage)),
+    [matchedEntries, query, currentWorkspacePage],
   );
-  const workspacesHaveMore = !tagView && !showOfflineWorkspaces && matchedEntries.length > workspaceLimit;
-  // The last "Show more" step, in the same place: the hidden offline rows.
-  const canRevealOffline = hideOfflineWorkspaces && !workspacesHaveMore;
   const workspaceEntriesRef = useRef(workspaceEntries);
   workspaceEntriesRef.current = workspaceEntries;
   // Search results open folded groups.
@@ -932,9 +962,11 @@ export function AppSidebar({
     };
   }, [sortedConversations, query, session.conversations, session.workspaces, searchTimeline, timelineInfoMap, workspaceById, compareConversations]);
 
+  const conversationPages = pageCount(matchedConversations.length);
+  const conversationPage = Math.min(conversationPageState, conversationPages);
   const displayedConversations = useMemo(() => {
-    return query ? matchedConversations : matchedConversations.slice(0, conversationLimit);
-  }, [matchedConversations, query, conversationLimit]);
+    return query ? matchedConversations : pageSlice(matchedConversations, conversationPage);
+  }, [matchedConversations, query, conversationPage]);
 
   // Drag-and-drop uses native listeners delegated from the workspace section;
   // each draggable row carries data-workspace-drag="<kind>:<id>". The tree
@@ -1430,8 +1462,9 @@ export function AppSidebar({
         />
       )];
     }
-    const limit = rowConversationLimits[rowId] ?? 5;
-    const items: ReactNode[] = conversations.slice(0, limit).flatMap((conversation) => {
+    const totalPages = pageCount(conversations.length);
+    const page = Math.min(rowConversationPages[rowId] ?? 1, totalPages);
+    const items: ReactNode[] = pageSlice(conversations, page).flatMap((conversation) => {
       const row = conversationRow(conversation);
       const calls = agentCallsOf(conversation);
       return [(
@@ -1477,21 +1510,21 @@ export function AppSidebar({
         />
       )] : [])];
     });
-    if (conversations.length > 5) {
-      const setLimit = (next: number) => setRowConversationLimits((current) => ({ ...current, [rowId]: next }));
-      const hasMore = conversations.length > limit;
+    if (totalPages > 1) {
       items.push(
         <TreeViewItem
           key={scopedKey(scope, `more:${rowId}`)}
           id={scopedKey(scope, `more:${rowId}`)}
-          label={hasMore ? t('sidebar.showMore') : t('sidebar.collapse')}
+          label={t('sidebar.pageOf', { n: page, total: totalPages })}
           icon={null}
           className="cursor-default bg-transparent"
           labelContent={(
-            <span className="flex min-w-0 flex-1 items-center justify-between">
-              {hasMore ? <AriaButton className={QUIET_BUTTON} onPress={() => setLimit(limit + 5)}>{t('sidebar.showMore')}</AriaButton> : <span />}
-              {limit > 5 ? <AriaButton className={QUIET_BUTTON} onPress={() => setLimit(5)}>{t('sidebar.collapse')}</AriaButton> : null}
-            </span>
+            <SidebarPagination
+              className="px-0 pt-0"
+              page={page}
+              totalPages={totalPages}
+              onChange={(next) => setRowConversationPages((current) => ({ ...current, [rowId]: next }))}
+            />
           )}
         />,
       );
@@ -1752,13 +1785,13 @@ export function AppSidebar({
         onSelectConversation?.();
         return;
       }
-      // The paging row's own buttons page; picking the row pages forward
-      // (or back once everything shows).
+      // The paging row's own buttons page; picking the row (from the
+      // keyboard) turns to the next page, from the last back to the first.
       if (key.startsWith('more:')) {
         const rowId = key.slice('more:'.length);
-        const limit = rowConversationLimits[rowId] ?? 5;
-        const next = (conversationsByRow.get(rowId)?.length ?? 0) > limit ? limit + 5 : 5;
-        setRowConversationLimits((current) => ({ ...current, [rowId]: next }));
+        const totalPages = pageCount(conversationsByRow.get(rowId)?.length ?? 0);
+        const page = Math.min(rowConversationPages[rowId] ?? 1, totalPages);
+        setRowConversationPages((current) => ({ ...current, [rowId]: page < totalPages ? page + 1 : 1 }));
         return;
       }
       if (key.startsWith('empty:')) return;
@@ -2018,7 +2051,7 @@ export function AppSidebar({
                   <WorkspaceHoverTooltip disabled={Boolean(draggingKey) || Boolean(contextMenu)} renderContent={workspaceTooltipContent}>
                   {rail ? (
                     <GridList
-                      key={`workspaces_${workspaceLimit}_${showOfflineWorkspaces}`}
+                      key={`workspaces_${currentWorkspacePage}_${showOfflineWorkspaces}`}
                       aria-label={t('sidebar.workspaces')}
                       className="flex flex-col outline-none"
                       disabledKeys={foldedWorkspaceKeys}
@@ -2034,7 +2067,7 @@ export function AppSidebar({
                     </GridList>
                   ) : (
                     <TreeView
-                      key={`workspaces_${workspaceLimit}_${showOfflineWorkspaces}`}
+                      key={`workspaces_${currentWorkspacePage}_${showOfflineWorkspaces}`}
                       aria-label={t('sidebar.workspaces')}
                       className="rounded-none border-0 bg-transparent p-0"
                       selectionMode="single"
@@ -2065,17 +2098,17 @@ export function AppSidebar({
                   </WorkspaceHoverTooltip>
                 </>
               )}
-              {!query && !rail && (workspacesHaveMore || canRevealOffline || showOfflineWorkspaces || (!tagView && workspaceLimit > 5)) && (
-                <ListPaging
-                  hasMore={workspacesHaveMore || canRevealOffline}
-                  canCollapse={showOfflineWorkspaces || (!tagView && workspaceLimit > 5)}
-                  moreLabel={workspacesHaveMore ? undefined : t('sidebar.showOfflineWorkspaces', { n: offlineWorkspaceIds.size })}
-                  onMore={() => (workspacesHaveMore ? setWorkspaceLimit((prev) => prev + 5) : setShowOfflineWorkspaces(true))}
-                  onCollapse={() => {
-                    setWorkspaceLimit(5);
-                    setShowOfflineWorkspaces(false);
-                  }}
-                />
+              {!query && !rail && !tagView && (
+                <SidebarPagination page={currentWorkspacePage} totalPages={workspacePages} onChange={setWorkspacePage} />
+              )}
+              {!query && !rail && offlineWorkspaceIds.size > 0 && (
+                <div className="flex px-1 pt-1">
+                  <button type="button" className={QUIET_BUTTON} onClick={() => setShowOfflineWorkspaces((shown) => !shown)}>
+                    {showOfflineWorkspaces
+                      ? t('sidebar.hideOfflineWorkspaces', { n: offlineWorkspaceIds.size })
+                      : t('sidebar.showOfflineWorkspaces', { n: offlineWorkspaceIds.size })}
+                  </button>
+                </div>
               )}
             </>
           )}
@@ -2110,7 +2143,7 @@ export function AppSidebar({
             ) : (
               <>
                 <GridList
-                  key={query ? `search_${query}` : `${activeRowId || 'no-workspace'}_${conversationLimit}`}
+                  key={query ? `search_${query}` : `${activeRowId || 'no-workspace'}_${conversationPage}`}
                   aria-label={t('sidebar.conversations')}
                   className="flex flex-col outline-none"
                   onAction={(key) => {
@@ -2176,13 +2209,8 @@ export function AppSidebar({
                   })}
                 </GridList>
 
-                {!query && sortedConversations.length > 5 && !rail && (
-                  <ListPaging
-                    hasMore={sortedConversations.length > conversationLimit}
-                    canCollapse={conversationLimit > 5}
-                    onMore={() => setConversationLimit((prev) => prev + 5)}
-                    onCollapse={() => setConversationLimit(5)}
-                  />
+                {!query && !rail && (
+                  <SidebarPagination page={conversationPage} totalPages={conversationPages} onChange={setConversationPage} />
                 )}
               </>
             )
