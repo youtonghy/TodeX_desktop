@@ -1,5 +1,9 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { Key } from 'react-aria-components';
+import { applyAccent } from '@/components/application/theme/accent';
+import { GlossSwatch, RainbowGlossWell, type GlossHue } from '@/components/application/theme/accent-gloss';
+import { useAccentSelection } from '@/components/application/theme/use-accent-selection';
+import { TemplateCopyProvider } from '@/components/foundations/template-copy/template-copy';
 import { Button } from '@/components/base/buttons/button';
 import { Input } from '@/components/base/input/input';
 import { Slider } from '@/components/base/slider/slider';
@@ -30,9 +34,49 @@ import {
   type SidebarLayout,
   type SidebarPaging,
 } from '../session/sidebarLayout';
-import { useT } from '../i18n';
+import { useT, type MessageKey } from '../i18n';
 
 const DEFAULT_FONT_KEY = '__default__';
+
+/** BoardUI's Color page palette: eight preset accents, then a custom color. */
+const ACCENT_HUES = ['blue', 'violet', 'pink', 'red', 'amber', 'emerald', 'cyan', 'indigo'] as const satisfies readonly GlossHue[];
+
+/** The accent row: BoardUI's glossy swatches re-tint every interactive
+ * surface through the accent engine, which keeps the choice in localStorage
+ * (main.tsx re-applies it before the first render). */
+function AccentPicker() {
+  const t = useT();
+  const selection = useAccentSelection();
+  const activeHue = selection === null ? 'blue' : selection.kind === 'preset' ? selection.hue : null;
+  // The custom color well and its picker render BoardUI's English copy.
+  const translate = useCallback((text: string) => {
+    const copy: Record<string, string> = {
+      'Custom color': t('settings.accentCustom'),
+      'Custom accent color': t('settings.accentCustom'),
+      'Saturation and brightness': t('agentCreator.saturation'),
+      Hue: t('agentCreator.hue'),
+      'Hex color': t('agentCreator.hex'),
+    };
+    return copy[text] ?? text;
+  }, [t]);
+
+  return (
+    <TemplateCopyProvider translate={translate}>
+      <div role="group" aria-label={t('settings.accent')} className="flex flex-wrap items-center justify-end gap-2">
+        {ACCENT_HUES.map((hue) => (
+          <GlossSwatch
+            key={hue}
+            hue={hue}
+            cellClassName="size-6"
+            active={hue === activeHue}
+            label={t(`settings.accent.${hue}` as MessageKey)}
+          />
+        ))}
+        <RainbowGlossWell cellClassName="size-6" placement="bottom end" active={selection?.kind === 'custom'} />
+      </div>
+    </TemplateCopyProvider>
+  );
+}
 
 export function AppearanceSettings() {
   const t = useT();
@@ -61,6 +105,7 @@ export function AppearanceSettings() {
 
   const reset = () => {
     updateAppearance(DEFAULT_APPEARANCE);
+    applyAccent(null);
     setTypedFont('');
     setScale(100);
   };
@@ -81,6 +126,9 @@ export function AppearanceSettings() {
             <SegmentedControlItem id="light">{t('settings.themeLight')}</SegmentedControlItem>
             <SegmentedControlItem id="dark">{t('settings.themeDark')}</SegmentedControlItem>
           </SegmentedControl>
+        </SettingsRow>
+        <SettingsRow label={t('settings.accent')} description={t('settings.accentHint')}>
+          <AccentPicker />
         </SettingsRow>
         <SettingsRow label={t('settings.sidebarLayout')} description={t('settings.sidebarLayoutHint')}>
           <SegmentedControl

@@ -352,6 +352,21 @@ for (const theme of ['light', 'dark'] as Theme[]) {
       await expect(page).toHaveScreenshot(`color-sidebar-icons-${theme}.png`, { mask: volatile(page) });
     });
 
+    // Settings > Appearance > Accent color re-tints every interactive surface
+    // (primary buttons, switches, selections, focus rings) through BoardUI's
+    // accent ramp; chart and status colors keep their hues.
+    test('accent color', async ({ page, openDemo }) => {
+      await openDemo(theme);
+      await page.getByRole('button', { name: '设置', exact: true }).click();
+      await settingsSection(page, '外观').click();
+      await expect(page.getByRole('button', { name: '蓝色' })).toHaveAttribute('aria-pressed', 'true');
+      await page.getByRole('button', { name: '紫罗兰' }).click();
+      await expect(page.getByRole('button', { name: '紫罗兰' })).toHaveAttribute('aria-pressed', 'true');
+      await page.mouse.move(900, 300);
+      await settle(page);
+      await expect(page).toHaveScreenshot(`accent-color-settings-${theme}.png`, { mask: volatile(page) });
+    });
+
     // The send button's wheel (right-click or hold) sets how the message goes:
     // at a time, or as a private conversation.
     test('send button wheel', async ({ page, openDemo }) => {

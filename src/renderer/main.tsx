@@ -1,5 +1,6 @@
 import { StrictMode, useCallback, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
+import { applyAccent, readStoredAccent } from '@/components/application/theme/accent';
 import { DirectionProvider } from '@/components/foundations/direction/direction';
 import { TemplateCopyProvider } from '@/components/foundations/template-copy/template-copy';
 import { App } from './App';
@@ -58,6 +59,8 @@ async function boot() {
   installIpcWebSocket();
   installRendererDebugLogging();
   applyAppearance();
+  // The accent engine stores the chosen palette; re-tint before first paint.
+  applyAccent(readStoredAccent());
 
   // Expose the window chrome so CSS can reserve space for overlaid window
   // controls (macOS traffic lights) and mark drag regions.
