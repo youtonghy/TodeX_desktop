@@ -116,6 +116,24 @@ for (const theme of ['light', 'dark'] as Theme[]) {
       await expect(page).toHaveScreenshot(`right-panel-${theme}.png`, { mask: volatile(page) });
     });
 
+    // The + menu offers a chat; picking it opens a new conversation beside
+    // the main one that follows the main conversation live.
+    test('side chat', async ({ page, openDemo }) => {
+      await openDemo(theme);
+      await page.getByRole('button', { name: '打开右侧面板' }).click();
+      await settle(page);
+      await page.getByRole('button', { name: '新建工作台标签' }).click();
+      await expect(page.getByRole('menuitem', { name: '对话' })).toBeVisible();
+      await settle(page);
+      await expect(page).toHaveScreenshot(`workbench-new-tab-menu-${theme}.png`, { mask: volatile(page) });
+      await page.getByRole('menuitem', { name: '对话' }).click();
+      await expect(page.getByRole('textbox', { name: '消息输入' })).toHaveCount(2);
+      await expect(page.getByRole('button', { name: '实时引用：重构结账页表单校验' })).toBeVisible();
+      await page.mouse.move(0, 0);
+      await settle(page);
+      await expect(page).toHaveScreenshot(`side-chat-new-${theme}.png`, { mask: volatile(page) });
+    });
+
     test('model and reasoning card', async ({ page, openDemo }) => {
       await openDemo(theme);
       await page.getByRole('button', { name: '选择模型和思考强度' }).click();
@@ -602,6 +620,27 @@ test('new workspace: each backend listed once, by its group name', async ({ page
   await expect(options.first()).toHaveText('MBP · todex-ipc://local');
   await settle(page);
   await expect(page).toHaveScreenshot('new-workspace-backends-light.png', { mask: volatile(page) });
+});
+
+// The side chat's title lists this workspace's other conversations; picking
+// one shows it in the same tab, without a live reference to the main one.
+test('side chat: pick an existing conversation', async ({ page, openDemo }) => {
+  await openDemo('light');
+  await page.getByRole('button', { name: '打开右侧面板' }).click();
+  await settle(page);
+  await page.getByRole('button', { name: '新建工作台标签' }).click();
+  await page.getByRole('menuitem', { name: '对话' }).click();
+  await page.getByRole('button', { name: '选择侧边对话' }).click();
+  await expect(page.getByRole('menuitem', { name: '为订单列表加分页' })).toBeVisible();
+  // The main conversation is never offered.
+  await expect(page.getByRole('menuitem', { name: '重构结账页表单校验' })).toHaveCount(0);
+  await settle(page);
+  await expect(page).toHaveScreenshot('side-chat-picker-light.png', { mask: volatile(page) });
+  await page.getByRole('menuitem', { name: '为订单列表加分页' }).click();
+  await expect(page.getByRole('button', { name: '实时引用主对话' })).toBeVisible();
+  await page.mouse.move(0, 0);
+  await settle(page);
+  await expect(page).toHaveScreenshot('side-chat-existing-light.png', { mask: volatile(page) });
 });
 
 // The agent starts using the backend's computer: by default its live view

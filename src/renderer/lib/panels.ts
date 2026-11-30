@@ -25,10 +25,12 @@ export type DesktopPanel =
   | 'agent-browser'
   /** The agent's Computer Use screen for one conversation. */
   | 'agent-computer'
+  /** Workbench tab with a second conversation running beside the main one. */
+  | 'chat'
   /** SSH hosts, keys and connections; renders as the main content inside AppLayout. */
   | 'ssh';
 
-export type WorkbenchTab = 'terminal' | 'browser' | 'files' | 'git-diff' | 'ssh-exec' | 'subagents' | 'agent-calls' | 'agent-browser' | 'agent-computer';
+export type WorkbenchTab = 'terminal' | 'browser' | 'files' | 'git-diff' | 'chat' | 'ssh-exec' | 'subagents' | 'agent-calls' | 'agent-browser' | 'agent-computer';
 
 export type OpenPanelOptions = {
   workspaceId?: string;
@@ -39,7 +41,7 @@ export type OpenPanelOptions = {
 };
 
 export function isWorkbenchTab(panel: DesktopPanel | null): panel is WorkbenchTab {
-  return panel === 'terminal' || panel === 'browser' || panel === 'files' || panel === 'git-diff' || panel === 'ssh-exec' || panel === 'subagents' || panel === 'agent-calls' || panel === 'agent-browser' || panel === 'agent-computer';
+  return panel === 'terminal' || panel === 'browser' || panel === 'files' || panel === 'git-diff' || panel === 'chat' || panel === 'ssh-exec' || panel === 'subagents' || panel === 'agent-calls' || panel === 'agent-browser' || panel === 'agent-computer';
 }
 
 /** Agent SSH, Subagents and Agent calls tabs are opened by the agent's own
@@ -102,6 +104,8 @@ export type WorkbenchItem = {
   agentBrowser?: { conversationId: string };
   /** Session-only `agent-computer` tab of one conversation. */
   agentComputer?: { conversationId: string };
+  /** The conversation a `chat` tab shows (a side chat). */
+  chat?: { conversationId: string };
 };
 
 /** Imperative requests from outside the Workbench (the SSH view, or a new

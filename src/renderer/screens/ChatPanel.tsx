@@ -90,6 +90,7 @@ import {
   referenceToken,
   uniqueAttachmentName,
   workspaceLinkTarget,
+  workspaceForConversation,
   STREAMING_REPLY_PLACEHOLDER,
   canAutoLoadEarlierHistory,
   isListedConversation,
@@ -129,6 +130,11 @@ import { platform } from '../platform';
 
 type Props = {
   session: TodeXSession;
+  /** The conversation to show; the main view's (the active one) when
+   * omitted. A side chat in the workbench passes its own. */
+  conversationId?: string;
+  /** `side`: a narrow panel beside the main chat, with tighter padding. */
+  variant?: 'main' | 'side';
 };
 
 const REFERENCE_TYPE_KEYS = {
@@ -1193,10 +1199,16 @@ function isHttpUrl(href: string | undefined): boolean {
   }
 }
 
-export function ChatPanel({ session }: Props) {
+export function ChatPanel({ session, conversationId, variant = 'main' }: Props) {
   const t = useT();
-  const conversation = session.activeConversation;
-  const workspace = session.activeWorkspace;
+  const side = variant === 'side';
+  const conversation = conversationId === undefined
+    ? session.activeConversation
+    : session.conversations.find((item) => item.id === conversationId) ?? null;
+  const ownWorkspaceRecord = conversationId === undefined ? undefined : session.workspaces.find((item) => item.id === conversation?.workspaceId);
+  const workspace = conversationId === undefined
+    ? session.activeWorkspace
+    : ownWorkspaceRecord ? workspaceForConversation(ownWorkspaceRecord, conversation) : null;
   // Subscribed here, not read from `session`: typing re-renders this panel only.
   const draft = useConversationDraft(session.stores, conversation?.id);
   const composerSelection = useComposerSelection(session.stores, conversation?.id);
@@ -2258,7 +2270,7 @@ export function ChatPanel({ session }: Props) {
           onScroll={updateScrollPosition}
           surface="secondary"
           className="h-full"
-          contentClassName="px-5 py-5"
+          contentClassName={side ? 'px-3 py-3' : 'px-5 py-5'}
         >
         <div ref={messagesRef} className="mx-auto flex max-w-2xl flex-col gap-3">
           {readOnly ? <Alert status="warning" description={t(conversation.legacyCodex ? 'history.legacyCodexBanner' : 'history.readOnlyBanner')} /> : null}
@@ -2390,7 +2402,7 @@ export function ChatPanel({ session }: Props) {
           setPreviewAttachment(null);
         }}
       />
-      <div className="shrink-0 px-4 pt-2 pb-4">
+      <div className={cx('shrink-0 pt-2', side ? 'px-3 pb-3' : 'px-4 pb-4')}>
         <div className="relative mx-auto max-w-2xl">
           {/* Pinned here only when chosen in Settings; by default both live in the side panel. */}
           {agentDesktopPreferences.browserPlacement === 'composer' ? <AgentBrowserLiveView session={session} conversationId={conversation.id} variant="card" /> : null}
@@ -2527,7 +2539,7 @@ export function ChatPanel({ session }: Props) {
               className="mb-2"
               status="neutral"
               icon={RiSpyLine}
-              description={session.backendLinkStatus[session.activeBackendConnectionId]?.serverVersion?.privateConversationStorage === 'disk'
+              description={session.backendLinkStatus[conversation.backendConnectionId ?? session.activeBackendConnectionId]?.serverVersion?.privateConversationStorage === 'disk'
                 ? `${t('private.notice')} ${t('private.noticeDisk')}`
                 : t('private.notice')}
             />
@@ -2556,7 +2568,9 @@ export function ChatPanel({ session }: Props) {
           />
           {conversation.v2ConversationId && !readOnly ? <ConversationControls
             runtime={runtime}
-            reportedError={session.lastError}
+            // The session's last error is not tied to a conversation; the
+            // main view shows it.
+            reportedError={side ? '' : session.lastError}
             running={thinking}
             canUseNativeQueue={providerDescriptor?.capabilities.followUpQueue === true}
             piQueue={currentProvider === 'pi'}
@@ -2682,8 +2696,10 @@ export function ChatPanel({ session }: Props) {
                     tokenStates={tokenStates}
                   />
                 </div>
-                <div className="composer-toolbar flex cursor-default items-center justify-between gap-2">
-                  <div className="flex min-w-0 flex-1 items-center gap-1">
+                {/* Too narrow for one row (a side chat), the send group wraps
+                    below instead of painting over the controls. */}
+                <div className="composer-toolbar flex cursor-default flex-wrap items-center justify-between gap-2">
+                  <div className="flex shrink-0 grow items-center gap-1">
                     <TooltipTrigger delay={200}>
                       <Focusable>
                         <button
@@ -2808,7 +2824,7 @@ export function ChatPanel({ session }: Props) {
                       }}
                     /> : null}
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
+                  <div className="ms-auto flex shrink-0 items-center gap-2">
                     <ContextUsageIndicator
                       key={conversation.id}
                       session={session}

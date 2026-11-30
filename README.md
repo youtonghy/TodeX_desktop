@@ -96,6 +96,8 @@ Right-click or hold the Send button to choose how the message goes; the choice s
 
 The workbench opens beside the conversation as tabs: the Git diff of the working tree, terminals on the backend machine, workspace files, a browser for local dev servers (with an element picker that adds a reference to your message), and live views of what the agent is doing.
 
+A **Chat** tab runs a second conversation beside the main one, in parallel. A new side chat follows the main conversation live: each message it sends names a transcript file of the main conversation that TodeX keeps current on the backend, so its agent can reread the latest state at any time. Click the side chat's title to show another conversation of the workspace there instead. Side chats are ordinary conversations and stay in the conversation list after their tab is closed.
+
 The **Terminal** page manages the backend machine's SSH hosts (read from `~/.ssh/config`, added by hand or imported, plus a built-in `Local` host), SSH keys (list, import, generate), FTP sites, open connections and port forwarding. Hosts open as terminals or SFTP/FTP file browsers in the workbench. Turn on **Agent access** for a host to let agents run commands there, approved per conversation or per command.
 
 ![Terminal hosts](docs/screenshots/terminal-hosts-en.png)

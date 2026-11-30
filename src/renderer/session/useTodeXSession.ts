@@ -18,7 +18,8 @@ import { attachmentsFromRequestContent, bindSentAttachmentEvents, prepareSentAtt
 import { ManifestEpochs, flagWorkspaceMissing, mergeWorkspaceDirectory } from './workspaceDirectorySync';
 import { createConversationStores, sameRecordValues, visibleTimeline, type ConversationStores } from './conversationStore';
 import { useStoreSelector } from './store/createStore';
-import { linkOrUploadPromptFile, type LocalPromptFile } from './promptUploads';
+import { linkOrUploadPromptFile, uploadPromptFile, type LocalPromptFile } from './promptUploads';
+import { LiveTranscripts } from './liveTranscripts';
 import { isLocalBackendUrl } from '@todex/protocol/mobileParity';
 import { uploadedPromptContent } from '@todex/protocol/promptUploads';
 import { isIpcServerUrl } from '@todex/protocol/ipcServerUrl';
@@ -364,6 +365,12 @@ type ProviderModelCatalog = Partial<Record<ProviderKind, ProviderModelDescriptor
 // Stable fallbacks for a backend whose catalogs have not loaded yet, so the
 // derived views keep their identity across renders.
 const EMPTY_PROVIDERS: ProviderDescriptor[] = [];
+/** Conversations pinned beside the main one; see `pinConversation`. */
+type PinnedConversations = { ids: string[]; visibleIds: string[] };
+const NO_PINNED_CONVERSATIONS: PinnedConversations = { ids: [], visibleIds: [] };
+const LIVE_TRANSCRIPTS_STORAGE_KEY = `${SETTINGS_STORAGE_KEY}.liveTranscripts.v1`;
+const sameIdList = (left: readonly string[], right: readonly string[]) =>
+  left.length === right.length && left.every((id, index) => id === right[index]);
 const EMPTY_PROVIDER_MODELS: ProviderModelCatalog = {};
 const EMPTY_PROVIDER_COMMANDS: Partial<Record<ProviderKind, ProviderCommandDescriptor[]>> = {};
 
@@ -456,6 +463,51 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
   }, []);
   const activeWorkspaceRef = useRef('');
   const activeConversationRef = useRef('');
+  // Conversations shown beside the main one (workbench side chats). Each pin
+  // keeps its conversation open, subscribed and in memory like the active
+  // one; a visible pin also marks it read and keeps its notifications quiet.
+  // Pins are counted per caller, so two views of one conversation unpin
+  // independently.
+  const conversationPinsRef = useRef(new Map<number, { conversationId: string; visible: boolean }>());
+  const nextConversationPinRef = useRef(0);
+  const [pinnedConversations, setPinnedConversations] = useState<PinnedConversations>(NO_PINNED_CONVERSATIONS);
+  const publishConversationPins = useCallback(() => {
+    const ids = new Set<string>();
+    const visible = new Set<string>();
+    for (const pin of conversationPinsRef.current.values()) {
+      ids.add(pin.conversationId);
+      if (pin.visible) visible.add(pin.conversationId);
+    }
+    const next = { ids: [...ids].sort(), visibleIds: [...visible].sort() };
+    setPinnedConversations((current) => (
+      sameIdList(current.ids, next.ids) && sameIdList(current.visibleIds, next.visibleIds) ? current : next
+    ));
+  }, []);
+  /** Keeps `conversationId` live while it is shown outside the main view;
+   * returns the function that releases this pin. */
+  const pinConversation = useCallback((conversationId: string, visible: boolean) => {
+    const token = ++nextConversationPinRef.current;
+    conversationPinsRef.current.set(token, { conversationId, visible });
+    publishConversationPins();
+    return () => {
+      if (conversationPinsRef.current.delete(token)) publishConversationPins();
+    };
+  }, [publishConversationPins]);
+  const isConversationPinned = useCallback((conversationId: string, visibleOnly = false) => {
+    for (const pin of conversationPinsRef.current.values()) {
+      if (pin.conversationId === conversationId && (!visibleOnly || pin.visible)) return true;
+    }
+    return false;
+  }, []);
+  // Side conversations reading another conversation through a live file.
+  const [liveTranscripts] = useState(() => new LiveTranscripts());
+  /** Whether the user is looking at `localId` right now: the main view or a
+   * visible side view, in a focused, visible window. */
+  const isViewingConversation = useCallback((localId: string) => (
+    (activeConversationRef.current === localId || isConversationPinned(localId, true))
+    && document.visibilityState === 'visible'
+    && document.hasFocus()
+  ), [isConversationPinned]);
   const v2ProvidersRef = useRef<ProviderDescriptor[]>([]);
   const turnIdsRef = useRef<Record<string, string>>({});
   const thinkingConversationsRef = useRef<Record<string, boolean>>({});
@@ -2245,6 +2297,31 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     });
     return () => { cancelled = true; };
   }, [hydrated, activeCommandKey, commandCatalogRevision, settings.serverUrl, settings.deviceSecret, settings.encryptionProtocol, settings.encryptionPublicKey, settings.transportVerified]);
+  // Side chats load the catalog of their context once; the active one above
+  // refreshes on every switch.
+  const providerCommandCatalogsRef = useRef(providerCommandCatalogs);
+  providerCommandCatalogsRef.current = providerCommandCatalogs;
+  const pinnedCommandKeys = [...new Set(pinnedConversations.ids.flatMap((id) => {
+    const context = providerCommandContext(id);
+    return context ? [commandContextKey(context)] : [];
+  }))].filter((key) => key !== activeCommandKey).sort().join('\n');
+  useEffect(() => {
+    if (!hydrated || !pinnedCommandKeys) return;
+    const api = backendApi(settings);
+    for (const key of pinnedCommandKeys.split('\n')) {
+      if (providerCommandCatalogsRef.current[key]) continue;
+      const [, workspace, provider, conversationId] = JSON.parse(key) as string[];
+      setProviderCommandCatalogs(current => ({ ...current, [key]: { contextKey: key, status: 'loading', commands: [] } }));
+      void api.listProviderCommands(provider as ProviderKind, workspace, conversationId || undefined).then(result => {
+        setProviderCommandCatalogs(current => ({ ...current,
+          [key]: { contextKey: key, status: 'ready', commands: result.commands, source: result.catalogSource } }));
+      }).catch((error: unknown) => {
+        setProviderCommandCatalogs(current => ({ ...current,
+          [key]: { contextKey: key, status: 'error', commands: [],
+            error: error instanceof Error ? error.message : t('sess.commandCatalogFailed') } }));
+      });
+    }
+  }, [hydrated, pinnedCommandKeys, commandCatalogRevision, settings.serverUrl, settings.deviceSecret, settings.encryptionProtocol, settings.encryptionPublicKey, settings.transportVerified]);
 
 
   const restoreSubmissionDraft = useCallback((conversationId: string, submission: SubmissionDraft) => {
@@ -2471,9 +2548,9 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       }
       if (type === 'turn.completed') finishSmartRun(localId, event.sequence, turnId);
       // A new checkpoint (or a rollback) changes which replies can be rolled
-      // back to; only news for the open conversation is fetched.
+      // back to; only news for open conversations (main or side) is fetched.
       if ((type === 'checkpoint.created' || type === 'checkpoint.restored')
-        && (!recovering || live.has(event.sequence)) && localId === activeConversationRef.current) {
+        && (!recovering || live.has(event.sequence)) && (localId === activeConversationRef.current || isConversationPinned(localId))) {
         loadCheckpointsRef.current(localId);
       }
       if (type === 'provider.event' && data.providerMethod === 'plan_reentered') applySmartPhaseEvent(localId, event.sequence, live.has(event.sequence), 'plan');
@@ -2839,6 +2916,32 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     }
   }, [activeConversation?.id, activeConversation?.v2ConversationId, hydrated, openConversation, runtimeRevision, settings.serverUrl, settings.deviceSecret, settings.encryptionProtocol, settings.encryptionPublicKey, settings.transportVerified]);
 
+  // Pinned conversations (side chats) open and subscribe like the active
+  // one, once they exist on the backend.
+  const pinnedV2Key = useMemo(() => pinnedConversations.ids
+    .map((id) => conversations.find((item) => item.id === id && item.archived !== true)?.v2ConversationId ? id : '')
+    .filter(Boolean)
+    .join('\n'), [conversations, pinnedConversations.ids]);
+  useEffect(() => {
+    if (!hydrated || !pinnedV2Key || !settings.serverUrl.trim()) return;
+    for (const id of pinnedV2Key.split('\n')) {
+      const conversation = stores.conversations.get().find((item) => item.id === id);
+      const v2Id = conversation?.v2ConversationId;
+      if (!conversation || !v2Id) continue;
+      setEarlierHistory((current) => {
+        const status = current[id];
+        if (!status?.failed) return current;
+        const { failed: _failed, ...rest } = status;
+        return { ...current, [id]: rest };
+      });
+      void openConversation(id);
+      subscribeV2ConversationRef.current(v2Id, {
+        afterSequence: Math.max(conversationRecoveryRef.current?.get(v2Id)?.appliedSequence ?? 0, conversation.lastSequence ?? 0),
+        limit: 200,
+      });
+    }
+  }, [hydrated, openConversation, pinnedV2Key, runtimeRevision, settings.serverUrl, settings.deviceSecret, settings.encryptionProtocol, settings.encryptionPublicKey, settings.transportVerified, stores]);
+
   // Only recently viewed conversations keep their projected history in
   // memory, the less recent ones trimmed to their newest rows. Older ones,
   // and runtimes live frames created for conversations
@@ -2850,8 +2953,9 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     const recovery = conversationRecoveryRef.current;
     if (!recovery) return;
     const localIdFor = (v2Id: string) => stores.conversations.get().find((item) => item.v2ConversationId === v2Id || item.id === v2Id)?.id;
+    // A pinned (side) conversation is on screen, so it is kept like a busy one.
     const busy = (localId: string, state: ConversationRuntime | undefined) =>
-      Boolean(state && isConversationRuntimeBusy(state)) || conversationHasPendingWork(localId);
+      Boolean(state && isConversationRuntimeBusy(state)) || conversationHasPendingWork(localId) || isConversationPinned(localId);
     const recent = recentConversationIdsRef.current;
     const kept: string[] = [];
     const released: string[] = [];
@@ -2889,7 +2993,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     pruneConversationState(released);
     setTimeline((current) => current.some((entry) => entry.conversationId && releasedIds.has(entry.conversationId))
       ? current.filter((entry) => !entry.conversationId || !releasedIds.has(entry.conversationId)) : current);
-  }, []);
+  }, [isConversationPinned]);
   useEffect(() => {
     if (!activeConversationId) return;
     recentConversationIdsRef.current = [activeConversationId, ...recentConversationIdsRef.current.filter((id) => id !== activeConversationId)];
@@ -3034,45 +3138,51 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
   // as a turn completing, re-mark at once so no unread dot flashes up. On a
   // backend with readSync the mark is also reported as the shared read
   // position; its version arriving (readSyncBackends) reports what is shown.
+  const visiblePinnedKey = pinnedConversations.visibleIds.join('\n');
   useEffect(() => {
-    if (!activeConversationId) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let lastMarkAt = 0;
-    const attentionAt = () => {
-      let latest = 0;
-      for (const entry of stores.timeline.get()) {
-        if (entry.conversationId === activeConversationId && entry.at > latest) latest = entry.at;
-      }
-      const record = stores.conversations.get().find((item) => item.id === activeConversationId);
-      return Math.max(latest, record?.updatedAt ?? 0, record?.lastCompletedAt ?? 0);
-    };
-    const markActiveRead = () => {
-      if (timer !== undefined) clearTimeout(timer);
-      timer = undefined;
-      if (document.visibilityState !== 'visible' || !document.hasFocus()) return;
-      lastMarkAt = Date.now();
-      markConversationRead(activeConversationId, attentionAt() || Date.now());
-      reportConversationRead(activeConversationId);
-    };
-    const scheduleMark = () => {
-      if (timer !== undefined) return;
-      const wait = READ_MARK_INTERVAL_MS - (Date.now() - lastMarkAt);
-      if (wait <= 0) markActiveRead();
-      else timer = setTimeout(markActiveRead, wait);
-    };
-    markActiveRead();
-    const unsubscribeTimeline = stores.timeline.subscribe(scheduleMark);
-    const unsubscribeConversations = stores.conversations.subscribe(markActiveRead);
-    window.addEventListener('focus', markActiveRead);
-    document.addEventListener('visibilitychange', markActiveRead);
-    return () => {
-      if (timer !== undefined) clearTimeout(timer);
-      unsubscribeTimeline();
-      unsubscribeConversations();
-      window.removeEventListener('focus', markActiveRead);
-      document.removeEventListener('visibilitychange', markActiveRead);
-    };
-  }, [activeConversationId, markConversationRead, readSyncBackends, reportConversationRead, stores]);
+    const watched = [...new Set([activeConversationId, ...(visiblePinnedKey ? visiblePinnedKey.split('\n') : [])])].filter(Boolean);
+    const stops = watched.map(watchConversationRead);
+    return () => { for (const stop of stops) stop(); };
+    // Marks `conversationId` read while it is on screen (see above).
+    function watchConversationRead(conversationId: string) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let lastMarkAt = 0;
+      const attentionAt = () => {
+        let latest = 0;
+        for (const entry of stores.timeline.get()) {
+          if (entry.conversationId === conversationId && entry.at > latest) latest = entry.at;
+        }
+        const record = stores.conversations.get().find((item) => item.id === conversationId);
+        return Math.max(latest, record?.updatedAt ?? 0, record?.lastCompletedAt ?? 0);
+      };
+      const markRead = () => {
+        if (timer !== undefined) clearTimeout(timer);
+        timer = undefined;
+        if (document.visibilityState !== 'visible' || !document.hasFocus()) return;
+        lastMarkAt = Date.now();
+        markConversationRead(conversationId, attentionAt() || Date.now());
+        reportConversationRead(conversationId);
+      };
+      const scheduleMark = () => {
+        if (timer !== undefined) return;
+        const wait = READ_MARK_INTERVAL_MS - (Date.now() - lastMarkAt);
+        if (wait <= 0) markRead();
+        else timer = setTimeout(markRead, wait);
+      };
+      markRead();
+      const unsubscribeTimeline = stores.timeline.subscribe(scheduleMark);
+      const unsubscribeConversations = stores.conversations.subscribe(markRead);
+      window.addEventListener('focus', markRead);
+      document.addEventListener('visibilitychange', markRead);
+      return () => {
+        if (timer !== undefined) clearTimeout(timer);
+        unsubscribeTimeline();
+        unsubscribeConversations();
+        window.removeEventListener('focus', markRead);
+        document.removeEventListener('visibilitychange', markRead);
+      };
+    }
+  }, [activeConversationId, markConversationRead, readSyncBackends, reportConversationRead, stores, visiblePinnedKey]);
 
 
 
@@ -3667,11 +3777,14 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       subscribed.add(v2ConversationId);
       return true;
     }
-    const activeV2Id = stores.conversations.get().find(
-      (item) => item.id === activeConversationRef.current,
-    )?.v2ConversationId;
+    // Conversations on screen (the active one and pinned side chats) are
+    // never evicted.
+    const viewedV2Ids = new Set(stores.conversations.get().flatMap((item) => (
+      item.v2ConversationId && (item.id === activeConversationRef.current || isConversationPinned(item.id))
+        ? [item.v2ConversationId] : []
+    )));
     while (subscribed.size >= V2_WS_SUBSCRIPTION_BUDGET) {
-      const evict = [...subscribed].find((id) => id !== activeV2Id);
+      const evict = [...subscribed].find((id) => !viewedV2Ids.has(id));
       if (!evict) return false;
       unsubscribeV2Conversation(evict, backendId);
     }
@@ -3695,7 +3808,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     subscribed.add(v2ConversationId);
     link.pendingSubscribes.set(requestId, v2ConversationId);
     return true;
-  }, [sendRawProtocolFrame, unsubscribeV2Conversation]);
+  }, [isConversationPinned, sendRawProtocolFrame, unsubscribeV2Conversation]);
   subscribeV2ConversationRef.current = subscribeV2Conversation;
 
   rawProtocolSenderRef.current = (backendId, message) => Boolean(sendRawProtocolFrame(message, backendId));
@@ -3758,13 +3871,17 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     onUnlocked: (conversationIds) => {
       const recovery = conversationRecoveryRef.current;
       if (!recovery) return;
-      const activeV2Id = stores.conversations.get().find((item) => item.id === activeConversationRef.current)?.v2ConversationId;
-      let reopenActive = false;
+      const viewed = new Map(stores.conversations.get().flatMap((item) => (
+        item.v2ConversationId && (item.id === activeConversationRef.current || isConversationPinned(item.id))
+          ? [[item.v2ConversationId, item.id] as const] : []
+      )));
+      const reopen: string[] = [];
       for (const id of conversationIds ?? recovery.loadedConversationIds()) {
         if (!recovery.get(id)?.timeline.some((entry) => entry.detailLocked)) continue;
-        if (recovery.release(id) && id === activeV2Id) reopenActive = true;
+        const localId = viewed.get(id);
+        if (recovery.release(id) && localId) reopen.push(localId);
       }
-      if (reopenActive && activeConversationRef.current) void openConversation(activeConversationRef.current);
+      for (const localId of reopen) void openConversation(localId);
     },
   });
   historyEncryptionRef.current = historyEncryption;
@@ -4140,6 +4257,11 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
         if (ownsForeground && foregroundConversation?.v2ConversationId) {
           void openConversation(foregroundConversation.id);
         }
+        // Side chats on this backend are on screen too.
+        for (const pinned of stores.conversations.get()) {
+          if (pinned.id === foregroundConversation?.id || !pinned.v2ConversationId || !isConversationPinned(pinned.id)) continue;
+          if (backendIdForConversation(pinned.id) === backendId) void openConversation(pinned.id);
+        }
         // Prompt submissions whose ACK was lost are reconciled against the
         // journal: delivered ones resume tracking, the rest return to drafts.
         for (const [pendingId, pending] of pendingV2SubmissionsRef.current) {
@@ -4154,8 +4276,9 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
           ));
           // The foreground conversation must keep its live subscription even
           // when the list exceeds the server's per-socket subscription cap.
-          candidates.sort((left, right) =>
-            Number(right.id === foregroundConversation?.id) - Number(left.id === foregroundConversation?.id));
+          const onScreen = (conversation: ConversationRecord) =>
+            (conversation.id === foregroundConversation?.id ? 2 : 0) + (isConversationPinned(conversation.id) ? 1 : 0);
+          candidates.sort((left, right) => onScreen(right) - onScreen(left));
           for (const conversation of candidates) {
             if (link.subscriptions.size >= V2_WS_SUBSCRIPTION_BUDGET) break;
             const v2ConversationId = conversation.v2ConversationId as string;
@@ -5191,9 +5314,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
   };
 
   notifyTurnCompletedRef.current = (localId, state, turnId) => {
-    const viewingConversation = activeConversationRef.current === localId
-      && document.visibilityState === 'visible'
-      && document.hasFocus();
+    const viewingConversation = isViewingConversation(localId);
     if (!shouldNotifyCompletion({
       enabled: completionNotificationsState.completionNotifications,
       supported: completionNotificationsState.completionNotificationsSupported,
@@ -5235,10 +5356,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       const localId = ownerById.get(request.requestId);
       if (!localId || notifiedPermissionIdsRef.current.has(request.requestId)) continue;
       notifiedPermissionIdsRef.current.add(request.requestId);
-      const viewingConversation = activeConversationRef.current === localId
-        && document.visibilityState === 'visible'
-        && document.hasFocus();
-      if (viewingConversation) continue;
+      if (isViewingConversation(localId)) continue;
       const conversation = stores.conversations.get().find((item) => item.id === localId);
       const workspace = stores.workspaces.get().find((item) => item.id === conversation?.workspaceId);
       // A private conversation's request is announced without what it asks.
@@ -5261,7 +5379,8 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       if (!shouldNotifyCompletion({
         enabled: completionNotificationsState.completionNotifications,
         supported: completionNotificationsState.completionNotificationsSupported,
-        viewingConversation,
+        // Requests in view were skipped above.
+        viewingConversation: false,
       })) continue;
       const notification = postCompletionNotification({
         title,
@@ -5284,6 +5403,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     permissionRuntimes,
     completionNotificationsState.completionNotifications,
     completionNotificationsState.completionNotificationsSupported,
+    isViewingConversation,
     selectConversation,
   ]);
   useEffect(() => () => {
@@ -5654,8 +5774,10 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
 
   useEffect(() => {
     if (!hydrated || !conversations.some((item) => item.id === activeConversationId && item.workspaceId === activeWorkspaceId)) return;
+    // A side chat's unsent draft stays while its tab shows it.
     const unusedIds = new Set(conversations
-      .filter((item) => item.id !== activeConversationId && isUnusedConversation(item))
+      // (the pin ref, not the state: a tab pins in the commit that adds it).
+      .filter((item) => item.id !== activeConversationId && !isConversationPinned(item.id) && isUnusedConversation(item))
       .map((item) => item.id));
     if (unusedIds.size === 0) return;
     setConversations((current) => current.filter((item) => !unusedIds.has(item.id)));
@@ -5665,15 +5787,16 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     setComposerSelections(withoutUnused);
     setComposerAttachments(withoutUnused);
     setSelectedSkills(withoutUnused);
-  }, [activeConversationId, activeWorkspaceId, conversations, hydrated, isUnusedConversation]);
+  }, [activeConversationId, activeWorkspaceId, conversations, hydrated, isConversationPinned, isUnusedConversation, pinnedConversations.ids]);
 
   const createConversation = useCallback((
     workspaceId: string,
     // `fresh` never recycles an unused draft: a kanban task owns each
     // conversation it starts, so two starts must not share one. `ephemeral`
     // marks the placeholder of a private conversation (always fresh, never
-    // persisted, never reused by a normal "new conversation").
-    options?: { provider?: ProviderKind; providerProfile?: string; title?: string; backendConnectionId?: string; fresh?: boolean; ephemeral?: boolean },
+    // persisted, never reused by a normal "new conversation"). `select:
+    // false` leaves the main view where it is (a side chat opening beside it).
+    options?: { provider?: ProviderKind; providerProfile?: string; title?: string; backendConnectionId?: string; fresh?: boolean; ephemeral?: boolean; select?: boolean },
   ) => {
     const workspace = stores.workspaces.get().find((item) => item.id === workspaceId);
     if (!workspace) {
@@ -5712,14 +5835,17 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     const existing = options?.fresh || options?.ephemeral ? undefined : stores.conversations.get().find((item) =>
       item.workspaceId === workspaceId
       && item.backendConnectionId === backendConnectionId
+      && !isConversationPinned(item.id)
       && isUnusedConversation(item));
     if (existing && existing.provider && !options?.provider && !options?.title) {
       const record = { ...existing, permissionMode: runModes.permissionMode, mode: runModes.mode };
       if (record.permissionMode !== existing.permissionMode || record.mode !== existing.mode) {
         setConversations((current) => current.map((item) => item.id === record.id ? record : item));
       }
-      setActiveWorkspaceId(workspace.id);
-      setActiveConversationId(record.id);
+      if (options?.select !== false) {
+        setActiveWorkspaceId(workspace.id);
+        setActiveConversationId(record.id);
+      }
       return record;
     }
     const now = Date.now();
@@ -5738,10 +5864,12 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       updatedAt: now,
     };
     setConversations((current) => [placeholder, ...current.filter((item) => item.id !== placeholder.id)]);
-    setActiveWorkspaceId(workspace.id);
-    setActiveConversationId(placeholder.id);
+    if (options?.select !== false) {
+      setActiveWorkspaceId(workspace.id);
+      setActiveConversationId(placeholder.id);
+    }
     return placeholder;
-  }, [backendConnections, isUnusedConversation, resolveRememberedProviderSelection]);
+  }, [backendConnections, isConversationPinned, isUnusedConversation, resolveRememberedProviderSelection]);
 
   /** Gives a draft without an agent the one a new conversation there would
    * start with (its backend's agents, remembered model and run modes), in
@@ -6051,6 +6179,9 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
   useEffect(() => {
     if (activeConversationId) loadCheckpoints(activeConversationId);
   }, [activeConversationId, checkpointBackends, loadCheckpoints]);
+  useEffect(() => {
+    for (const id of pinnedV2Key ? pinnedV2Key.split('\n') : []) loadCheckpoints(id);
+  }, [checkpointBackends, loadCheckpoints, pinnedV2Key]);
 
   /** What rolling `conversationId` back to `checkpointId` would change now. */
   const previewCheckpoint = useCallback(async (conversationId: string, checkpointId: string): Promise<CheckpointPreview> => {
@@ -6208,9 +6339,11 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     text: string,
     skills: SelectedSkillAttachment[],
     attachments: ComposerAttachmentDraft[],
+    // Items the client adds itself (a live transcript announcement).
+    extraContent: PromptContentRef[] = [],
   ): Record<string, unknown> => {
     const skillRefs = promptSkillsFromAttachments(skills);
-    const content = promptContentFromAttachments(attachments);
+    const content = [...promptContentFromAttachments(attachments), ...extraContent];
     if (conversation.mode === 'smart' && conversation.provider === SMART_WORK_MODE_PROVIDER) {
       // Smart work mode: the phase's configured model and effort; a plan also
       // carries the plan skill and what to run once it is approved.
@@ -6522,6 +6655,19 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
         restoreSubmission();
         return false;
       }
+      // A side chat reading another conversation sends with its file
+      // brought up to date, so the agent never reads an old transcript.
+      let liveContent: PromptContentRef[] = [];
+      if (liveTranscripts.get(conversation.id)) {
+        try {
+          await liveTranscripts.sync(conversation.id);
+          liveContent = liveTranscripts.promptContent(conversation.id);
+        } catch (error) {
+          setLastError(t('sideChat.transcriptSyncFailed', { error: error instanceof Error ? error.message : String(error) }));
+          restoreSubmission();
+          return false;
+        }
+      }
       const requestId = createRequestId('prompt');
       const submission = { text, skills, attachments, requestId, composerDraft, phase: 'sending' as 'sending' | 'running' | 'unknown', turnId: undefined as string | undefined };
       pendingV2SubmissionsRef.current.set(conversation.id, submission);
@@ -6560,9 +6706,10 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
           payload: {
             conversationId: v2Id,
             clientRequestId: requestId,
-            ...v2PromptFields(readyConversation, workspace, permissionMode, text, skills, attachments),
+            ...v2PromptFields(readyConversation, workspace, permissionMode, text, skills, attachments, liveContent),
           },
         }, undefined, promptBackendId);
+        for (const item of liveContent) if (item.type === 'file') liveTranscripts.announced(conversation.id, item.path);
         updateConversation(readyConversation.id, { permissionMode,
           mode: readyConversation.mode === 'plan' || readyConversation.mode === 'smart' ? readyConversation.mode : 'implement' });
         restartSmartPlanForSkills(readyConversation.id, skills);
@@ -6663,8 +6810,13 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     if (!permissionMode) return { error: new Error(t('sess.permissionSelectRequired')) };
     const attachments = liveComposerAttachments(item.text, item.attachments);
     let fields: Record<string, unknown>;
+    let liveContent: PromptContentRef[] = [];
     try {
-      fields = v2PromptFields(conversation, workspace, permissionMode, item.text, item.skills, attachments);
+      if (liveTranscripts.get(conversation.id)) {
+        await liveTranscripts.sync(conversation.id);
+        liveContent = liveTranscripts.promptContent(conversation.id);
+      }
+      fields = v2PromptFields(conversation, workspace, permissionMode, item.text, item.skills, attachments, liveContent);
     } catch (error) {
       return { error };
     }
@@ -6677,6 +6829,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     try {
       const frame = followUpQueueFrame('add', v2Id, { ...fields, itemId: item.id, ...(paused ? { paused: true } : {}) });
       const result = await sendProtocolCommand({ id: createRequestId('queue-add'), ...frame }, undefined, backendIdForConversation(conversation.id));
+      for (const content of liveContent) if (content.type === 'file') liveTranscripts.announced(conversation.id, content.path);
       const started = result.status === 'started';
       if (started) setConversationThinking(conversation.id, true);
       restartSmartPlanForSkills(conversation.id, item.skills);
@@ -6688,7 +6841,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       }
       return { error };
     }
-  }, [getConversationContext, restartSmartPlanForSkills, sendProtocolCommand, setConversationThinking, updateSentAttachmentRecords, v2PromptFields]);
+  }, [getConversationContext, liveTranscripts, restartSmartPlanForSkills, sendProtocolCommand, setConversationThinking, updateSentAttachmentRecords, v2PromptFields]);
 
   /** Hands a follow-up to the backend queue. Resolves 'started' when the
    * conversation was idle and the backend began it at once, false when it
@@ -7448,6 +7601,39 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     return conversationTranscriptMarkdown(transcript.entries, { title: conversation.title, maxBytes, olderUnread: transcript.olderUnread });
   }, [decryptedHistoryReplay, v2ApiForConversation]);
 
+  liveTranscripts.setDeps({
+    conversation: (id) => stores.conversations.get().find((item) => item.id === id),
+    backendId: backendIdForConversation,
+    isPrivate: isPrivateConversation,
+    exportMarkdown: exportConversationMarkdown,
+    upload: (id, name, blob) => uploadPromptFile(v2ApiForConversation(id), name, blob),
+    replace: (id, upload, bytes) => v2ApiForConversation(id).replacePromptUpload(upload.uploadId, upload.name, bytes),
+    refreshable: (id) => {
+      if (isConversationPinned(id) || conversationHasPendingWork(id)) return true;
+      const v2Id = stores.conversations.get().find((item) => item.id === id)?.v2ConversationId;
+      const runtime = v2Id ? conversationRecoveryRef.current?.get(v2Id) : undefined;
+      return Boolean(runtime && isConversationRuntimeBusy(runtime));
+    },
+    save: (links) => { void saveJson(LIVE_TRANSCRIPTS_STORAGE_KEY, links).catch(() => undefined); },
+  });
+  useEffect(() => {
+    let cancelled = false;
+    void loadJson<unknown>(LIVE_TRANSCRIPTS_STORAGE_KEY, null).then((value) => {
+      if (!cancelled) liveTranscripts.hydrate(value);
+    });
+    // A source moving on (its record's lastSequence) refreshes the files
+    // that follow it.
+    const unsubscribe = stores.conversations.subscribe(() => liveTranscripts.scheduleRefresh());
+    return () => {
+      cancelled = true;
+      unsubscribe();
+      liveTranscripts.dispose();
+    };
+  }, [liveTranscripts, stores]);
+  useEffect(() => {
+    if (hydrated) liveTranscripts.prune(new Set(conversations.map((item) => item.id)));
+  }, [conversations, hydrated, liveTranscripts]);
+
   /** Uploads a composer attachment to the backend that owns the conversation;
    * the prompt then names the returned path on that backend's machine.
    * `hostPath`, the file's path on this machine's disk, lets a backend on
@@ -8095,6 +8281,9 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     materializeConversation: materializeV2Conversation,
     switchConversationAgent,
     selectConversation,
+    pinConversation,
+    pinnedConversationIds: pinnedConversations.ids,
+    liveTranscripts,
     openAgentCallConversation,
     cancelAgentCall,
     renameConversation,

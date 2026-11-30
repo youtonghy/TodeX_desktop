@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes, ComponentType, MouseEvent as ReactMouseEvent, ReactNode, RefObject } from 'react';
-import { RiAppsLine, RiComputerLine, RiCloseLine, RiDeleteBinLine, RiDownload2Line, RiEdit2Line, RiFolderAddLine, RiLinksLine, RiLink, RiServerLine, RiTerminalBoxLine, RiTerminalWindowLine, RiUpload2Line, RiGitBranchLine, RiAddLine, RiArrowLeftDoubleLine, RiArrowRightDoubleLine, RiExternalLinkLine, RiBracesLine, RiFileCodeLine, RiFileLine, RiFilePdf2Line, RiFileSettingsLine, RiFileTextLine, RiFileZipLine, RiImageLine, RiLockLine, RiMarkdownLine, RiFolder3Line, RiFolderOpenLine, RiGlobalLine, RiLayoutColumnLine, RiLayoutRowLine, RiRefreshLine, RiRobot2Line, RiStopCircleLine, RiTeamLine } from '@remixicon/react';
+import { RiAppsLine, RiComputerLine, RiCloseLine, RiDeleteBinLine, RiDownload2Line, RiEdit2Line, RiFolderAddLine, RiLinksLine, RiLink, RiServerLine, RiTerminalBoxLine, RiTerminalWindowLine, RiUpload2Line, RiGitBranchLine, RiAddLine, RiArrowLeftDoubleLine, RiArrowRightDoubleLine, RiExternalLinkLine, RiBracesLine, RiFileCodeLine, RiFileLine, RiFilePdf2Line, RiFileSettingsLine, RiFileTextLine, RiFileZipLine, RiImageLine, RiLockLine, RiMarkdownLine, RiFolder3Line, RiFolderOpenLine, RiGlobalLine, RiLayoutColumnLine, RiLayoutRowLine, RiRefreshLine, RiRobot2Line, RiStopCircleLine, RiTeamLine, RiChat3Line } from '@remixicon/react';
 import { Focusable, Pressable } from 'react-aria-components';
 import type { Key, Selection } from 'react-aria-components';
 import { Badge } from '@/components/base/badges/badge';
@@ -47,6 +47,7 @@ import { isConflictError } from '@todex/protocol/connectionError';
 import { isLocalTerminalHost, isNotFoundError, type SshExecRun } from '@todex/protocol/ssh';
 import type { SubagentRun } from '@todex/protocol/v2';
 import { SubagentsPanel } from './SubagentsPanel';
+import { createSideChat, MAX_SIDE_CHATS, SideChatPane } from './SideChatPane';
 import { AgentCallsPanel } from './AgentCallsPanel';
 import { isActiveAgentCallStatus, type AgentCallSession } from '@todex/protocol/agentCalling';
 import { isLocalBackendUrl } from '@todex/protocol/mobileParity';
@@ -92,13 +93,14 @@ type StoredWorkbenchState = {
 };
 
 /** Types written to the tab store; 'ssh-exec', 'subagents', 'agent-calls', 'agent-browser' and 'agent-computer' tabs are session-only. */
-const WORKBENCH_TYPES = new Set<WorkbenchTab>(['terminal', ...(slots.BrowserPane ? ['browser' as const] : []), 'files', 'git-diff']);
+const WORKBENCH_TYPES = new Set<WorkbenchTab>(['terminal', ...(slots.BrowserPane ? ['browser' as const] : []), 'files', 'git-diff', 'chat']);
 
 const WORKBENCH_LABEL_KEYS: Record<WorkbenchTab, MessageKey> = {
   terminal: 'workbench.tabTerminal',
   browser: 'workbench.tabBrowser',
   files: 'workbench.tabFiles',
   'git-diff': 'workbench.tabGitDiff',
+  chat: 'workbench.tabChat',
   'ssh-exec': 'workbench.tabSshExec',
   subagents: 'app.subagents',
   'agent-calls': 'agentCalls.title',
@@ -113,6 +115,7 @@ const WORKBENCH_ICONS = {
   browser: RiGlobalLine,
   files: RiFileTextLine,
   'git-diff': RiGitBranchLine,
+  chat: RiChat3Line,
   'ssh-exec': RiTerminalWindowLine,
   subagents: RiRobot2Line,
   'agent-calls': RiTeamLine,
@@ -157,6 +160,7 @@ function parseStoredWorkbenchState(value: unknown, sessionItems: WorkbenchItem[]
 function normalizeWorkbenchItem(item: WorkbenchItem): WorkbenchItem {
   const host = item.type === 'terminal' && typeof item.ssh?.host === 'string' ? item.ssh.host.trim() : '';
   const remote = item.type === 'files' ? normalizeRemoteFilesBinding(item.remote) : undefined;
+  const chatId = item.type === 'chat' && typeof item.chat?.conversationId === 'string' ? item.chat.conversationId : '';
   return {
     id: item.id,
     type: item.type,
@@ -164,6 +168,7 @@ function normalizeWorkbenchItem(item: WorkbenchItem): WorkbenchItem {
     target: normalizeWorkbenchLayout({ target: item.target }).target,
     ...(host ? { ssh: { host } } : {}),
     ...(remote ? { remote } : {}),
+    ...(chatId ? { chat: { conversationId: chatId } } : {}),
   };
 }
 
@@ -211,6 +216,12 @@ export function WorkbenchPanel({ session, tab, target, onTabChange, scopeKey = s
   const requestedTargetRef = useRef(target);
   const openedTargetRef = useRef<{ target: OpenPanelOptions; tab: WorkbenchTab } | null>(null);
   requestedTargetRef.current = target;
+  // Side chat tabs persist once their conversation exists on the backend.
+  const sentChatKey = items.flatMap((item) => {
+    const id = item.chat?.conversationId;
+    return id && session.conversations.some((conversation) => conversation.id === id && conversation.v2ConversationId) ? [id] : [];
+  }).join('\n');
+  const sentChatIds = useMemo(() => new Set(sentChatKey ? sentChatKey.split('\n') : []), [sentChatKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -240,12 +251,16 @@ export function WorkbenchPanel({ session, tab, target, onTabChange, scopeKey = s
     if (!restored) return;
     rememberSessionSshExecTabs(storageKey, items);
     if (ephemeral) return;
-    const persisted = items.filter(item => WORKBENCH_TYPES.has(item.type)).map(normalizeWorkbenchItem);
+    // A side chat that was never sent has no history to come back to (its
+    // draft is cleaned up once no tab shows it), so only sent ones persist.
+    const persisted = items
+      .filter(item => WORKBENCH_TYPES.has(item.type) && (item.type !== 'chat' || sentChatIds.has(item.chat?.conversationId ?? '')))
+      .map(normalizeWorkbenchItem);
     void platform.store.set(storageKey, { items: persisted, activeId } satisfies StoredWorkbenchState)
       .catch((reason) => {
         console.error('Failed to persist workbench tabs', reason);
       });
-  }, [activeId, ephemeral, items, restored, storageKey]);
+  }, [activeId, ephemeral, items, restored, sentChatIds, storageKey]);
 
   useEffect(() => {
     if (!restored) return;
@@ -291,8 +306,18 @@ export function WorkbenchPanel({ session, tab, target, onTabChange, scopeKey = s
   );
   const addTab = (type: WorkbenchTab) => {
     if (!restored) return;
+    let chat: WorkbenchItem['chat'];
+    if (type === 'chat') {
+      if (items.filter((item) => item.type === 'chat').length >= MAX_SIDE_CHATS) {
+        toast.warning(t('sideChat.tooMany', { count: MAX_SIDE_CHATS }));
+        return;
+      }
+      const conversationId = createSideChat(session);
+      if (!conversationId) return;
+      chat = { conversationId };
+    }
     const count = items.filter((item) => item.type === type).length + 1;
-    const item = { id: `${type}-${Date.now()}`, type, title: `${workbenchLabel(type)} ${count}` };
+    const item: WorkbenchItem = { id: `${type}-${Date.now()}`, type, title: `${workbenchLabel(type)} ${count}`, ...(chat ? { chat } : {}) };
     setItems((current) => [...current, item]);
     setActiveId(item.id);
     onTabChange(type);
@@ -348,6 +373,22 @@ export function WorkbenchPanel({ session, tab, target, onTabChange, scopeKey = s
     }
     removeTab(id);
   }, [items, removeTab, scopeKey, session, sshSettings, t]);
+
+  /** Shows `conversationId` in side chat tab `id`; a conversation already
+   * open in another side chat tab is selected there instead. */
+  const showInChatTab = useCallback((id: string, conversationId: string) => {
+    const other = itemsRef.current.find((item) => item.id !== id && item.chat?.conversationId === conversationId);
+    if (other) {
+      setActiveId(other.id);
+      onTabChange('chat');
+      return;
+    }
+    setItems(current => current.map(item => item.id === id ? { ...item, chat: { conversationId } } : item));
+  }, [onTabChange]);
+  const newChatInTab = useCallback((id: string) => {
+    const conversationId = createSideChat(session);
+    if (conversationId) showInChatTab(id, conversationId);
+  }, [session, showInChatTab]);
 
   const updateRemoteBinding = useCallback((id: string, remote: RemoteFilesBinding) => {
     setItems(current => current.map(item => item.id === id ? { ...item, remote, title: remote.label } : item));
@@ -490,6 +531,8 @@ export function WorkbenchPanel({ session, tab, target, onTabChange, scopeKey = s
       ? [...(tabRuntimes[item.agentBrowser?.conversationId ?? '']?.browserActions ?? [])].reverse().find(action => action.url)?.url || ''
       : item.type === 'agent-computer'
       ? ''
+      : item.type === 'chat'
+      ? session.conversations.find(conversation => conversation.id === item.chat?.conversationId)?.title?.trim() || t('chat.newConversation')
       : item.ssh
       ? `ssh ${item.ssh.host}`
       : item.remote
@@ -566,6 +609,7 @@ export function WorkbenchPanel({ session, tab, target, onTabChange, scopeKey = s
           {slots.BrowserPane ? <MenuItem id="browser" icon={WORKBENCH_ICONS.browser} textValue={t('workbench.tabBrowser')}>{t('workbench.tabBrowser')}</MenuItem> : null}
           <MenuItem id="files" icon={WORKBENCH_ICONS.files} textValue={t('workbench.tabFiles')}>{t('workbench.tabFiles')}</MenuItem>
           <MenuItem id="git-diff" icon={WORKBENCH_ICONS['git-diff']} textValue="Git Diff">Git Diff</MenuItem>
+          <MenuItem id="chat" icon={WORKBENCH_ICONS.chat} textValue={t('workbench.tabChat')}>{t('workbench.tabChat')}</MenuItem>
         </Menu>
       </MenuPopover>
     </MenuTrigger>
@@ -632,6 +676,16 @@ export function WorkbenchPanel({ session, tab, target, onTabChange, scopeKey = s
             {item.type === 'browser' && BrowserPane ? <BrowserPane itemId={item.id} isActive={item.id === active?.id} workspacePath={session.activeWorkspace?.path} session={session} target={item.type === tab && item.id === active?.id && (target?.filePath || target?.url) ? target : item.target} onTargetChange={next => updateTabTarget(item.id, next)} /> : null}
             {item.type === 'files' ? <FilesPane session={session} remote={item.remote} remoteBackendId={sshBackendId} onRemoteRebind={next => updateRemoteBinding(item.id, next)} target={item.type === tab && item.id === active?.id && (target?.filePath || target?.url) ? target : item.target} onTargetChange={next => updateTabTarget(item.id, next)} /> : null}
             {item.type === 'git-diff' ? <GitDiffPane session={session} /> : null}
+            {item.type === 'chat' ? (
+              <SideChatPane
+                session={session}
+                conversationId={item.chat?.conversationId}
+                visible={shown && item.id === active?.id}
+                onPick={(conversationId) => showInChatTab(item.id, conversationId)}
+                onNew={() => newChatInTab(item.id)}
+                onClose={() => closeTab(item.id)}
+              />
+            ) : null}
             {item.type === 'ssh-exec' && item.sshExec ? <SshExecPane conversationId={item.sshExec.conversationId} runs={tabRuntimes[item.sshExec.conversationId]?.sshExecs ?? NO_SSH_EXECS} isActive={item.id === active?.id} /> : null}
             {item.type === 'subagents' && item.subagents ? <SubagentsPanel session={session} conversationId={item.subagents.conversationId} /> : null}
             {item.type === 'agent-calls' && item.agentCalls ? <AgentCallsPanel session={session} conversationId={item.agentCalls.conversationId} /> : null}
