@@ -1119,7 +1119,7 @@ export function AppSidebar({
           {preset ? (
             // The preset's avatar; it moves only while the agent works.
             <AgentAvatar config={presetAvatar(preset)} size={20} paused={!call.active} label={name} />
-          ) : call.agent ? <ProviderIcon className="size-3.5 text-foreground-icon-tertiary" provider={call.agent as ProviderKind} /> : null}
+          ) : call.agent ? <ProviderIcon className="size-3.5 text-foreground-icon-tertiary" provider={call.agent as ProviderKind} colored /> : null}
           {call.active ? <span className={cx('absolute -end-0.5 -bottom-0.5 size-1.5 rounded-full', call.status === 'waiting_permission' ? STATUS_DOT_CLASS.issue : STATUS_DOT_CLASS.working)} /> : null}
         </span>
       ),
@@ -1154,7 +1154,7 @@ export function AppSidebar({
     const resultSnippet = query ? searchSnippets.get(conversation.id) : undefined;
     const glyph = (
       <span className="relative flex size-5 shrink-0 items-center justify-center">
-        <ProviderIcon className={cx('size-4', isSelected ? 'text-foreground-icon-primary' : 'text-foreground-icon-secondary')} provider={conversation.provider} />
+        <ProviderIcon className={cx('size-4', isSelected ? 'text-foreground-icon-primary' : 'text-foreground-icon-secondary')} provider={conversation.provider} colored />
         <span
           className={cx(
             'absolute -end-0.5 -bottom-0.5 size-2 rounded-full ring-2',
