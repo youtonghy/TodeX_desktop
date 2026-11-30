@@ -8,8 +8,13 @@ export type SidebarLayout = 'split' | 'unified';
  * per item, with each agent's brand colors. */
 export type SidebarIconStyle = 'mono' | 'color';
 
+/** Colored icons only: `animated` plays each agent mark's motion while it
+ * works; `static` keeps them still. */
+export type SidebarIconMotion = 'animated' | 'static';
+
 const LAYOUT_KEY = 'todex.sidebar.layout.v1';
 const ICON_STYLE_KEY = 'todex.sidebar.iconStyle.v1';
+const ICON_MOTION_KEY = 'todex.sidebar.iconMotion.v1';
 const EXPANDED_KEY = 'todex.sidebar.workspaceExpanded.v1';
 
 /** A per-device choice kept in localStorage. One shared snapshot, so the
@@ -51,6 +56,7 @@ function localChoice<T extends string>(key: string, fallback: T, values: readonl
 
 const layoutChoice = localChoice<SidebarLayout>(LAYOUT_KEY, 'split', ['split', 'unified']);
 const iconStyleChoice = localChoice<SidebarIconStyle>(ICON_STYLE_KEY, 'mono', ['mono', 'color']);
+const iconMotionChoice = localChoice<SidebarIconMotion>(ICON_MOTION_KEY, 'animated', ['animated', 'static']);
 
 export const setSidebarLayout = layoutChoice.set;
 
@@ -64,6 +70,13 @@ export const setSidebarIconStyle = iconStyleChoice.set;
 /** Per-device sidebar icon style; never synced to the backend. */
 export function useSidebarIconStyle(): SidebarIconStyle {
   return iconStyleChoice.use();
+}
+
+export const setSidebarIconMotion = iconMotionChoice.set;
+
+/** Per-device motion for colored sidebar icons; never synced. */
+export function useSidebarIconMotion(): SidebarIconMotion {
+  return iconMotionChoice.use();
 }
 
 /** Workspace rows unfolded into their conversations (unified layout); a

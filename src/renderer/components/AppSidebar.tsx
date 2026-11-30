@@ -45,7 +45,7 @@ import { cx } from '@/utils/cx';
 import { useSidebarPins } from '../session/useSidebarPins';
 import { searchConversations } from '../session/conversationSearch';
 import { useSidebarGroupCollapse } from '../session/useSidebarGroupCollapse';
-import { useSidebarIconStyle, useSidebarLayout, useSidebarWorkspaceExpansion } from '../session/sidebarLayout';
+import { useSidebarIconMotion, useSidebarIconStyle, useSidebarLayout, useSidebarWorkspaceExpansion } from '../session/sidebarLayout';
 import { platform } from '../platform';
 import { sameRecordValues, useRuntimeSelector, useTimelineSelector } from '../session/conversationStore';
 import { awaitedBackgroundTasks, type ConversationRuntime } from '@todex/protocol/conversationRuntime';
@@ -641,6 +641,9 @@ export function AppSidebar({
   const unifiedLayout = useSidebarLayout() === 'unified';
   // Colored: filled, tinted glyphs and brand-colored agent marks.
   const coloredIcons = useSidebarIconStyle() === 'color';
+  // Colored agent marks move while their agent works, unless set static.
+  const iconMotion = useSidebarIconMotion();
+  const animatedIcons = coloredIcons && iconMotion === 'animated';
   const nested = unifiedLayout && !rail && !query;
   const { expandedWorkspaces, toggleWorkspaceExpanded, expandWorkspace } = useSidebarWorkspaceExpansion();
   const [rowConversationLimits, setRowConversationLimits] = useState<Record<string, number>>({});
@@ -1121,7 +1124,7 @@ export function AppSidebar({
           {preset ? (
             // The preset's avatar; it moves only while the agent works.
             <AgentAvatar config={presetAvatar(preset)} size={20} paused={!call.active} label={name} />
-          ) : call.agent ? <ProviderIcon className="size-3.5 text-foreground-icon-tertiary" provider={call.agent as ProviderKind} colored={coloredIcons} /> : null}
+          ) : call.agent ? <ProviderIcon className="size-3.5 text-foreground-icon-tertiary" provider={call.agent as ProviderKind} colored={coloredIcons} animate={animatedIcons && call.active} /> : null}
           {AGENT_CALL_DOT_CLASS[call.status] ? <span className={cx('absolute -end-0.5 -bottom-0.5 size-1.5 rounded-full', AGENT_CALL_DOT_CLASS[call.status])} /> : null}
         </span>
       ),
@@ -1156,7 +1159,7 @@ export function AppSidebar({
     const resultSnippet = query ? searchSnippets.get(conversation.id) : undefined;
     const glyph = (
       <span className="relative flex size-5 shrink-0 items-center justify-center">
-        <ProviderIcon className={cx('size-4', isSelected ? 'text-foreground-icon-primary' : 'text-foreground-icon-secondary')} provider={conversation.provider} colored={coloredIcons} />
+        <ProviderIcon className={cx('size-4', isSelected ? 'text-foreground-icon-primary' : 'text-foreground-icon-secondary')} provider={conversation.provider} colored={coloredIcons} animate={animatedIcons && running} />
         <span
           className={cx(
             'absolute -end-0.5 -bottom-0.5 size-2 rounded-full ring-2',

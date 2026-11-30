@@ -16,7 +16,17 @@ import {
   useAppearance,
   type ThemeSource,
 } from '../lib/appearance';
-import { setSidebarIconStyle, setSidebarLayout, useSidebarIconStyle, useSidebarLayout, type SidebarIconStyle, type SidebarLayout } from '../session/sidebarLayout';
+import {
+  setSidebarIconMotion,
+  setSidebarIconStyle,
+  setSidebarLayout,
+  useSidebarIconMotion,
+  useSidebarIconStyle,
+  useSidebarLayout,
+  type SidebarIconMotion,
+  type SidebarIconStyle,
+  type SidebarLayout,
+} from '../session/sidebarLayout';
 import { useT } from '../i18n';
 
 const DEFAULT_FONT_KEY = '__default__';
@@ -26,6 +36,7 @@ export function AppearanceSettings() {
   const appearance = useAppearance();
   const sidebarLayout = useSidebarLayout();
   const sidebarIconStyle = useSidebarIconStyle();
+  const sidebarIconMotion = useSidebarIconMotion();
   // undefined: not requested yet; null: the platform cannot list fonts.
   const [fonts, setFonts] = useState<string[] | null | undefined>(undefined);
   const defaultLabel = t('settings.fontDefault');
@@ -93,6 +104,21 @@ export function AppearanceSettings() {
             <SegmentedControlItem id="color">{t('settings.sidebarIconsColor')}</SegmentedControlItem>
           </SegmentedControl>
         </SettingsRow>
+        {sidebarIconStyle === 'color' ? (
+          <SettingsRow label={t('settings.sidebarIconMotion')} description={t('settings.sidebarIconMotionHint')}>
+            <SegmentedControl
+              aria-label={t('settings.sidebarIconMotion')}
+              selectedKeys={[sidebarIconMotion]}
+              onSelectionChange={(keys) => {
+                const [next] = [...keys] as SidebarIconMotion[];
+                if (next) setSidebarIconMotion(next);
+              }}
+            >
+              <SegmentedControlItem id="static">{t('settings.sidebarIconMotionStatic')}</SegmentedControlItem>
+              <SegmentedControlItem id="animated">{t('settings.sidebarIconMotionAnimated')}</SegmentedControlItem>
+            </SegmentedControl>
+          </SettingsRow>
+        ) : null}
       </SettingsCard>
       <SettingsCard>
         <SettingsRow label={t('settings.font')} description={fonts === null ? t('settings.fontUnavailable') : t('settings.fontHint')}>
