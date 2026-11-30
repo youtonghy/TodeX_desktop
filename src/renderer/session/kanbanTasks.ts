@@ -301,7 +301,7 @@ export function resetKanbanTasksForTests(): void {
 export function addKanbanTask(
   workspaceId: string,
   title: string,
-  details?: { description?: string; dueDate?: string; priority?: KanbanTaskPriority; parentId?: string },
+  details?: { description?: string; startDate?: string; dueDate?: string; priority?: KanbanTaskPriority; parentId?: string },
 ): KanbanTask | null {
   const name = title.trim().slice(0, KANBAN_TASK_TITLE_LIMIT);
   const activeCount = tasks.filter((task) => !task.deletedAt).length;
@@ -313,9 +313,7 @@ export function addKanbanTask(
   if (parent) workspaceId = parent.workspaceId;
   if (!workspaceId || !name || activeCount >= KANBAN_TASK_LIMIT) return null;
   const description = details?.description?.trim().slice(0, KANBAN_TASK_DESCRIPTION_LIMIT) || undefined;
-  const dueDate = details?.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(details.dueDate)
-    ? details.dueDate
-    : undefined;
+  const { startDate, dueDate } = kanbanTaskDates(details?.startDate, details?.dueDate);
   const now = Date.now();
   // Append after manually ordered siblings; untouched groups stay unordered so
   // they keep their createdAt order.
@@ -330,6 +328,7 @@ export function addKanbanTask(
     backendConnectionId: workspaceBackendOf(workspaceId) || focusBackendId || null,
     title: name,
     description,
+    ...(startDate ? { startDate } : {}),
     dueDate,
     status: 'planned',
     ...(parent ? { parentId: parent.id } : {}),
@@ -360,8 +359,18 @@ export function setKanbanTaskPriority(id: string, priority: KanbanTaskPriority |
   }));
 }
 
-/** Edits the description and due date; an empty value clears the field. */
-export function updateKanbanTaskDetails(id: string, details: { description?: string; dueDate?: string }): void {
+const KANBAN_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A task's date range: a valid due date ends it, and a start is kept only
+ * before it (a one-day range is just the due date). */
+function kanbanTaskDates(startDate: string | undefined, dueDate: string | undefined): { startDate?: string; dueDate?: string } {
+  if (!dueDate || !KANBAN_DATE_PATTERN.test(dueDate)) return {};
+  return startDate && KANBAN_DATE_PATTERN.test(startDate) && startDate < dueDate ? { startDate, dueDate } : { dueDate };
+}
+
+/** Edits the description and date range; an empty value clears the field.
+ * Setting `dueDate` without `startDate` makes a one-day task. */
+export function updateKanbanTaskDetails(id: string, details: { description?: string; startDate?: string; dueDate?: string }): void {
   commit(tasks.map((task) => {
     if (task.id !== id || task.deletedAt) return task;
     const next: KanbanTask = { ...task };
@@ -370,11 +379,13 @@ export function updateKanbanTaskDetails(id: string, details: { description?: str
       if (description) next.description = description;
       else delete next.description;
     }
-    if (details.dueDate !== undefined) {
-      if (/^\d{4}-\d{2}-\d{2}$/.test(details.dueDate)) next.dueDate = details.dueDate;
-      else delete next.dueDate;
+    if (details.dueDate !== undefined || details.startDate !== undefined) {
+      const dates = kanbanTaskDates(details.startDate, details.dueDate ?? task.dueDate);
+      delete next.startDate;
+      delete next.dueDate;
+      Object.assign(next, dates);
     }
-    if (next.description === task.description && next.dueDate === task.dueDate) return task;
+    if (next.description === task.description && next.startDate === task.startDate && next.dueDate === task.dueDate) return task;
     return { ...next, updatedAt: Date.now() };
   }));
 }
@@ -607,6 +618,7 @@ export function kanbanTaskDraftText(task: KanbanTask): string {
   if (task.parentId && task.description) return task.description;
   const lines = [t('kanban.draftTask', { title: task.title })];
   if (task.description) lines.push(t('kanban.draftDesc', { description: task.description }));
+  if (task.startDate) lines.push(t('kanban.draftStart', { startDate: task.startDate }));
   if (task.dueDate) lines.push(t('kanban.draftDue', { dueDate: task.dueDate }));
   return lines.join('\n');
 }

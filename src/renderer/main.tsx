@@ -19,6 +19,8 @@ const TEMPLATE_COPY = {
   Cancel: 'common.cancel',
   Apply: 'common.apply',
   Date: 'common.date',
+  'Start date': 'common.startDate',
+  'End date': 'common.endDate',
 } as const;
 
 /** Keeps BoardUI's text direction, React Aria locale, portalled menus and

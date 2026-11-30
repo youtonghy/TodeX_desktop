@@ -199,6 +199,19 @@ for (const theme of ['light', 'dark'] as Theme[]) {
       await expect(page).toHaveScreenshot(`plan-calendar-${theme}.png`, { mask: volatile(page) });
     });
 
+    // A task's dates: the BoardUI two-month range picker, opened from the
+    // detail sheet's date pill on a task with a start and a due date.
+    test('plan task date range', async ({ page, openDemo }) => {
+      await openDemo(theme);
+      await page.getByRole('button', { name: '计划', exact: true }).click();
+      await page.getByText('首页首屏性能优化', { exact: true }).first().click();
+      await page.getByRole('button', { name: '日期', exact: true }).click();
+      await expect(page.getByRole('dialog', { name: '日期' })).toBeVisible();
+      await expect(page.getByText('共 5 天')).toBeVisible();
+      await settle(page);
+      await expect(page).toHaveScreenshot(`plan-date-range-${theme}.png`, { mask: volatile(page) });
+    });
+
     test('profile page', async ({ page, openDemo }) => {
       await openDemo(theme);
       await page.getByRole('button', { name: '个人主页' }).click();
