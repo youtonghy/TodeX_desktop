@@ -90,7 +90,7 @@ export function PiExtensionPanel({ extensionUi, placement, providerRuntime, pend
             <div className="space-y-3" aria-label={t('pi.widgetsLabel')}>
               {widgets.map(widget => <section key={widget.key} aria-label={piExtensionPlainText(widget.key)}>
                 <p className="mb-1 break-words text-text-tertiary">{piExtensionPlainText(widget.key)}</p>
-                <p className="whitespace-pre-wrap break-words font-mono leading-relaxed text-text-primary">{piExtensionPlainText(widget.lines.join('\n'))}</p>
+                <p className="whitespace-pre-wrap break-words font-mono text-text-primary">{piExtensionPlainText(widget.lines.join('\n'))}</p>
               </section>)}
             </div>
           </ScrollArea> : null}
@@ -99,7 +99,7 @@ export function PiExtensionPanel({ extensionUi, placement, providerRuntime, pend
               <ol className="space-y-3" aria-label={t('pi.noticesLabel')}>
                 {notices.map(notice => <li key={notice.eventId} className="space-y-0.5">
                   <p className={cx('text-caption-2-regular', noticeColors[notice.level])}>{t(noticeLabelKeys[notice.level])}</p>
-                  <p className="whitespace-pre-wrap break-words leading-relaxed text-text-primary">{piExtensionPlainText(notice.message)}</p>
+                  <p className="whitespace-pre-wrap break-words text-text-primary">{piExtensionPlainText(notice.message)}</p>
                 </li>)}
               </ol>
             </ScrollArea>

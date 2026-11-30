@@ -179,7 +179,7 @@ export function SubagentText({ label, text }: { label: string; text: string }) {
 }
 
 function SectionLabel({ children }: { children: string }) {
-  return <div className="mb-1 text-caption-2-medium uppercase tracking-wide text-text-tertiary">{children}</div>;
+  return <div className="mb-1 text-caption-2-medium uppercase text-text-tertiary">{children}</div>;
 }
 
 type UsageStat = {

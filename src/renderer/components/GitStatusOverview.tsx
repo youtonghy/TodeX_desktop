@@ -107,7 +107,7 @@ function ChangesSection({ status, files, filesTruncated }: { status: GitStatusSu
           <Tag color={badge.color} className="w-5 shrink-0 px-0 font-mono" aria-label={t(badge.key)}>{badge.code}</Tag>
           {/* rtl keeps the file name visible when a long directory path is truncated */}
           <span className="min-w-0 flex-1 truncate font-mono [direction:rtl] text-left"><bdi>
-            {slash >= 0 ? file.path.slice(0, slash + 1) : ''}<span className="font-semibold">{file.path.slice(slash + 1)}</span>
+            {slash >= 0 ? file.path.slice(0, slash + 1) : ''}<span className="text-caption-1-semibold">{file.path.slice(slash + 1)}</span>
           </bdi></span>
           <span className="flex shrink-0 gap-1.5 font-mono tabular-nums">
             {file.additions ? <span className="text-status-lime-text">+{file.additions}</span> : null}

@@ -53,7 +53,7 @@ export interface ModalProps {
 /** Backdrop and panel recipes, shared with the settings modal's own shell. */
 export const MODAL_OVERLAY = [
   // No-drag so title-bar drag strips underneath don't swallow clicks (Electron).
-  'window-no-drag fixed inset-0 z-100 flex items-center justify-center bg-black/70 p-4',
+  'window-no-drag fixed inset-0 z-100 flex items-center justify-center bg-scrim/70 p-4',
   'transition-opacity duration-300 ease-out',
   'data-[entering]:opacity-0 data-[exiting]:opacity-0',
 ].join(' ');

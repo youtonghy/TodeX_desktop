@@ -25,14 +25,18 @@
     "Liberation Mono", monospace;
 }
 
-/* App tokens. Reasoning effort is a ramp of its own (gray → teal → green →
-   accent → amber → violet); text-accent is the link / selected-text blue. */
+/* App tokens. Reasoning effort is a data ramp of its own (gray → teal →
+   green → blue → amber → violet) and, like chart and status colors, keeps its
+   hues when the accent changes. text-accent is the link / selected-text color
+   and follows the accent. Scrim is the black behind modals and drawers in both
+   modes; dim it with an opacity modifier (bg-scrim/40). */
 :root {
+  --color-scrim: #000;
   --color-text-accent: var(--color-accent-600);
   --color-effort-none: var(--color-neutral-400);
   --color-effort-minimal: var(--color-teal-500);
   --color-effort-low: var(--color-green-500);
-  --color-effort-medium: var(--color-accent-500);
+  --color-effort-medium: var(--color-blue-500);
   --color-effort-high: var(--color-amber-500);
   --color-effort-xhigh: var(--color-violet-500);
   --color-effort-xhigh-alt: var(--color-fuchsia-500);
@@ -43,13 +47,14 @@
   --color-effort-none: var(--color-neutral-500);
   --color-effort-minimal: var(--color-teal-400);
   --color-effort-low: var(--color-green-400);
-  --color-effort-medium: var(--color-accent-400);
+  --color-effort-medium: var(--color-blue-400);
   --color-effort-high: var(--color-amber-400);
   --color-effort-xhigh: var(--color-violet-400);
   --color-effort-xhigh-alt: var(--color-fuchsia-400);
 }
 
 @theme inline {
+  --color-scrim: var(--color-scrim);
   --color-text-accent: var(--color-text-accent);
   --color-effort-none: var(--color-effort-none);
   --color-effort-minimal: var(--color-effort-minimal);
