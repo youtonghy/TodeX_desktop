@@ -1104,6 +1104,10 @@ export const zhCN = {
 
   // composer
   'composer.messageInput': '消息输入',
+  'composer.tokenReference': '引用',
+  'composer.tokenCommand': '命令',
+  'composer.tokenCapability': 'MCP 服务',
+  'composer.tokenAttachment': '附件',
 
   // workbench
   'workbench.tabTerminal': '终端',

@@ -354,17 +354,6 @@ body {
 }
 
 /* ------------------------------------------------------- App components */
-/* The composer editor is a contentEditable (ReferenceComposer); its empty
-   state draws the placeholder. The rest of its styling is in utilities. */
-.composer-editor[data-empty='true']::after {
-  content: attr(data-placeholder);
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline: 0;
-  color: var(--color-text-tertiary);
-  pointer-events: none;
-}
-
 .connection-create-button {
   min-height: 2.25rem;
 }

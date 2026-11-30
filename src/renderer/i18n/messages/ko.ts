@@ -1104,6 +1104,10 @@ export const ko: Messages = {
 
   // composer
   'composer.messageInput': '메시지 입력',
+  'composer.tokenReference': '참조',
+  'composer.tokenCommand': '명령',
+  'composer.tokenCapability': 'MCP 서버',
+  'composer.tokenAttachment': '첨부',
 
   // workbench
   'workbench.tabTerminal': '터미널',

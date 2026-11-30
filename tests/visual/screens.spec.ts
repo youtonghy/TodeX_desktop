@@ -304,7 +304,7 @@ for (const theme of ['light', 'dark'] as Theme[]) {
       await composer.dispatchEvent('drop', { dataTransfer });
       const capsule = composer.locator('.composer-ref').filter({ hasText: '设计说明.md' });
       await expect(capsule).toBeVisible();
-      await expect(capsule).not.toHaveAttribute('data-state', /./);
+      await expect(capsule.locator('[aria-busy]')).toHaveCount(0);
       await settle(page);
       await expect(page).toHaveScreenshot(`attachment-capsule-${theme}.png`, { mask: volatile(page) });
     });
@@ -1001,18 +1001,43 @@ test('composer work mode menu with Smart', async ({ page, openDemo }) => {
   await expect(page).toHaveScreenshot('work-mode-menu-smart-light.png', { mask: volatile(page) });
 });
 
-// `@agent:` lists the agent presets; picking one inserts its mention.
+// `@agent:` lists the agent presets; picking one turns the mention into a chip.
 test('composer @agent: lists agent presets', async ({ page, openDemo }) => {
   await openDemo('light');
   const composer = page.getByRole('textbox', { name: '消息输入' });
   await composer.click();
   await composer.pressSequentially('请 @agent:');
-  await expect(page.getByRole('option', { name: /代码审查/ })).toBeVisible();
-  await expect(page.getByRole('option', { name: /设计师/ })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /代码审查/ })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /设计师/ })).toBeVisible();
   await settle(page);
   await expect(page).toHaveScreenshot('composer-agent-mention-light.png', { mask: volatile(page) });
-  await page.getByRole('option', { name: /代码审查/ }).click();
-  await expect(composer).toHaveText(/请 @agent:代码审查/);
+  await page.getByRole('menuitem', { name: /代码审查/ }).click();
+  await expect(composer.locator('[data-token-type="reference"]')).toHaveText(/代码审查/);
+  await expect(page.getByRole('menu')).toHaveCount(0);
+});
+
+// `/` at the start lists the agent's commands; `@file:` steps into the
+// workspace files. Picks become chips, and Backspace takes a chip whole.
+test('composer / and @ picks become chips', async ({ page, openDemo }) => {
+  await openDemo('light');
+  const composer = page.getByRole('textbox', { name: '消息输入' });
+  await composer.click();
+  await composer.pressSequentially('/');
+  await expect(page.getByRole('menu', { name: '命令建议' })).toBeVisible();
+  await settle(page);
+  await expect(page).toHaveScreenshot('composer-slash-menu-light.png', { mask: volatile(page) });
+  await page.keyboard.press('Enter');
+  await expect(composer.locator('[data-token-type="command"]')).toBeVisible();
+  await composer.pressSequentially('看看 @');
+  await page.getByRole('menuitem', { name: /^@file:/ }).click();
+  await expect(composer).toContainText('@file:');
+  await page.getByRole('menuitem', { name: /@package\.json/ }).click();
+  await expect(composer.locator('[data-token-type="reference"]')).toHaveText(/package\.json/);
+  await settle(page);
+  await expect(page).toHaveScreenshot('composer-chips-light.png', { mask: volatile(page) });
+  await composer.press('Backspace');
+  await composer.press('Backspace');
+  await expect(composer.locator('[data-token-type="reference"]')).toHaveCount(0);
 });
 
 // A smart conversation after its plan was approved: one quiet handoff line,

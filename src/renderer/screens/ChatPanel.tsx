@@ -14,7 +14,7 @@ import { NoticeToast } from '../components/NoticeToast';
 import { RiArrowDownDoubleLine, RiArrowGoBackLine, RiArrowUpLine, RiAttachment2, RiBarChartBoxLine, RiChat3Line, RiCloseLine, RiCodeSSlashLine, RiCpuLine, RiEditLine, RiGitBranchLine, RiGitMergeLine, RiListCheck2, RiListCheck3, RiRouteLine, RiShieldCheckLine, RiShieldLine, RiSparkling2Line, RiSpeedUpLine, RiSpyLine, RiStopFill, RiTimerLine, RiUploadCloud2Line } from '@remixicon/react';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import type { ComponentProps, Dispatch, KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, SetStateAction } from 'react';
-import { Focusable, ListBox as AriaListBox, ListBoxItem as AriaListBoxItem, type ListBoxItemRenderProps } from 'react-aria-components';
+import { Focusable } from 'react-aria-components';
 import { motion, useReducedMotion } from 'motion/react';
 import { ShimmerText } from '@/components/application/agent-log/agent-log';
 import { AgentThinking, AgentThinkingIndicator } from '@/components/application/agent-thinking/agent-thinking';
@@ -36,7 +36,9 @@ import { baseMarkdownComponents } from '../components/markdownComponents';
 import { providerDisplayName, type AgentPreset, type ProviderKind, type ProviderQuotaSnapshot, type PermissionMode, type SkillCatalogDescriptor } from '@todex/protocol/v2';
 import { ConversationPermissionActions, ConversationPromptInput, ConversationRunStatus, PermissionRequestCard, TurnUsageSummary } from '../components/ConversationRunStatus';
 import { CameraLiveView, CameraRequestCard, cameraRequestDetails } from '../components/AgentCamera';
-import { ReferenceComposer, type ComposerTokenState, type ReferenceComposerHandle } from '../components/ReferenceComposer';
+import { ReferenceComposer, type ComposerMatch, type ComposerTokenState, type ReferenceComposerHandle } from '../components/ReferenceComposer';
+import type { Token, TokenSuggestion, TokenTrigger } from '@/components/base/token-input/token-input';
+import { capabilityChip, commandChip, referenceChip } from '../session/composerTokens';
 import { PROMPT_UPLOAD_MAX_BYTES, isPromptUploadUnsupported, pastedTextDisposition } from '@todex/protocol/promptUploads';
 import { ComposerAttachmentPreview } from '../components/ComposerAttachmentPreview';
 import { SentAttachmentList } from '../components/chat/AttachmentTile';
@@ -80,8 +82,6 @@ import {
   SLASH_COMMANDS,
   attachmentToken,
   composerTokenPattern,
-  findMentionTrigger,
-  insertMention,
   tokenSafeName,
   canonicalSlashCommand,
   modelDisplayLabel,
@@ -98,12 +98,11 @@ import {
   formatResetInstant,
   providerSupportsScheduledConversations,
   type ComposerAttachmentDraft,
-  type MentionTrigger,
   type TimelineEntry,
 } from '../session/helpers';
 import { selectionInside } from '../lib/selection';
 import { quotaLimits, quotaMessage } from '../session/quota';
-import { EXIT_PLAN_MODE_TOOL, findCapabilityHashTrigger, insertCapabilityReference, normalizeReasoningEffort } from '@todex/protocol/todex';
+import { EXIT_PLAN_MODE_TOOL, normalizeReasoningEffort } from '@todex/protocol/todex';
 import { buildCapabilitySuggestions, capabilityCatalogsPending, type CapabilitySuggestion } from '@todex/protocol/capabilityCatalog';
 import {
   buildAgentReferenceSuggestions,
@@ -125,7 +124,7 @@ import { describeToolCall, summarizeToolActions, type ToolAction, type ToolCallK
 import { agentCallingToolFromName, agentCallingToolPreset, agentCallingToolSummary, type AgentCallingTool } from '@todex/protocol/agentCalling';
 import { isThinkingProgressEntry } from '@todex/protocol/mobileParity';
 import { getLocale, t, useT, type MessageKey } from '../i18n';
-import { useComposerSelection, useConversationDraft, useConversationRuntime, useConversationTimeline } from '../session/conversationStore';
+import { useConversationDraft, useConversationRuntime, useConversationTimeline } from '../session/conversationStore';
 import { ErrorBoundary } from '@/components/ui/error-boundary';
 import { platform } from '../platform';
 
@@ -1180,17 +1179,10 @@ function RowRenderError() {
   return <p className="px-1 py-0.5 text-caption-1-regular text-text-tertiary">{t('chat.rowRenderFailed')}</p>;
 }
 
-/** Inserts `text` at the viewport point, as typing would (one undo step,
- * an input event for the editor). */
-function insertPlainTextAt(x: number, y: number, text: string): void {
-  const range = document.caretRangeFromPoint?.(x, y);
-  const selection = window.getSelection();
-  if (range && selection) {
-    selection.removeAllRanges();
-    selection.addRange(range);
-  }
-  document.execCommand('insertText', false, text);
-}
+/** A composer menu row and what picking it puts in place of the trigger text. */
+type ComposerSuggestion = TokenSuggestion & { pick: () => Omit<Token, 'id'> | string | null | undefined };
+/** The composer's lists arrive narrowed to the query already. */
+const matchesAlready = () => true;
 
 function isHttpUrl(href: string | undefined): boolean {
   try {
@@ -1213,7 +1205,6 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
     : ownWorkspaceRecord ? workspaceForConversation(ownWorkspaceRecord, conversation) : null;
   // Subscribed here, not read from `session`: typing re-renders this panel only.
   const draft = useConversationDraft(session.stores, conversation?.id);
-  const composerSelection = useComposerSelection(session.stores, conversation?.id);
   const composerRef = useRef<ReferenceComposerHandle>(null);
   // Attachment reads are async; insert against the live draft, not the render
   // that started the read.
@@ -1221,14 +1212,12 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
   draftRef.current = draft;
   const conversationIdRef = useRef(conversation?.id);
   conversationIdRef.current = conversation?.id;
-  const composerSelectionRef = useRef(composerSelection);
-  composerSelectionRef.current = composerSelection;
-  const mention = findMentionTrigger(draft, conversation ? (composerSelection?.end ?? draft.length) : 0);
-  const capability = conversation ? findCapabilityHashTrigger(draft, composerSelection?.end ?? draft.length) : null;
-  // `@` and `#` can both parse when one wraps the other (`@file#x`); the
-  // trigger closest to the caret wins.
-  const mentionActive = Boolean(mention && (!capability || mention.start > capability.start));
-  const capabilityActive = Boolean(capability && !mentionActive);
+  // The `@`, `/` or `#` match the composer's menu follows (TokenInput finds it
+  // at the caret; chips never take part in a match).
+  const [composerMatch, setComposerMatch] = useState<ComposerMatch | null>(null);
+  const mention = conversation && composerMatch?.trigger === '@' ? { query: composerMatch.query } : null;
+  const capability = conversation && composerMatch?.trigger === '#' ? { query: composerMatch.query } : null;
+  const capabilityActive = Boolean(capability);
   // `@` opens a type menu; `@type:query` searches one type (see referenceMenu).
   const referenceState = mention ? referenceMenuState(mention.query) : null;
   const referenceType = referenceState?.stage === 'item' ? referenceState.type : null;
@@ -1241,8 +1230,6 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
   const [entryResults, setEntryResults] = useState<{ mode: string; query: string; items: ReferenceSuggestion[]; truncated: boolean }>(
     { mode: '', query: '', items: [], truncated: false });
   const [mentionSearchPending, setMentionSearchPending] = useState(false);
-  const [suggestionIndex, setSuggestionIndex] = useState(0);
-  const suggestionsPopoverRef = useRef<HTMLDivElement>(null);
   const [expandedProcessIds, setExpandedProcessIds] = useState<Set<string>>(() => new Set());
   const [processGroupLoad, setProcessGroupLoad] = useState<Record<string, 'loading' | 'error'>>({});
   const [isDraggingAttachment, setIsDraggingAttachment] = useState(false);
@@ -1355,16 +1342,6 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
       });
     return () => { active = false; };
   }, [referenceType, agentPresets, session.fetchAgentPresets]);
-  // Keyboard navigation keeps the active row centered inside the popover;
-  // near the list edges scrollTop simply clamps at the boundary.
-  useEffect(() => {
-    const popover = suggestionsPopoverRef.current;
-    const active = popover?.querySelector<HTMLElement>('.composer-suggestion-item--active');
-    if (!popover || !active) return;
-    const popRect = popover.getBoundingClientRect();
-    const itemRect = active.getBoundingClientRect();
-    popover.scrollTop += itemRect.top + itemRect.height / 2 - (popRect.top + popRect.height / 2);
-  }, [suggestionIndex, draft]);
   // This conversation's rows (and runtime), from the session stores: they
   // keep their identity, and this panel does not re-render, while other
   // conversations stream.
@@ -1675,7 +1652,8 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
   }
   const currentProvider = isV2Conversation(conversation) ? conversation.provider || '' : '';
   const agentProvider = conversation.provider || '';
-  const slashTrigger = draft.trim().startsWith('/') ? draft.trim() : '';
+  // `/` opens only at the very start of the draft (TokenInput's "start" boundary).
+  const slashQuery = composerMatch?.trigger === '/' ? composerMatch.query : null;
   // Pi reads its session's own catalog (extensions add commands); other
   // agents use the backend's per-provider list.
   const commandCatalog = currentProvider === 'pi' ? session.getProviderCommandCatalog(conversation.id) : undefined;
@@ -1700,20 +1678,24 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
     // A private conversation offers no /compact at all.
     ...providerSlashCatalog.filter(item => !(canCompact || isPrivateConversation(conversation)) || canonicalSlashCommand(item.command) !== '/compact'),
   ];
+  // Read when a pick happens; the run state is declared further down.
+  const compactBlocked = () => thinking || executionUnknown || submissionStatus === 'sending' || compaction?.status === 'running';
+  /** A picked command becomes the draft's leading chip; `/compact` runs at once. */
   const chooseSlashCommand = (command: string) => {
     if (command === '/compact' && currentProvider !== 'pi') {
-      if (thinking || executionUnknown || submissionStatus === 'sending' || compaction?.status === 'running') return;
+      if (compactBlocked()) return null;
       session.sendSlashCommand(command, conversation.id);
       session.setConversationChatDraft(conversation.id, '');
-    } else session.setConversationChatDraft(conversation.id, `${command} `);
+      return null;
+    }
+    return commandChip(command);
   };
-  // Pi suggests only while the command word (or `/todex <command>`) is typed.
-  const selectingPiCommand = /^\/[^\s]*$/.test(draft.trimStart()) || /^\/todex [^\s]*$/.test(draft.trimStart());
-  const slashSuggestions = slashTrigger && (currentProvider !== 'pi' || selectingPiCommand)
-    ? slashCatalog.filter(item => currentProvider === 'pi'
-      ? item.command.startsWith(slashTrigger.startsWith('/todex ') ? slashTrigger : slashTrigger.split(/\s+/)[0])
-      : canonicalSlashCommand(item.command).startsWith(canonicalSlashCommand(slashTrigger.split(/\s+/)[0] || slashTrigger)))
-    : [];
+  // The query is the command word after `/`; Pi's `/todex <command>` items
+  // match on their first word, so `/todex` lists them all.
+  const slashSuggestions = slashQuery === null ? []
+    : slashCatalog.filter(item => currentProvider === 'pi'
+      ? item.command.startsWith(`/${slashQuery}`)
+      : canonicalSlashCommand(item.command).startsWith(canonicalSlashCommand(`/${slashQuery}`)));
   // The conversation's own provider catalog leads the `#` list; the rest follow.
   const capabilityProviderOrder: ProviderKind[] = currentProvider
     ? [currentProvider as ProviderKind, ...session.v2Providers.map(item => item.id).filter(id => id !== currentProvider)]
@@ -1763,53 +1745,15 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
                 : agentPresets.presets.length ? t('chat.noAgentSuggestions') : t('chat.noAgentPresets'))
         : mentionSearchPending ? t('chat.searchingFiles')
         : referenceType === 'folder' ? t('chat.noFolderSuggestions') : t('chat.noFileSuggestions');
-  /** Shared by the `#` list and `@skill:` / `@mcp:`; `trigger` is the text it replaces. */
-  const applyCapabilitySuggestion = (item: CapabilitySuggestion, trigger: { start: number; end: number; query: string }) => {
+  /** Shared by the `#` list and `@skill:` / `@mcp:`: what replaces the trigger text. */
+  const applyCapabilitySuggestion = (item: CapabilitySuggestion) => {
     if (item.kind === 'skill') {
       // Attaching produces the same chip the capability manager creates, so
       // the trigger text (`#name`, `@skill:name`) is dropped instead of sent.
       session.toggleCatalogSkill(conversation.id, item.skill, item.provider);
-      session.setConversationChatDraft(conversation.id, insertCapabilityReference(draft, trigger, ''));
-      session.setConversationComposerSelection(conversation.id, { start: trigger.start, end: trigger.start });
-      composerRef.current?.focus(trigger.start);
-      return;
+      return null;
     }
-    const insertText = `#${item.name} `;
-    session.setConversationChatDraft(conversation.id, insertCapabilityReference(draft, trigger, insertText));
-    const cursor = trigger.start + insertText.length;
-    session.setConversationComposerSelection(conversation.id, { start: cursor, end: cursor });
-    composerRef.current?.focus(cursor);
-  };
-  const suggestionCount = slashSuggestions.length > 0
-    ? Math.min(12, slashSuggestions.length)
-    : capabilityActive ? capabilitySuggestions.length : referenceSuggestions.length;
-  const applySuggestion = (index: number) => {
-    if (slashSuggestions.length > 0) {
-      const item = slashSuggestions[index];
-      if (item) chooseSlashCommand(item.command);
-      return;
-    }
-    if (capabilityActive) {
-      const item = capabilitySuggestions[index];
-      if (item && capability) applyCapabilitySuggestion(item, capability);
-      return;
-    }
-    const item = referenceSuggestions[index];
-    if (item) applyReferenceSuggestion(item);
-  };
-  const handleSuggestionKeyDown = (event: KeyboardEvent) => {
-    if (isComposingRef.current || isImeCompositionKey(event)) return;
-    if (!suggestionCount) return;
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      setSuggestionIndex((current) => (current + (event.key === 'ArrowDown' ? 1 : -1) + suggestionCount) % suggestionCount);
-    } else if (event.key === 'Enter') {
-      event.preventDefault();
-      applySuggestion(suggestionIndex);
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      setSuggestionIndex(0);
-    }
+    return capabilityChip(`#${item.name}`);
   };
   // Up/Down recall this conversation's earlier messages, shell style: browsing
   // starts from an empty composer and lasts until the recalled text is edited.
@@ -1823,8 +1767,8 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
     if (!browse && draft.trim()) return;
     // Inside a recalled multi-line message the arrows still move the caret
     // until it reaches either end.
-    const selection = composerSelectionRef.current ?? { start: draft.length, end: draft.length };
-    if (browse && (selection.start !== selection.end || (selection.start > 0 && selection.start < draft.length))) return;
+    const edge = composerRef.current?.caretEdge();
+    if (browse && !(edge && (edge.atStart || edge.atEnd))) return;
     const index = (browse ? browse.index : sentHistory.length) + (event.key === 'ArrowUp' ? -1 : 1);
     if (index < 0 || (!browse && event.key === 'ArrowDown')) return;
     event.preventDefault();
@@ -1832,15 +1776,13 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
     sentHistoryBrowseRef.current = index < sentHistory.length
       ? { conversationId: conversation.id, index, recalled: next }
       : null;
-    setSuggestionIndex(0);
     session.setConversationChatDraft(conversation.id, next);
-    session.setConversationComposerSelection(conversation.id, { start: next.length, end: next.length });
-    composerRef.current?.focus(next.length);
+    composerRef.current?.focus('end');
   };
   const handleComposerKeyDown = (event: KeyboardEvent) => {
-    // A recalled `/command` opens the slash menu; keep the arrows on history.
-    if (!browsingHistory) handleSuggestionKeyDown(event);
-    if (!event.defaultPrevented) handleHistoryKeyDown(event);
+    // An open menu keeps the arrows (TokenInput moves its highlight).
+    if (event.defaultPrevented || (composerMatch && !browsingHistory)) return;
+    handleHistoryKeyDown(event);
   };
   const thinking = session.thinkingConversations[conversation.id] === true;
   const submissionStatus = session.submissionStatusByConversation[conversation.id];
@@ -1939,48 +1881,34 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
     }
   };
 
+  /** Capsule tokens go in at the caret (the end when the composer is unfocused), as chips. */
   const insertAttachmentTokens = (tokens: string[]) => {
     if (!tokens.length) return;
-    const text = draftRef.current;
-    const recorded = composerSelectionRef.current ?? { start: text.length, end: text.length };
-    const start = Math.min(recorded.start, text.length);
-    const end = Math.min(Math.max(recorded.end, start), text.length);
-    const before = text.slice(0, start);
-    const after = text.slice(end);
-    const insertion = tokens.join(' ');
-    const lead = before && !/\s$/.test(before) ? ' ' : '';
-    const tail = after && !/^\s/.test(after) ? ' ' : '';
-    const cursor = start + lead.length + insertion.length + tail.length;
-    session.setConversationChatDraft(conversation.id, `${before}${lead}${insertion}${tail}${after}`);
-    session.setConversationComposerSelection(conversation.id, { start: cursor, end: cursor });
-    composerRef.current?.focus(cursor);
+    const composer = composerRef.current;
+    if (!composer) {
+      session.setConversationChatDraft(conversation.id, (current) => `${current}${current && !/\s$/.test(current) ? ' ' : ''}${tokens.join(' ')}`);
+      return;
+    }
+    composer.insertText(tokens.join(' '));
   };
 
+  /** What an `@` pick puts in place of its trigger text: a chip, text that
+   * steps into a sub-list (`@file:`, a folder), or nothing when it acts. */
   const applyReferenceSuggestion = (item: ReferenceSuggestion) => {
-    if (!mention) return;
     const { action } = item;
-    setSuggestionIndex(0);
     if (action.kind === 'conversation') {
-      void attachConversationMention(action.conversationId, action.title, mention);
-      return;
+      void attachConversationMention(action.conversationId, action.title);
+      return null;
     }
-    if (action.kind === 'capability') {
-      applyCapabilitySuggestion(action.item, mention);
-      return;
-    }
-    session.setConversationChatDraft(conversation.id, insertMention(draft, mention, action.text));
-    const cursor = mention.start + action.text.length;
-    session.setConversationComposerSelection(conversation.id, { start: cursor, end: cursor });
-    composerRef.current?.focus(cursor);
+    if (action.kind === 'capability') return applyCapabilitySuggestion(action.item);
+    // A finished pick ends in a space; anything else keeps the menu going.
+    return action.text.endsWith(' ') ? referenceChip(action.text) : action.text;
   };
 
   /** `@chat:` exports the picked conversation as Markdown and attaches it as
    * a file capsule in place of the trigger text. */
-  const attachConversationMention = async (referencedId: string, title: string, trigger: MentionTrigger) => {
+  const attachConversationMention = async (referencedId: string, title: string) => {
     const conversationId = conversation.id;
-    session.setConversationChatDraft(conversationId, insertMention(draft, trigger, ''));
-    session.setConversationComposerSelection(conversationId, { start: trigger.start, end: trigger.start });
-    composerRef.current?.focus(trigger.start);
     if (attachments.length >= MAX_COMPOSER_ATTACHMENTS) {
       toast.danger(t('chat.maxAttachments', { max: MAX_COMPOSER_ATTACHMENTS }));
       return;
@@ -2176,6 +2104,66 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
     return true;
   };
 
+  // The composer's menus. Each list is already narrowed to its query here, so
+  // TokenInput shows it as is; a pick returns what replaces the trigger text.
+  const composerTriggers: TokenTrigger<ComposerSuggestion>[] = [
+    {
+      char: '@',
+      type: 'reference',
+      title: t('chat.referenceSuggestions'),
+      // Paths, `type:` prefixes and quoted agent names: anything up to whitespace.
+      pattern: /[^\s@]/u,
+      maxLength: 200,
+      filter: matchesAlready,
+      emptyState: referenceEmptyText,
+      items: [
+        ...referenceSuggestions.map((item): ComposerSuggestion => ({
+          id: item.id,
+          label: item.label,
+          description: item.action.kind === 'capability' ? capabilityDescription(item.action.item) : item.description,
+          pick: () => applyReferenceSuggestion(item),
+        })),
+        ...(referenceType === 'folder' && entryResults.truncated
+          ? [{ id: 'folder-search-hint', label: t('chat.folderSearchHint'), isDisabled: true, pick: () => null }]
+          : []),
+      ],
+      onChoose: (item) => item.pick(),
+    },
+    {
+      char: '#',
+      type: 'capability',
+      title: t('chat.capabilitySuggestions'),
+      pattern: /[^\s@#]/u,
+      maxLength: 200,
+      filter: matchesAlready,
+      emptyState: capabilityLoading ? t('chat.loadingCapabilities') : t('chat.noCapabilities'),
+      items: capabilitySuggestions.map((item): ComposerSuggestion => ({
+        id: item.id,
+        label: `#${item.name}`,
+        description: capabilityDescription(item),
+        pick: () => applyCapabilitySuggestion(item),
+      })),
+      onChoose: (item) => item.pick(),
+    },
+    {
+      char: '/',
+      type: 'command',
+      title: t('chat.commandSuggestions'),
+      boundary: 'start',
+      pattern: /[^\s]/u,
+      filter: matchesAlready,
+      tone: 'accent',
+      items: slashSuggestions.map((item): ComposerSuggestion => ({
+        id: item.command,
+        label: item.command,
+        description: item.description,
+        isDisabled: currentProvider !== 'pi' && item.command === '/compact' && compactBlocked(),
+        pick: () => chooseSlashCommand(item.command),
+      })),
+      onChoose: (item) => item.pick(),
+    },
+  ];
+
   const sendMode = session.composerSendModes[conversation.id];
   const submitComposer = () => {
     if (!conversation) return;
@@ -2259,16 +2247,6 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
       composerRef.current?.focus();
     }
   };
-  const suggestionItemClass = (active: boolean) => ({ isFocused, isHovered, isDisabled }: ListBoxItemRenderProps) => cx(
-    'composer-suggestion-item grid min-h-10 cursor-pointer grid-cols-[minmax(7rem,auto)_minmax(0,1fr)] items-center gap-3 rounded-2lg px-2.5 py-2 outline-none',
-    'transition-colors duration-150 ease',
-    active && 'composer-suggestion-item--active',
-    (active || isFocused || isHovered) && 'bg-dropdown-item-hover-background',
-    isDisabled && 'cursor-not-allowed opacity-50',
-  );
-  const suggestionCommand = 'min-w-0 truncate text-body-semibold text-text-primary';
-  const suggestionDescription = 'min-w-0 truncate text-caption-1-regular text-text-secondary';
-  const suggestionEmpty = 'px-2 py-1 text-caption-1-regular text-text-tertiary';
 
   return (
     <div
@@ -2469,80 +2447,12 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
             onStopRuntime={providerDescriptor?.capabilities.runtimeStop ? () => { void session.stopProviderRuntime(conversation.id); } : undefined}
             isStopping={session.stoppingProviderRuntimes[conversation.id]}
             isConnected={session.connectionState === 'open'} /> : null}
-          {currentProvider === 'pi' && slashTrigger ? <div className="mb-2 flex items-center gap-2 text-caption-1-regular text-text-tertiary">
+          {currentProvider === 'pi' && slashQuery !== null ? <div className="mb-2 flex items-center gap-2 text-caption-1-regular text-text-tertiary">
             <span>{commandCatalog?.status === 'ready' ? (commandCatalog.source === 'session' ? t('chat.piCommandsSession') : t('chat.piCommandsWorkspace'))
               : commandCatalog?.status === 'error' ? t('chat.commandCatalogFailed') : t('chat.piCommandsLoading')}</span>
             <Button size="xs" variant="ghost" disabled={commandCatalog?.status === 'loading'}
               onClick={session.refreshProviderCommands}>{t('chat.refreshCommands')}</Button>
           </div> : null}
-          {(slashSuggestions.length > 0 || referenceSuggestions.length > 0 || (mentionActive && referenceSuggestions.length === 0) || capabilityActive) ? (
-            <motion.div
-              ref={suggestionsPopoverRef}
-              initial={{ opacity: 0, scale: 0.97, filter: 'blur(2px)' }}
-              animate={{ opacity: 1, scale: 1, filter: 'blur(0px)', transitionEnd: { filter: 'none' } }}
-              transition={{ duration: 0.15, ease: 'easeOut' }}
-              className="composer-suggestions-popover absolute inset-x-0 bottom-[calc(100%+0.5rem)] z-30 max-h-72 origin-bottom overflow-y-auto rounded-2xl border border-border-button-default bg-background-primary-default p-1.5 shadow-dropdown"
-            >
-              {slashSuggestions.length > 0 ? (
-                <AriaListBox
-                  aria-label={t('chat.commandSuggestions')}
-                  className="flex flex-col gap-0.5 outline-none"
-                  onAction={(key) => {
-                    const item = slashSuggestions.find((candidate) => candidate.command === String(key));
-                    if (item) chooseSlashCommand(item.command);
-                  }}
-                >
-                  {slashSuggestions.slice(0, 12).map((item, index) => (
-                    <AriaListBoxItem key={item.command} id={item.command} isDisabled={currentProvider !== 'pi' && item.command === '/compact' && (thinking || executionUnknown || submissionStatus === 'sending' || compaction?.status === 'running')} textValue={`${item.command} ${item.description}`} className={suggestionItemClass(index === suggestionIndex)}>
-                      <span className={suggestionCommand}>{item.command}</span>
-                      <span className={suggestionDescription}>{item.description}</span>
-                    </AriaListBoxItem>
-                  ))}
-                </AriaListBox>
-              ) : capabilityActive ? (
-                capabilitySuggestions.length > 0 ? (
-                  <AriaListBox
-                    aria-label={t('chat.capabilitySuggestions')}
-                    className="flex flex-col gap-0.5 outline-none"
-                    onAction={(key) => {
-                      const item = capabilitySuggestions.find((candidate) => candidate.id === String(key));
-                      if (item && capability) applyCapabilitySuggestion(item, capability);
-                    }}
-                  >
-                    {capabilitySuggestions.map((item, index) => (
-                      <AriaListBoxItem key={item.id} id={item.id} textValue={`#${item.name} ${item.description}`} className={suggestionItemClass(index === suggestionIndex)}>
-                        <span className={suggestionCommand}>#{item.name}</span>
-                        <span className={suggestionDescription}>{capabilityDescription(item)}</span>
-                      </AriaListBoxItem>
-                    ))}
-                  </AriaListBox>
-                ) : (
-                  <p className={suggestionEmpty}>{capabilityLoading ? t('chat.loadingCapabilities') : t('chat.noCapabilities')}</p>
-                )
-              ) : referenceSuggestions.length > 0 ? (
-                <>
-                  <AriaListBox
-                    aria-label={t('chat.referenceSuggestions')}
-                    className="flex flex-col gap-0.5 outline-none"
-                    onAction={(key) => {
-                      const item = referenceSuggestions.find((candidate) => candidate.id === String(key));
-                      if (item) applyReferenceSuggestion(item);
-                    }}
-                  >
-                    {referenceSuggestions.map((item, index) => (
-                      <AriaListBoxItem key={item.id} id={item.id} textValue={`${item.label} ${item.description}`} className={suggestionItemClass(index === suggestionIndex)}>
-                        <span className={suggestionCommand}>{item.label}</span>
-                        <span className={suggestionDescription}>
-                          {item.action.kind === 'capability' ? capabilityDescription(item.action.item) : item.description}
-                        </span>
-                      </AriaListBoxItem>
-                    ))}
-                  </AriaListBox>
-                  {referenceType === 'folder' && entryResults.truncated ? <p className={suggestionEmpty}>{t('chat.folderSearchHint')}</p> : null}
-                </>
-              ) : mention ? <p className={suggestionEmpty}>{referenceEmptyText}</p> : null}
-            </motion.div>
-          ) : null}
           {(session.selectedSkills[conversation.id] ?? []).length > 0 ? (
             <div className="mb-2 flex flex-wrap gap-2">
               {(session.selectedSkills[conversation.id] ?? []).map((skill) => (
@@ -2640,14 +2550,8 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
                 event.stopPropagation();
                 return;
               }
-              // Resolve Pi suggestions first so choosing a command only fills the draft.
-              if (currentProvider === 'pi' && event.target instanceof HTMLElement
-                && (event.target instanceof HTMLTextAreaElement || event.target.isContentEditable)) {
-                handleComposerKeyDown(event);
-                if (event.defaultPrevented) event.stopPropagation();
-              }
             }}
-            onValueChange={(value: string) => { setSuggestionIndex(0); session.setConversationChatDraft(conversation.id, value); }}
+            onValueChange={(value: string) => { session.setConversationChatDraft(conversation.id, value); }}
             onSubmit={submitComposer}
             onStop={() => session.stopThinking(conversation.id)}
           >
@@ -2658,18 +2562,21 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
                 data-dragging={isDraggingAttachment || undefined}
                 onDragStart={() => { internalDragRef.current = true; }}
                 onDragEnd={() => { internalDragRef.current = false; }}
-                // File drags anywhere over the panel are handled on its root;
-                // only text drops land here, where the pointer is.
-                onDrop={(event) => {
+                // Capture phase, ahead of the editor's own drop: files become
+                // attachments and long text a capsule. Short text, and a drag
+                // inside the editor, are the editor's to place at the pointer.
+                onDropCapture={(event) => {
                   setIsDraggingAttachment(false);
                   if (internalDragRef.current) return;
-                  if (dropAttachmentFiles(event)) return;
-                  // Dropped text follows the paste rules; short text drops in
-                  // where the pointer is, as plain text (never the rich HTML
-                  // the browser would insert).
-                  event.preventDefault();
+                  if (dropAttachmentFiles(event)) {
+                    event.stopPropagation();
+                    return;
+                  }
                   const text = event.dataTransfer.getData('text/plain');
-                  if (text && !addPastedText(text)) insertPlainTextAt(event.clientX, event.clientY, text);
+                  if (text && addPastedText(text)) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                  }
                 }}
                 // Capture phase so long text pastes become capsules before the
                 // editor inserts them as plain text.
@@ -2694,7 +2601,13 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
                   readOnly || executionUnknown ? 'cursor-not-allowed' : 'cursor-text',
                 )}
               >
-                <div className="px-1.5 pt-1.5" onMouseDown={focusComposerFromPadding}>
+                <div
+                  className="px-1.5 pt-1.5"
+                  onMouseDown={focusComposerFromPadding}
+                  onKeyDown={handleComposerKeyDown}
+                  onCompositionStart={() => { isComposingRef.current = true; }}
+                  onCompositionEnd={() => { isComposingRef.current = false; }}
+                >
                   <ReferenceComposer
                     ref={composerRef}
                     value={draft}
@@ -2702,7 +2615,6 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
                     placeholder={readOnly ? t(conversation.legacyCodex ? 'history.legacyCodexPlaceholder' : 'history.readOnlyPlaceholder')
                       : t('chat.placeholderFull')}
                     onChange={(value) => {
-                      setSuggestionIndex(0);
                       session.setConversationChatDraft(conversation.id, value);
                       // A capsule token owns its attachment's lifetime.
                       session.setConversationAttachments(conversation.id, (current) =>
@@ -2711,10 +2623,8 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
                           : liveComposerAttachments(value, current));
                     }}
                     onSubmit={submitComposer}
-                    onKeyDown={currentProvider === 'pi' ? undefined : handleComposerKeyDown}
-                    onSelectionChange={(selection) => session.setConversationComposerSelection(conversation.id, selection)}
-                    onCompositionStart={() => { isComposingRef.current = true; }}
-                    onCompositionEnd={() => { isComposingRef.current = false; }}
+                    triggers={composerTriggers}
+                    onMatchChange={setComposerMatch}
                     resolveTokenLabel={(kind, name) => {
                       const item = attachments.find((entry) => entry.kind === kind && entry.name === name);
                       if (!item) return undefined;
