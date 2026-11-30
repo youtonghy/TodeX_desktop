@@ -1232,6 +1232,28 @@ test('sidebar: conversation lists are paged', async ({ page, openDemo }) => {
   await expect(sidebar).toHaveScreenshot('sidebar-paging-tree-light.png');
 });
 
+// Settings > Appearance > List paging switches the lists back to "Show
+// more", which adds five rows at a time until "Show less".
+test('sidebar: show-more paging setting', async ({ page, openDemo }) => {
+  await openDemo('light', 'conversations=many');
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await settingsSection(page, '外观').click();
+  await expect(page.getByRole('radio', { name: '分页' })).toBeChecked();
+  await page.getByRole('radio', { name: '显示更多' }).click();
+  await page.getByRole('button', { name: '关闭', exact: true }).click();
+  const sidebar = page.getByRole('complementary');
+  const conversations = sidebar.getByRole('grid', { name: '对话' });
+  await expect(conversations.getByRole('row')).toHaveCount(5);
+  await expect(sidebar.getByRole('navigation', { name: '分页' })).toHaveCount(0);
+  await sidebar.getByRole('button', { name: '显示更多 (+5)' }).click();
+  await expect(conversations.getByRole('row')).toHaveCount(9);
+  await expect(sidebar.getByRole('button', { name: '显示更多 (+5)' })).toHaveCount(0);
+  await expect(sidebar.getByRole('button', { name: '收起', exact: true })).toBeVisible();
+  await page.mouse.move(900, 300);
+  await settle(page);
+  await expect(sidebar).toHaveScreenshot('sidebar-paging-more-light.png');
+});
+
 // Removing a backend no other profile of its daemon takes over lists the
 // workspaces that leave the sidebar with it; confirming drops them.
 test('settings: removing a backend lists the workspaces that go with it', async ({ page, openDemo }) => {

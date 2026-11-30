@@ -46,7 +46,7 @@ import { cx } from '@/utils/cx';
 import { useSidebarPins } from '../session/useSidebarPins';
 import { searchConversations } from '../session/conversationSearch';
 import { useSidebarGroupCollapse } from '../session/useSidebarGroupCollapse';
-import { useSidebarIconMotion, useSidebarIconStyle, useSidebarLayout, useSidebarWorkspaceExpansion } from '../session/sidebarLayout';
+import { useSidebarIconMotion, useSidebarIconStyle, useSidebarLayout, useSidebarPaging, useSidebarWorkspaceExpansion, type SidebarPaging } from '../session/sidebarLayout';
 import { platform } from '../platform';
 import { sameRecordValues, useRuntimeSelector, useTimelineSelector } from '../session/conversationStore';
 import { awaitedBackgroundTasks, type ConversationRuntime } from '@todex/protocol/conversationRuntime';
@@ -217,17 +217,20 @@ function SectionHeader({ label, count, collapsed, expandLabel, collapseLabel, on
 /** Rows per page of a sidebar list (workspaces, conversations). */
 const PAGE_SIZE = 5;
 const pageCount = (length: number) => Math.max(1, Math.ceil(length / PAGE_SIZE));
-const pageSlice = <T,>(items: T[], page: number) => items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+/** The rows shown at `page`: that page alone, or (Show more) every page up
+ * to it. */
+const pageSlice = <T,>(items: T[], page: number, paging: SidebarPaging) => items.slice(paging === 'more' ? 0 : (page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
 const stopPropagation = (event: SyntheticEvent) => event.stopPropagation();
 const stopActivationKeys = (event: KeyboardEvent) => {
   if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
 };
 
-/** BoardUI pagination under a sidebar list; hidden while one page holds it
- * all. Inside a tree row, the wrapper keeps its button presses from also
- * pressing (and so activating) the row around it. */
-function SidebarPagination({ page, totalPages, onChange, className }: { page: number; totalPages: number; onChange: (page: number) => void; className?: string }) {
+/** Paging under a sidebar list, hidden while one page holds it all: BoardUI
+ * pagination, or (the `more` setting) "Show more" / "Show less", which pages
+ * through the same page numbers. Inside a tree row, the wrapper keeps its
+ * button presses from also pressing (and so activating) the row around it. */
+function SidebarPagination({ paging, page, totalPages, onChange, className }: { paging: SidebarPaging; page: number; totalPages: number; onChange: (page: number) => void; className?: string }) {
   const t = useT();
   if (totalPages <= 1) return null;
   return (
@@ -241,6 +244,12 @@ function SidebarPagination({ page, totalPages, onChange, className }: { page: nu
       onKeyDown={stopActivationKeys}
       onKeyUp={stopActivationKeys}
     >
+      {paging === 'more' ? (
+        <span className="flex min-w-0 flex-1 items-center justify-between">
+          {page < totalPages ? <button type="button" className={QUIET_BUTTON} onClick={() => onChange(page + 1)}>{t('sidebar.showMore')}</button> : <span />}
+          {page > 1 ? <button type="button" className={QUIET_BUTTON} onClick={() => onChange(1)}>{t('sidebar.collapse')}</button> : null}
+        </span>
+      ) : (
       <Pagination
         page={page}
         totalPages={totalPages}
@@ -252,6 +261,7 @@ function SidebarPagination({ page, totalPages, onChange, className }: { page: nu
         pageLabel={(n) => t('sidebar.goToPage', { n })}
         pageOfLabel={(n, total) => t('sidebar.pageOf', { n, total })}
       />
+      )}
     </div>
   );
 }
@@ -676,6 +686,7 @@ export function AppSidebar({
   // Colored agent marks move while their agent works, unless set static.
   const iconMotion = useSidebarIconMotion();
   const animatedIcons = coloredIcons && iconMotion === 'animated';
+  const paging = useSidebarPaging();
   const nested = unifiedLayout && !rail && !query;
   const { expandedWorkspaces, toggleWorkspaceExpanded, expandWorkspace } = useSidebarWorkspaceExpansion();
   const [rowConversationPages, setRowConversationPages] = useState<Record<string, number>>({});
@@ -901,8 +912,8 @@ export function AppSidebar({
   const workspacePages = pageCount(matchedEntries.length);
   const currentWorkspacePage = Math.min(workspacePage, workspacePages);
   const displayedEntries = useMemo(
-    () => (query ? matchedEntries : pageSlice(matchedEntries, currentWorkspacePage)),
-    [matchedEntries, query, currentWorkspacePage],
+    () => (query ? matchedEntries : pageSlice(matchedEntries, currentWorkspacePage, paging)),
+    [matchedEntries, query, currentWorkspacePage, paging],
   );
   const workspaceEntriesRef = useRef(workspaceEntries);
   workspaceEntriesRef.current = workspaceEntries;
@@ -965,8 +976,8 @@ export function AppSidebar({
   const conversationPages = pageCount(matchedConversations.length);
   const conversationPage = Math.min(conversationPageState, conversationPages);
   const displayedConversations = useMemo(() => {
-    return query ? matchedConversations : pageSlice(matchedConversations, conversationPage);
-  }, [matchedConversations, query, conversationPage]);
+    return query ? matchedConversations : pageSlice(matchedConversations, conversationPage, paging);
+  }, [matchedConversations, query, conversationPage, paging]);
 
   // Drag-and-drop uses native listeners delegated from the workspace section;
   // each draggable row carries data-workspace-drag="<kind>:<id>". The tree
@@ -1464,7 +1475,7 @@ export function AppSidebar({
     }
     const totalPages = pageCount(conversations.length);
     const page = Math.min(rowConversationPages[rowId] ?? 1, totalPages);
-    const items: ReactNode[] = pageSlice(conversations, page).flatMap((conversation) => {
+    const items: ReactNode[] = pageSlice(conversations, page, paging).flatMap((conversation) => {
       const row = conversationRow(conversation);
       const calls = agentCallsOf(conversation);
       return [(
@@ -1515,11 +1526,12 @@ export function AppSidebar({
         <TreeViewItem
           key={scopedKey(scope, `more:${rowId}`)}
           id={scopedKey(scope, `more:${rowId}`)}
-          label={t('sidebar.pageOf', { n: page, total: totalPages })}
+          label={paging === 'more' ? (page < totalPages ? t('sidebar.showMore') : t('sidebar.collapse')) : t('sidebar.pageOf', { n: page, total: totalPages })}
           icon={null}
           className="cursor-default bg-transparent"
           labelContent={(
             <SidebarPagination
+              paging={paging}
               className="px-0 pt-0"
               page={page}
               totalPages={totalPages}
@@ -1786,7 +1798,8 @@ export function AppSidebar({
         return;
       }
       // The paging row's own buttons page; picking the row (from the
-      // keyboard) turns to the next page, from the last back to the first.
+      // keyboard) turns to the next page (Show more), from the last back to
+      // the first (Show less).
       if (key.startsWith('more:')) {
         const rowId = key.slice('more:'.length);
         const totalPages = pageCount(conversationsByRow.get(rowId)?.length ?? 0);
@@ -2099,7 +2112,7 @@ export function AppSidebar({
                 </>
               )}
               {!query && !rail && !tagView && (
-                <SidebarPagination page={currentWorkspacePage} totalPages={workspacePages} onChange={setWorkspacePage} />
+                <SidebarPagination paging={paging} page={currentWorkspacePage} totalPages={workspacePages} onChange={setWorkspacePage} />
               )}
               {!query && !rail && offlineWorkspaceIds.size > 0 && (
                 <div className="flex px-1 pt-1">
@@ -2210,7 +2223,7 @@ export function AppSidebar({
                 </GridList>
 
                 {!query && !rail && (
-                  <SidebarPagination page={conversationPage} totalPages={conversationPages} onChange={setConversationPage} />
+                  <SidebarPagination paging={paging} page={conversationPage} totalPages={conversationPages} onChange={setConversationPage} />
                 )}
               </>
             )

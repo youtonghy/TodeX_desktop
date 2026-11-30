@@ -12,9 +12,14 @@ export type SidebarIconStyle = 'mono' | 'color';
  * works; `static` keeps them still. */
 export type SidebarIconMotion = 'animated' | 'static';
 
+/** How long lists page: `pages` shows one page of rows at a time with
+ * BoardUI's pagination; `more` keeps adding rows with "Show more". */
+export type SidebarPaging = 'pages' | 'more';
+
 const LAYOUT_KEY = 'todex.sidebar.layout.v1';
 const ICON_STYLE_KEY = 'todex.sidebar.iconStyle.v1';
 const ICON_MOTION_KEY = 'todex.sidebar.iconMotion.v1';
+const PAGING_KEY = 'todex.sidebar.paging.v1';
 const EXPANDED_KEY = 'todex.sidebar.workspaceExpanded.v1';
 
 /** A per-device choice kept in localStorage. One shared snapshot, so the
@@ -57,6 +62,7 @@ function localChoice<T extends string>(key: string, fallback: T, values: readonl
 const layoutChoice = localChoice<SidebarLayout>(LAYOUT_KEY, 'split', ['split', 'unified']);
 const iconStyleChoice = localChoice<SidebarIconStyle>(ICON_STYLE_KEY, 'mono', ['mono', 'color']);
 const iconMotionChoice = localChoice<SidebarIconMotion>(ICON_MOTION_KEY, 'animated', ['animated', 'static']);
+const pagingChoice = localChoice<SidebarPaging>(PAGING_KEY, 'pages', ['pages', 'more']);
 
 export const setSidebarLayout = layoutChoice.set;
 
@@ -77,6 +83,13 @@ export const setSidebarIconMotion = iconMotionChoice.set;
 /** Per-device motion for colored sidebar icons; never synced. */
 export function useSidebarIconMotion(): SidebarIconMotion {
   return iconMotionChoice.use();
+}
+
+export const setSidebarPaging = pagingChoice.set;
+
+/** Per-device paging of the sidebar lists; never synced. */
+export function useSidebarPaging(): SidebarPaging {
+  return pagingChoice.use();
 }
 
 /** Workspace rows unfolded into their conversations (unified layout); a

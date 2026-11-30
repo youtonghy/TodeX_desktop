@@ -20,12 +20,15 @@ import {
   setSidebarIconMotion,
   setSidebarIconStyle,
   setSidebarLayout,
+  setSidebarPaging,
   useSidebarIconMotion,
   useSidebarIconStyle,
   useSidebarLayout,
+  useSidebarPaging,
   type SidebarIconMotion,
   type SidebarIconStyle,
   type SidebarLayout,
+  type SidebarPaging,
 } from '../session/sidebarLayout';
 import { useT } from '../i18n';
 
@@ -37,6 +40,7 @@ export function AppearanceSettings() {
   const sidebarLayout = useSidebarLayout();
   const sidebarIconStyle = useSidebarIconStyle();
   const sidebarIconMotion = useSidebarIconMotion();
+  const sidebarPaging = useSidebarPaging();
   // undefined: not requested yet; null: the platform cannot list fonts.
   const [fonts, setFonts] = useState<string[] | null | undefined>(undefined);
   const defaultLabel = t('settings.fontDefault');
@@ -89,6 +93,19 @@ export function AppearanceSettings() {
           >
             <SegmentedControlItem id="split">{t('settings.sidebarLayoutSplit')}</SegmentedControlItem>
             <SegmentedControlItem id="unified">{t('settings.sidebarLayoutUnified')}</SegmentedControlItem>
+          </SegmentedControl>
+        </SettingsRow>
+        <SettingsRow label={t('settings.sidebarPaging')} description={t('settings.sidebarPagingHint')}>
+          <SegmentedControl
+            aria-label={t('settings.sidebarPaging')}
+            selectedKeys={[sidebarPaging]}
+            onSelectionChange={(keys) => {
+              const [next] = [...keys] as SidebarPaging[];
+              if (next) setSidebarPaging(next);
+            }}
+          >
+            <SegmentedControlItem id="pages">{t('settings.sidebarPagingPages')}</SegmentedControlItem>
+            <SegmentedControlItem id="more">{t('settings.sidebarPagingMore')}</SegmentedControlItem>
           </SegmentedControl>
         </SettingsRow>
         <SettingsRow label={t('settings.sidebarIcons')} description={t('settings.sidebarIconsHint')}>
