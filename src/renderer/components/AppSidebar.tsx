@@ -1,4 +1,4 @@
-import { RiPushpin2Fill, RiLockLine, RiSpyLine, RiAddLine, RiArrowRightSLine, RiCheckLine, RiFolderReduceLine, RiFoldersLine, RiFolderTransferLine, RiPencilLine, RiEdit2Line, RiErrorWarningLine, RiGitBranchLine, RiDeleteBinLine, RiArrowDownSLine, RiBookOpenLine, RiAddCircleFill, RiCalendarTodoFill, RiFolder3Fill, RiFolderOpenFill, RiFoldersFill, RiHome5Fill, RiSettings3Fill, RiTerminalBoxFill, RiMoreFill, RiPaletteLine, RiPriceTag3Line, RiTimeLine } from '@remixicon/react';
+import { RiPushpin2Fill, RiLockLine, RiSpyLine, RiAddLine, RiArrowRightSLine, RiCheckLine, RiFolderReduceLine, RiFoldersLine, RiFolderTransferLine, RiPencilLine, RiEdit2Line, RiErrorWarningLine, RiGitBranchLine, RiDeleteBinLine, RiArrowDownSLine, RiBookOpenLine, RiAddCircleFill, RiCalendarTodoFill, RiCalendarTodoLine, RiFolder3Fill, RiFolder3Line, RiFolderOpenFill, RiFolderOpenLine, RiFoldersFill, RiHome5Fill, RiHome5Line, RiSettings3Fill, RiSettings3Line, RiTerminalBoxFill, RiTerminalLine, RiMoreFill, RiMoreLine, RiPaletteLine, RiPriceTag3Line, RiTimeLine } from '@remixicon/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import {
@@ -45,7 +45,7 @@ import { cx } from '@/utils/cx';
 import { useSidebarPins } from '../session/useSidebarPins';
 import { searchConversations } from '../session/conversationSearch';
 import { useSidebarGroupCollapse } from '../session/useSidebarGroupCollapse';
-import { useSidebarLayout, useSidebarWorkspaceExpansion } from '../session/sidebarLayout';
+import { useSidebarIconStyle, useSidebarLayout, useSidebarWorkspaceExpansion } from '../session/sidebarLayout';
 import { platform } from '../platform';
 import { sameRecordValues, useRuntimeSelector, useTimelineSelector } from '../session/conversationStore';
 import { awaitedBackgroundTasks, type ConversationRuntime } from '@todex/protocol/conversationRuntime';
@@ -639,6 +639,8 @@ export function AppSidebar({
   // conversations, paged like the split list. The icon rail and search
   // results keep the split sections.
   const unifiedLayout = useSidebarLayout() === 'unified';
+  // Colored: filled, tinted glyphs and brand-colored agent marks.
+  const coloredIcons = useSidebarIconStyle() === 'color';
   const nested = unifiedLayout && !rail && !query;
   const { expandedWorkspaces, toggleWorkspaceExpanded, expandWorkspace } = useSidebarWorkspaceExpansion();
   const [rowConversationLimits, setRowConversationLimits] = useState<Record<string, number>>({});
@@ -1119,7 +1121,7 @@ export function AppSidebar({
           {preset ? (
             // The preset's avatar; it moves only while the agent works.
             <AgentAvatar config={presetAvatar(preset)} size={20} paused={!call.active} label={name} />
-          ) : call.agent ? <ProviderIcon className="size-3.5 text-foreground-icon-tertiary" provider={call.agent as ProviderKind} colored /> : null}
+          ) : call.agent ? <ProviderIcon className="size-3.5 text-foreground-icon-tertiary" provider={call.agent as ProviderKind} colored={coloredIcons} /> : null}
           {AGENT_CALL_DOT_CLASS[call.status] ? <span className={cx('absolute -end-0.5 -bottom-0.5 size-1.5 rounded-full', AGENT_CALL_DOT_CLASS[call.status])} /> : null}
         </span>
       ),
@@ -1154,7 +1156,7 @@ export function AppSidebar({
     const resultSnippet = query ? searchSnippets.get(conversation.id) : undefined;
     const glyph = (
       <span className="relative flex size-5 shrink-0 items-center justify-center">
-        <ProviderIcon className={cx('size-4', isSelected ? 'text-foreground-icon-primary' : 'text-foreground-icon-secondary')} provider={conversation.provider} colored />
+        <ProviderIcon className={cx('size-4', isSelected ? 'text-foreground-icon-primary' : 'text-foreground-icon-secondary')} provider={conversation.provider} colored={coloredIcons} />
         <span
           className={cx(
             'absolute -end-0.5 -bottom-0.5 size-2 rounded-full ring-2',
@@ -1248,7 +1250,7 @@ export function AppSidebar({
       : workspaceStatus === 'issue'
         ? t('sidebar.statusIssue')
         : t('sidebar.statusUnread');
-    const WorkspaceGlyph = workspaceIconComponent(workspace.icon);
+    const WorkspaceGlyph = workspaceIconComponent(workspace.icon, coloredIcons);
     return (
       <GridListItem
         key={scopedKey(scope?.key, workspace.id)}
@@ -1274,7 +1276,7 @@ export function AppSidebar({
               <WorkspaceStatusRing kind={workspaceStatus} style={workspace.ringStyle} label={workspaceStatusLabel} />
             ) : null}
             <WorkspaceGlyph
-              className={cx('size-4', !workspace.iconColor && WORKSPACE_ICON_TINT)}
+              className={cx('size-4', !workspace.iconColor && (coloredIcons ? WORKSPACE_ICON_TINT : isSelected ? 'text-foreground-icon-primary' : 'text-foreground-icon-secondary'))}
               color={workspace.iconColor}
             />
           </span>
@@ -1352,7 +1354,9 @@ export function AppSidebar({
             {rail ? (
               <>
                 {groupStatus ? <WorkspaceStatusRing kind={groupStatus.kind} style={groupStatus.style} label={statusLabel(groupStatus.kind)} /> : null}
-                <RiFoldersFill aria-hidden className={cx('size-4', WORKSPACE_GROUP_TINT)} />
+                {coloredIcons
+                  ? <RiFoldersFill aria-hidden className={cx('size-4', WORKSPACE_GROUP_TINT)} />
+                  : <RiFoldersLine aria-hidden className={cx('size-4', containsSelected ? 'text-foreground-icon-primary' : 'text-foreground-icon-secondary')} />}
               </>
             ) : (
               <RiArrowDownSLine aria-hidden className={cx('size-4 text-foreground-icon-tertiary transition-transform duration-200 ease', folded && '-rotate-90 rtl:rotate-90')} />
@@ -1507,7 +1511,7 @@ export function AppSidebar({
     const backendLabel = backend ? t('sidebar.backendLabel', { name: backend.name, url: backend.serverUrl }) : t('sidebar.backendRemoved');
     const showBackend = duplicateWorkspaceNames.has(workspaceDisplayName(workspace)) || (splitNone && isNoneRowId(workspace.id));
     const workspaceStatus = workspaceStatusMap[workspace.id];
-    const WorkspaceGlyph = workspaceIconComponent(workspace.icon);
+    const WorkspaceGlyph = workspaceIconComponent(workspace.icon, coloredIcons);
     const conversations = nested ? conversationsByRow.get(workspace.id) ?? [] : [];
     const unfolded = nested && expandedWorkspaces.includes(workspace.id);
     return (
@@ -1539,7 +1543,7 @@ export function AppSidebar({
               />
             ) : null}
             <WorkspaceGlyph
-              className={cx('size-4', !workspace.iconColor && WORKSPACE_ICON_TINT)}
+              className={cx('size-4', !workspace.iconColor && (coloredIcons ? WORKSPACE_ICON_TINT : isSelected ? 'text-foreground-icon-primary' : 'text-foreground-icon-secondary'))}
               color={workspace.iconColor}
             />
           </span>
@@ -1593,20 +1597,22 @@ export function AppSidebar({
     const drop = dropTarget?.kind === 'group' && dropTarget.id === entry.id
       ? dropTarget.position === 'after' && !folded ? null : dropTarget.position
       : null;
-    const FolderGlyph = folded ? RiFolder3Fill : RiFolderOpenFill;
+    const ClosedFolder = coloredIcons ? RiFolder3Fill : RiFolder3Line;
+    const OpenFolder = coloredIcons ? RiFolderOpenFill : RiFolderOpenLine;
+    const FolderGlyph = folded ? ClosedFolder : OpenFolder;
     return (
       <TreeViewItem
         key={scopedKey(scope, `group:${entry.id}`)}
         id={scopedKey(scope, `group:${entry.id}`)}
         label={name}
-        icon={RiFolder3Fill}
-        expandedIcon={RiFolderOpenFill}
-        iconClassName={cx('opacity-100', WORKSPACE_GROUP_TINT)}
+        icon={ClosedFolder}
+        expandedIcon={OpenFolder}
+        iconClassName={coloredIcons ? cx('opacity-100', WORKSPACE_GROUP_TINT) : undefined}
         // The ring overhangs the 16px folder so the row keeps its layout.
         leading={groupStatus ? (
           <span className="relative flex size-4 shrink-0 items-center justify-center">
             <span className="absolute -inset-0.5"><WorkspaceStatusRing kind={groupStatus.kind} style={groupStatus.style} label={statusLabel(groupStatus.kind)} /></span>
-            <FolderGlyph aria-hidden className={cx('size-4 shrink-0', WORKSPACE_GROUP_TINT)} />
+            <FolderGlyph aria-hidden className={cx('size-4 shrink-0', coloredIcons ? WORKSPACE_GROUP_TINT : 'text-foreground-icon-primary opacity-50')} />
           </span>
         ) : undefined}
         className={({ isHovered, isPressed }) => cx(
@@ -1772,8 +1778,8 @@ export function AppSidebar({
     {
       key: 'new-conversation',
       label: t('sidebar.newConversation'),
-      icon: RiAddCircleFill,
-      iconClassName: 'text-chart-7-active',
+      icon: coloredIcons ? RiAddCircleFill : RiAddLine,
+      iconClassName: coloredIcons ? 'text-chart-7-active' : undefined,
       disabled: !session.activeWorkspaceId,
       onClick: () => onCreateConversation(),
       hint: <ShortcutHint id="newConversation" />,
@@ -1785,8 +1791,8 @@ export function AppSidebar({
       feature: 'terminal',
       key: 'terminal',
       label: t('sidebar.terminal'),
-      icon: RiTerminalBoxFill,
-      iconClassName: 'text-chart-5-active',
+      icon: coloredIcons ? RiTerminalBoxFill : RiTerminalLine,
+      iconClassName: coloredIcons ? 'text-chart-5-active' : undefined,
       isSelected: terminalActive,
       toggle: true,
       onClick: () => {
@@ -1799,8 +1805,8 @@ export function AppSidebar({
       feature: 'kanban',
       key: 'kanban',
       label: t('sidebar.kanban'),
-      icon: RiCalendarTodoFill,
-      iconClassName: 'text-chart-3-active',
+      icon: coloredIcons ? RiCalendarTodoFill : RiCalendarTodoLine,
+      iconClassName: coloredIcons ? 'text-chart-3-active' : undefined,
       isSelected: kanbanActive,
       toggle: true,
       onClick: () => {
@@ -1816,8 +1822,8 @@ export function AppSidebar({
     {
       key: 'home',
       label: t('sidebar.home'),
-      icon: RiHome5Fill,
-      iconClassName: 'text-chart-6-active',
+      icon: coloredIcons ? RiHome5Fill : RiHome5Line,
+      iconClassName: coloredIcons ? 'text-chart-6-active' : undefined,
       isSelected: Boolean(homeActive),
       onClick: () => {
         if (mobile) onCloseMobile?.();
@@ -1830,7 +1836,7 @@ export function AppSidebar({
       {
         key: 'more-features',
         label: t('sidebar.moreFeatures'),
-        icon: RiMoreFill,
+        icon: coloredIcons ? RiMoreFill : RiMoreLine,
         // A collapsed "More" stands in for the open folded feature it hides.
         isSelected: moreStandsIn,
         expanded: featuresMoreOpen,
@@ -1842,7 +1848,7 @@ export function AppSidebar({
   ];
 
   const secondaryItems: DashboardNavItem[] = [
-    { key: 'settings', label: t('app.settings'), icon: RiSettings3Fill, isSelected: false, onClick: onOpenSettings },
+    { key: 'settings', label: t('app.settings'), icon: coloredIcons ? RiSettings3Fill : RiSettings3Line, isSelected: false, onClick: onOpenSettings },
   ];
 
   // TodeX mark with the backend health dot; its ring matches the surface.
@@ -2207,11 +2213,11 @@ export function AppSidebar({
                     {menuWorkspace ? (
                       <>
                         <div className="grid grid-cols-5 gap-1">
-                          {WORKSPACE_ICON_CHOICES.map(({ key, Icon }) => (
+                          {WORKSPACE_ICON_CHOICES.map(({ key, Icon, FilledIcon }) => (
                             <IconAction
                               key={key}
                               size="sm"
-                              icon={Icon}
+                              icon={coloredIcons ? FilledIcon : Icon}
                               aria-label={key}
                               active={(menuWorkspace.icon ?? 'folder') === key}
                               onClick={() => {
@@ -2255,7 +2261,9 @@ export function AppSidebar({
                               >
                                 <span className="relative flex size-5 items-center justify-center">
                                   <WorkspaceStatusRing kind="working" style={key} label={t(labelKey)} />
-                                  <RiFolder3Fill aria-hidden className={cx('size-3.5', WORKSPACE_ICON_TINT)} />
+                                  {coloredIcons
+                                    ? <RiFolder3Fill aria-hidden className={cx('size-3.5', WORKSPACE_ICON_TINT)} />
+                                    : <RiFolder3Line aria-hidden className="size-3.5 text-foreground-icon-secondary" />}
                                 </span>
                               </button>
                             );

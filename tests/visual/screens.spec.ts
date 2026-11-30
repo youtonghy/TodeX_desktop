@@ -321,6 +321,19 @@ for (const theme of ['light', 'dark'] as Theme[]) {
       await expect(page).toHaveScreenshot(`unified-sidebar-${theme}.png`, { mask: volatile(page) });
     });
 
+    // The color icon style: filled, tinted nav and workspace glyphs and
+    // brand-colored agent marks (monochrome line icons are the default).
+    test('color sidebar icons', async ({ page, openDemo }) => {
+      await openDemo(theme);
+      await page.getByRole('button', { name: '设置', exact: true }).click();
+      await settingsSection(page, '外观').click();
+      await page.getByRole('radio', { name: '彩色' }).click();
+      await page.getByRole('button', { name: '关闭', exact: true }).click();
+      await page.mouse.move(900, 300);
+      await settle(page);
+      await expect(page).toHaveScreenshot(`color-sidebar-icons-${theme}.png`, { mask: volatile(page) });
+    });
+
     // The send button's wheel (right-click or hold) sets how the message goes:
     // at a time, or as a private conversation.
     test('send button wheel', async ({ page, openDemo }) => {

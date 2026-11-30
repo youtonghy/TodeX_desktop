@@ -16,7 +16,7 @@ import {
   useAppearance,
   type ThemeSource,
 } from '../lib/appearance';
-import { setSidebarLayout, useSidebarLayout, type SidebarLayout } from '../session/sidebarLayout';
+import { setSidebarIconStyle, setSidebarLayout, useSidebarIconStyle, useSidebarLayout, type SidebarIconStyle, type SidebarLayout } from '../session/sidebarLayout';
 import { useT } from '../i18n';
 
 const DEFAULT_FONT_KEY = '__default__';
@@ -25,6 +25,7 @@ export function AppearanceSettings() {
   const t = useT();
   const appearance = useAppearance();
   const sidebarLayout = useSidebarLayout();
+  const sidebarIconStyle = useSidebarIconStyle();
   // undefined: not requested yet; null: the platform cannot list fonts.
   const [fonts, setFonts] = useState<string[] | null | undefined>(undefined);
   const defaultLabel = t('settings.fontDefault');
@@ -77,6 +78,19 @@ export function AppearanceSettings() {
           >
             <SegmentedControlItem id="split">{t('settings.sidebarLayoutSplit')}</SegmentedControlItem>
             <SegmentedControlItem id="unified">{t('settings.sidebarLayoutUnified')}</SegmentedControlItem>
+          </SegmentedControl>
+        </SettingsRow>
+        <SettingsRow label={t('settings.sidebarIcons')} description={t('settings.sidebarIconsHint')}>
+          <SegmentedControl
+            aria-label={t('settings.sidebarIcons')}
+            selectedKeys={[sidebarIconStyle]}
+            onSelectionChange={(keys) => {
+              const [next] = [...keys] as SidebarIconStyle[];
+              if (next) setSidebarIconStyle(next);
+            }}
+          >
+            <SegmentedControlItem id="mono">{t('settings.sidebarIconsMono')}</SegmentedControlItem>
+            <SegmentedControlItem id="color">{t('settings.sidebarIconsColor')}</SegmentedControlItem>
           </SegmentedControl>
         </SettingsRow>
       </SettingsCard>

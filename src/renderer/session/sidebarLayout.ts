@@ -4,42 +4,66 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
  * workspace tree, each workspace unfolding into its own conversations. */
 export type SidebarLayout = 'split' | 'unified';
 
+/** `mono`: line icons in the interface's gray. `color`: filled icons tinted
+ * per item, with each agent's brand colors. */
+export type SidebarIconStyle = 'mono' | 'color';
+
 const LAYOUT_KEY = 'todex.sidebar.layout.v1';
+const ICON_STYLE_KEY = 'todex.sidebar.iconStyle.v1';
 const EXPANDED_KEY = 'todex.sidebar.workspaceExpanded.v1';
 
-function readLayout(): SidebarLayout {
-  try { return localStorage.getItem(LAYOUT_KEY) === 'unified' ? 'unified' : 'split'; } catch { return 'split'; }
-}
-
-// One shared snapshot, so the settings page and the sidebar never disagree.
-let layout = readLayout();
-const listeners = new Set<() => void>();
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  // Another window (or tab, on the web) changed the preference.
-  const onStorage = (event: StorageEvent) => {
-    if (event.key !== LAYOUT_KEY) return;
-    layout = readLayout();
-    listener();
+/** A per-device choice kept in localStorage. One shared snapshot, so the
+ * settings page and the sidebar never disagree; other windows (or tabs, on
+ * the web) pick up changes through the storage event. */
+function localChoice<T extends string>(key: string, fallback: T, values: readonly T[]) {
+  const read = (): T => {
+    try {
+      const stored = localStorage.getItem(key);
+      return values.find((value) => value === stored) ?? fallback;
+    } catch {
+      return fallback;
+    }
   };
-  window.addEventListener('storage', onStorage);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener('storage', onStorage);
+  let current = read();
+  const listeners = new Set<() => void>();
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== key) return;
+      current = read();
+      listener();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => {
+      listeners.delete(listener);
+      window.removeEventListener('storage', onStorage);
+    };
   };
+  const set = (next: T) => {
+    if (current === next) return;
+    current = next;
+    try { localStorage.setItem(key, next); } catch { /* Storage may be disabled. */ }
+    listeners.forEach((listener) => listener());
+  };
+  const use = () => useSyncExternalStore(subscribe, () => current);
+  return { set, use };
 }
 
-export function setSidebarLayout(next: SidebarLayout) {
-  if (layout === next) return;
-  layout = next;
-  try { localStorage.setItem(LAYOUT_KEY, next); } catch { /* Storage may be disabled. */ }
-  listeners.forEach((listener) => listener());
-}
+const layoutChoice = localChoice<SidebarLayout>(LAYOUT_KEY, 'split', ['split', 'unified']);
+const iconStyleChoice = localChoice<SidebarIconStyle>(ICON_STYLE_KEY, 'mono', ['mono', 'color']);
+
+export const setSidebarLayout = layoutChoice.set;
 
 /** Per-device sidebar layout; never synced to the backend. */
 export function useSidebarLayout(): SidebarLayout {
-  return useSyncExternalStore(subscribe, () => layout);
+  return layoutChoice.use();
+}
+
+export const setSidebarIconStyle = iconStyleChoice.set;
+
+/** Per-device sidebar icon style; never synced to the backend. */
+export function useSidebarIconStyle(): SidebarIconStyle {
+  return iconStyleChoice.use();
 }
 
 /** Workspace rows unfolded into their conversations (unified layout); a
