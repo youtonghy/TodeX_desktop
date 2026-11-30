@@ -3247,7 +3247,7 @@ export const ko: Messages = {
   'settings.terminal': "터미널",
   'settings.terminalFontSize': "글꼴 크기",
   'settings.terminalFont': "글꼴",
-  'settings.terminalFontHint': "이 컴퓨터에 설치된 고정폭 글꼴입니다. 비워 두면 기본값을 사용합니다.",
+  'settings.terminalFontHint': "이 컴퓨터에 설치된 고정폭 글꼴 중에서 고르세요.",
   'settings.terminalFontDefault': "기본 고정폭 글꼴",
   'settings.terminalCursor': "커서",
   'settings.terminalCursorBlock': "블록",

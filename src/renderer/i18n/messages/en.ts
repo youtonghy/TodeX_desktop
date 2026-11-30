@@ -3247,7 +3247,7 @@ export const en: Messages = {
   'settings.terminal': "Terminal",
   'settings.terminalFontSize': "Font size",
   'settings.terminalFont': "Font",
-  'settings.terminalFontHint': "A monospace family installed on this computer; empty uses the default.",
+  'settings.terminalFontHint': "Choose one of the monospace fonts installed on this computer.",
   'settings.terminalFontDefault': "Default monospace",
   'settings.terminalCursor': "Cursor",
   'settings.terminalCursorBlock': "Block",

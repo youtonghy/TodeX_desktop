@@ -392,6 +392,24 @@ for (const [tab, slug] of Object.entries(SETTINGS_TABS)) {
   });
 }
 
+// The terminal font picker lists the installed fixed-pitch families; the
+// Local Font Access API is stubbed so the list does not depend on the host.
+test('settings: terminal font picker', async ({ page, openDemo }) => {
+  await page.addInitScript(() => {
+    const families = ['Courier New', 'DejaVu Sans Mono', 'Liberation Mono', 'Noto Sans', 'Times New Roman'];
+    Object.assign(window, { queryLocalFonts: async () => families.map((family) => ({ family })) });
+  });
+  await openDemo('light');
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await settingsSection(page, '外观').click();
+  const picker = page.getByRole('combobox', { name: '字体' }).last();
+  await picker.scrollIntoViewIfNeeded();
+  await page.getByRole('button', { name: '显示建议' }).last().click();
+  await expect(page.getByRole('option', { name: '默认等宽字体' })).toBeVisible();
+  await settle(page);
+  await expect(page).toHaveScreenshot('settings-terminal-font-light.png', { mask: volatile(page) });
+});
+
 // A Pi provider's per-model editor: input types (image declared) and the
 // opened price fold above the thinking levels.
 test('settings: Pi provider model options', async ({ page, openDemo }) => {

@@ -3247,7 +3247,7 @@ export const ja: Messages = {
   'settings.terminal': "ターミナル",
   'settings.terminalFontSize': "フォントサイズ",
   'settings.terminalFont': "フォント",
-  'settings.terminalFontHint': "このコンピューターにインストールされた等幅フォント。空欄で既定値を使用します。",
+  'settings.terminalFontHint': "このコンピューターにインストールされた等幅フォントから選びます。",
   'settings.terminalFontDefault': "既定の等幅フォント",
   'settings.terminalCursor': "カーソル",
   'settings.terminalCursorBlock': "ブロック",

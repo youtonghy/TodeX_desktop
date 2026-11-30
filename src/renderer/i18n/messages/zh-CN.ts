@@ -3247,7 +3247,7 @@ export const zhCN = {
   'settings.terminal': "终端",
   'settings.terminalFontSize': "字号",
   'settings.terminalFont': "字体",
-  'settings.terminalFontHint': "本机已安装的等宽字体；留空使用默认字体。",
+  'settings.terminalFontHint': "从本机已安装的等宽字体中选择。",
   'settings.terminalFontDefault': "默认等宽字体",
   'settings.terminalCursor': "光标",
   'settings.terminalCursorBlock': "方块",
