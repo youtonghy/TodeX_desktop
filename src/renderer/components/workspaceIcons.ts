@@ -1,54 +1,60 @@
 import {
-  RiAppsLine,
-  RiBook2Line,
-  RiBracesLine,
-  RiBriefcase4Line,
-  RiBugLine,
-  RiCloudLine,
-  RiCodeLine,
-  RiDatabase2Line,
-  RiFlaskLine,
-  RiFolder3Line,
-  RiFolderOpenLine,
-  RiGamepadLine,
-  RiGitBranchLine,
-  RiGlobalLine,
-  RiPaletteLine,
-  RiRobot2Line,
-  RiRocketLine,
-  RiServerLine,
-  RiStarLine,
-  RiTerminalBoxLine,
-  RiToolsLine,
+  RiAppsFill,
+  RiBook2Fill,
+  RiBracesFill,
+  RiBriefcase4Fill,
+  RiBugFill,
+  RiCloudFill,
+  RiCodeFill,
+  RiDatabase2Fill,
+  RiFlaskFill,
+  RiFolder3Fill,
+  RiFolderOpenFill,
+  RiGamepadFill,
+  RiGitBranchFill,
+  RiGlobalFill,
+  RiPaletteFill,
+  RiRobot2Fill,
+  RiRocketFill,
+  RiServerFill,
+  RiStarFill,
+  RiTerminalBoxFill,
+  RiToolsFill,
 } from '@remixicon/react';
 
 // Semantic keys stored on WorkspaceRecord.icon so every client (desktop, web,
-// mobile) can map them to its own icon set.
+// mobile) can map them to its own icon set. The sidebar draws them filled and
+// tinted, matching the colored agent marks in its conversation rows.
 export const WORKSPACE_ICON_CHOICES = [
-  { key: 'folder', Icon: RiFolder3Line },
-  { key: 'folder-open', Icon: RiFolderOpenLine },
-  { key: 'code', Icon: RiCodeLine },
-  { key: 'braces', Icon: RiBracesLine },
-  { key: 'terminal', Icon: RiTerminalBoxLine },
-  { key: 'git', Icon: RiGitBranchLine },
-  { key: 'apps', Icon: RiAppsLine },
-  { key: 'briefcase', Icon: RiBriefcase4Line },
-  { key: 'rocket', Icon: RiRocketLine },
-  { key: 'star', Icon: RiStarLine },
-  { key: 'flask', Icon: RiFlaskLine },
-  { key: 'bug', Icon: RiBugLine },
-  { key: 'book', Icon: RiBook2Line },
-  { key: 'cloud', Icon: RiCloudLine },
-  { key: 'database', Icon: RiDatabase2Line },
-  { key: 'globe', Icon: RiGlobalLine },
-  { key: 'tools', Icon: RiToolsLine },
-  { key: 'gamepad', Icon: RiGamepadLine },
-  { key: 'robot', Icon: RiRobot2Line },
-  { key: 'palette', Icon: RiPaletteLine },
+  { key: 'folder', Icon: RiFolder3Fill },
+  { key: 'folder-open', Icon: RiFolderOpenFill },
+  { key: 'code', Icon: RiCodeFill },
+  { key: 'braces', Icon: RiBracesFill },
+  { key: 'terminal', Icon: RiTerminalBoxFill },
+  { key: 'git', Icon: RiGitBranchFill },
+  { key: 'apps', Icon: RiAppsFill },
+  { key: 'briefcase', Icon: RiBriefcase4Fill },
+  { key: 'rocket', Icon: RiRocketFill },
+  { key: 'star', Icon: RiStarFill },
+  { key: 'flask', Icon: RiFlaskFill },
+  { key: 'bug', Icon: RiBugFill },
+  { key: 'book', Icon: RiBook2Fill },
+  { key: 'cloud', Icon: RiCloudFill },
+  { key: 'database', Icon: RiDatabase2Fill },
+  { key: 'globe', Icon: RiGlobalFill },
+  { key: 'tools', Icon: RiToolsFill },
+  { key: 'gamepad', Icon: RiGamepadFill },
+  { key: 'robot', Icon: RiRobot2Fill },
+  { key: 'palette', Icon: RiPaletteFill },
 ] as const;
 
+/** A workspace glyph's tint when the user picked no color of their own. */
+export const WORKSPACE_ICON_TINT = 'text-chart-4-active';
+/** Workspace group (folder) glyphs. */
+export const WORKSPACE_GROUP_TINT = 'text-chart-8-active';
+
 export function workspaceIconComponent(icon?: string) {
-  return WORKSPACE_ICON_CHOICES.find((choice) => choice.key === icon)?.Icon ?? RiFolder3Line;
+  return WORKSPACE_ICON_CHOICES.find((choice) => choice.key === icon)?.Icon ?? RiFolder3Fill;
 }
 
 /* Workspace status rings: five stroke-matched treatments drawn as SVG

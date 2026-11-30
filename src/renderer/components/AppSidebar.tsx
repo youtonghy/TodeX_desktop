@@ -1,4 +1,4 @@
-import { RiPushpin2Fill, RiLockLine, RiSpyLine, RiAddLine, RiArrowRightSLine, RiCheckLine, RiFolderReduceLine, RiFoldersLine, RiFolderTransferLine, RiPencilLine, RiEdit2Line, RiErrorWarningLine, RiFolder3Line, RiFolderOpenLine, RiGitBranchLine, RiDeleteBinLine, RiArrowDownSLine, RiBookOpenLine, RiCalendarTodoLine, RiHome5Line, RiMoreLine, RiPaletteLine, RiPriceTag3Line, RiSettings3Line, RiTerminalLine, RiTimeLine } from '@remixicon/react';
+import { RiPushpin2Fill, RiLockLine, RiSpyLine, RiAddLine, RiArrowRightSLine, RiCheckLine, RiFolderReduceLine, RiFoldersLine, RiFolderTransferLine, RiPencilLine, RiEdit2Line, RiErrorWarningLine, RiGitBranchLine, RiDeleteBinLine, RiArrowDownSLine, RiBookOpenLine, RiAddCircleFill, RiCalendarTodoFill, RiFolder3Fill, RiFolderOpenFill, RiFoldersFill, RiHome5Fill, RiSettings3Fill, RiTerminalBoxFill, RiMoreFill, RiPaletteLine, RiPriceTag3Line, RiTimeLine } from '@remixicon/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import {
@@ -61,7 +61,7 @@ import { WorkspaceTagsDialog } from './WorkspaceTagsDialog';
 import { WorkspaceHoverTooltip } from './WorkspaceHoverTooltip';
 import { AppIcon } from './AppIcon';
 import { WorkspaceStatusRing } from './WorkspaceIcon';
-import { WORKSPACE_ICON_CHOICES, WORKSPACE_RING_STYLES, ringStyleKey, workspaceIconComponent } from './workspaceIcons';
+import { WORKSPACE_GROUP_TINT, WORKSPACE_ICON_CHOICES, WORKSPACE_ICON_TINT, WORKSPACE_RING_STYLES, ringStyleKey, workspaceIconComponent } from './workspaceIcons';
 import type { TodeXSession } from '../session/useTodeXSession';
 import { connectionStateLabel, conversationDisplayTitle, isReadOnlyConversation, isPrivateConversation, formatResetInstant, getConversationStatus, healthLabelOf, isConversationHighlighted, isListedConversation, isNoneWorkspaceId, NONE_WORKSPACE_ID, noneWorkspaceRowBackendId, noneWorkspaceRowId, workspaceDisplayName, type TimelineEntry } from '../session/helpers';
 import { ownerBackendId } from '../session/backendRouting';
@@ -1274,7 +1274,7 @@ export function AppSidebar({
               <WorkspaceStatusRing kind={workspaceStatus} style={workspace.ringStyle} label={workspaceStatusLabel} />
             ) : null}
             <WorkspaceGlyph
-              className={cx('size-4', !workspace.iconColor && (isSelected ? 'text-foreground-icon-primary' : 'text-foreground-icon-secondary'))}
+              className={cx('size-4', !workspace.iconColor && WORKSPACE_ICON_TINT)}
               color={workspace.iconColor}
             />
           </span>
@@ -1352,7 +1352,7 @@ export function AppSidebar({
             {rail ? (
               <>
                 {groupStatus ? <WorkspaceStatusRing kind={groupStatus.kind} style={groupStatus.style} label={statusLabel(groupStatus.kind)} /> : null}
-                <RiFoldersLine aria-hidden className={cx('size-4', containsSelected ? 'text-foreground-icon-primary' : 'text-foreground-icon-secondary')} />
+                <RiFoldersFill aria-hidden className={cx('size-4', WORKSPACE_GROUP_TINT)} />
               </>
             ) : (
               <RiArrowDownSLine aria-hidden className={cx('size-4 text-foreground-icon-tertiary transition-transform duration-200 ease', folded && '-rotate-90 rtl:rotate-90')} />
@@ -1539,7 +1539,7 @@ export function AppSidebar({
               />
             ) : null}
             <WorkspaceGlyph
-              className={cx('size-4', !workspace.iconColor && (isSelected ? 'text-foreground-icon-primary' : 'text-foreground-icon-secondary'))}
+              className={cx('size-4', !workspace.iconColor && WORKSPACE_ICON_TINT)}
               color={workspace.iconColor}
             />
           </span>
@@ -1593,19 +1593,20 @@ export function AppSidebar({
     const drop = dropTarget?.kind === 'group' && dropTarget.id === entry.id
       ? dropTarget.position === 'after' && !folded ? null : dropTarget.position
       : null;
-    const FolderGlyph = folded ? RiFolder3Line : RiFolderOpenLine;
+    const FolderGlyph = folded ? RiFolder3Fill : RiFolderOpenFill;
     return (
       <TreeViewItem
         key={scopedKey(scope, `group:${entry.id}`)}
         id={scopedKey(scope, `group:${entry.id}`)}
         label={name}
-        icon={RiFolder3Line}
-        expandedIcon={RiFolderOpenLine}
+        icon={RiFolder3Fill}
+        expandedIcon={RiFolderOpenFill}
+        iconClassName={cx('opacity-100', WORKSPACE_GROUP_TINT)}
         // The ring overhangs the 16px folder so the row keeps its layout.
         leading={groupStatus ? (
           <span className="relative flex size-4 shrink-0 items-center justify-center">
             <span className="absolute -inset-0.5"><WorkspaceStatusRing kind={groupStatus.kind} style={groupStatus.style} label={statusLabel(groupStatus.kind)} /></span>
-            <FolderGlyph aria-hidden className="size-4 shrink-0 text-foreground-icon-primary opacity-50" />
+            <FolderGlyph aria-hidden className={cx('size-4 shrink-0', WORKSPACE_GROUP_TINT)} />
           </span>
         ) : undefined}
         className={({ isHovered, isPressed }) => cx(
@@ -1771,7 +1772,8 @@ export function AppSidebar({
     {
       key: 'new-conversation',
       label: t('sidebar.newConversation'),
-      icon: RiAddLine,
+      icon: RiAddCircleFill,
+      iconClassName: 'text-chart-7-active',
       disabled: !session.activeWorkspaceId,
       onClick: () => onCreateConversation(),
       hint: <ShortcutHint id="newConversation" />,
@@ -1783,7 +1785,8 @@ export function AppSidebar({
       feature: 'terminal',
       key: 'terminal',
       label: t('sidebar.terminal'),
-      icon: RiTerminalLine,
+      icon: RiTerminalBoxFill,
+      iconClassName: 'text-chart-5-active',
       isSelected: terminalActive,
       toggle: true,
       onClick: () => {
@@ -1796,7 +1799,8 @@ export function AppSidebar({
       feature: 'kanban',
       key: 'kanban',
       label: t('sidebar.kanban'),
-      icon: RiCalendarTodoLine,
+      icon: RiCalendarTodoFill,
+      iconClassName: 'text-chart-3-active',
       isSelected: kanbanActive,
       toggle: true,
       onClick: () => {
@@ -1812,7 +1816,8 @@ export function AppSidebar({
     {
       key: 'home',
       label: t('sidebar.home'),
-      icon: RiHome5Line,
+      icon: RiHome5Fill,
+      iconClassName: 'text-chart-6-active',
       isSelected: Boolean(homeActive),
       onClick: () => {
         if (mobile) onCloseMobile?.();
@@ -1825,7 +1830,7 @@ export function AppSidebar({
       {
         key: 'more-features',
         label: t('sidebar.moreFeatures'),
-        icon: RiMoreLine,
+        icon: RiMoreFill,
         // A collapsed "More" stands in for the open folded feature it hides.
         isSelected: moreStandsIn,
         expanded: featuresMoreOpen,
@@ -1837,7 +1842,7 @@ export function AppSidebar({
   ];
 
   const secondaryItems: DashboardNavItem[] = [
-    { key: 'settings', label: t('app.settings'), icon: RiSettings3Line, isSelected: false, onClick: onOpenSettings },
+    { key: 'settings', label: t('app.settings'), icon: RiSettings3Fill, isSelected: false, onClick: onOpenSettings },
   ];
 
   // TodeX mark with the backend health dot; its ring matches the surface.
@@ -2250,7 +2255,7 @@ export function AppSidebar({
                               >
                                 <span className="relative flex size-5 items-center justify-center">
                                   <WorkspaceStatusRing kind="working" style={key} label={t(labelKey)} />
-                                  <RiFolder3Line aria-hidden className="size-3.5 text-foreground-icon-secondary" />
+                                  <RiFolder3Fill aria-hidden className={cx('size-3.5', WORKSPACE_ICON_TINT)} />
                                 </span>
                               </button>
                             );
