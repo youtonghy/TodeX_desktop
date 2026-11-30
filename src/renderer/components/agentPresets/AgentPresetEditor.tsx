@@ -85,9 +85,7 @@ export function AgentPresetEditor({ preset, presets, api, providers, workspace, 
     : trimmed.length > AGENT_PRESET_LIMITS.nameMaxChars ? t('agentPresets.nameTooLong', { max: AGENT_PRESET_LIMITS.nameMaxChars })
       : presets.some(item => item.id !== preset?.id && item.name.trim().toLowerCase() === trimmed.toLowerCase()) ? t('agentPresets.nameTaken')
         : '';
-  const promptError = !systemPrompt.trim() ? t('agentPresets.systemPromptRequired')
-    : encoder.encode(systemPrompt).length > AGENT_PRESET_LIMITS.systemPromptMaxBytes ? t('agentPresets.systemPromptTooLong')
-      : '';
+  const promptError = encoder.encode(systemPrompt).length > AGENT_PRESET_LIMITS.systemPromptMaxBytes ? t('agentPresets.systemPromptTooLong') : '';
   const descriptionError = agentCard.description.length > AGENT_PRESET_LIMITS.descriptionMaxChars;
   const valid = !nameError && !promptError && !descriptionError;
 
@@ -142,9 +140,8 @@ export function AgentPresetEditor({ preset, presets, api, providers, workspace, 
           rows={6}
           autoResize
           maxRows={20}
-          isRequired
-          isInvalid={Boolean(systemPrompt) && Boolean(promptError)}
-          hint={systemPrompt && promptError ? promptError : undefined}
+          isInvalid={Boolean(promptError)}
+          hint={promptError || t('agentPresets.systemPromptHint')}
         />
         <div className="flex flex-col gap-3">
           <Select
