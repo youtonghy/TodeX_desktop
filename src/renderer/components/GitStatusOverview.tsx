@@ -177,7 +177,9 @@ function CommitHistory({ overview, branch }: { overview: GitOverview; branch: st
   const loadingMore = commits.loading && reveal?.count === undefined;
   return <div className="space-y-1">
     <CommitTrail commits={visible.map(commit => trailCommit(commit, t('git.unpushed')))} branch={branch ?? undefined}
-      hasMore={Boolean(reveal)} locale={locale} kinds={TRAIL_KINDS} maxHeight={360} labels={{
+      hasMore={Boolean(reveal)} locale={locale} kinds={TRAIL_KINDS} maxHeight={360}
+      // The trail caps itself at 440px; in the dialog it spans the section.
+      className="max-w-none!" labels={{
         title: t('git.commitHistory'), empty: t('git.noCommits'), untitled: t('git.trailNoMessage'),
         copy: t('git.copyHash'), copied: t('common.copied'), now: t('git.trailNow'),
         file: t('git.trailFile'), branch: t('git.trailBranch'),
