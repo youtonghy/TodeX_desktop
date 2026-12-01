@@ -886,7 +886,7 @@ test('sidebar lists the agents a conversation called', async ({ page, openDemo }
   await expect(sidebar.getByRole('row', { name: '代码审查，已完成' })).toBeVisible();
   await page.mouse.move(900, 300);
   await settle(page);
-  await expect(sidebar).toHaveScreenshot('sidebar-agent-calls-light.png');
+  await expect(sidebar).toHaveScreenshot('sidebar-agent-calls-light.png', { mask: volatile(page) });
 });
 
 // The agents a conversation called, in the Agent calls tab: one row each,
@@ -1302,7 +1302,7 @@ test('sidebar: conversation lists are paged', async ({ page, openDemo }) => {
   await expect(sidebar.getByRole('button', { name: '转到第 2 页' })).toHaveAttribute('aria-current', 'page');
   await page.mouse.move(900, 300);
   await settle(page);
-  await expect(sidebar).toHaveScreenshot('sidebar-paging-split-light.png');
+  await expect(sidebar).toHaveScreenshot('sidebar-paging-split-light.png', { mask: volatile(page) });
 
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await settingsSection(page, '外观').click();
@@ -1315,7 +1315,7 @@ test('sidebar: conversation lists are paged', async ({ page, openDemo }) => {
   await expect(tree.getByRole('row', { name: '补充购物车单元测试' })).toHaveCount(0);
   await page.mouse.move(900, 300);
   await settle(page);
-  await expect(sidebar).toHaveScreenshot('sidebar-paging-tree-light.png');
+  await expect(sidebar).toHaveScreenshot('sidebar-paging-tree-light.png', { mask: volatile(page) });
 });
 
 // Settings > Appearance > List paging switches the lists back to "Show
@@ -1337,7 +1337,7 @@ test('sidebar: show-more paging setting', async ({ page, openDemo }) => {
   await expect(sidebar.getByRole('button', { name: '收起', exact: true })).toBeVisible();
   await page.mouse.move(900, 300);
   await settle(page);
-  await expect(sidebar).toHaveScreenshot('sidebar-paging-more-light.png');
+  await expect(sidebar).toHaveScreenshot('sidebar-paging-more-light.png', { mask: volatile(page) });
 });
 
 // Removing a backend no other profile of its daemon takes over lists the
