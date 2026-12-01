@@ -1134,6 +1134,10 @@ function route(request: SecureRequest): SecureResponse {
         return json(fixtures.demoWorkspaceEntries(query.get('cwd') ?? ''));
       case '/v2/workspace/file':
         return json(fixtures.demoWorkspaceFile(query.get('path') ?? ''));
+      case '/v2/git/log':
+        return json(fixtures.demoGitLog(query.get('workspacePath') ?? '', Number(query.get('skip') ?? 0), Number(query.get('limit') ?? 0)));
+      case '/v2/git/pull-request':
+        return json(fixtures.demoGitPullRequest(query.get('workspacePath') ?? ''));
       case '/v2/git/scan':
         return json(fixtures.demoGitScan(query.get('workspacePath') ?? ''));
       default:

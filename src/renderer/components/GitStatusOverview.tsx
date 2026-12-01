@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Chip } from '@/components/base/badges/chip';
+import { CommitTrail, type TrailCommit } from '@/components/application/commit-trail/commit-trail';
 import { Spinner } from '@/components/ui/spinner';
 import { cx } from '@/utils/cx';
 import {
@@ -35,18 +36,6 @@ function fileBadge(status: string): { code: string; key: MessageKey; color: Chip
   if (change === 'A' || change === 'C') return { code: 'A', key: 'git.fileAdded', color: 'lime' };
   if (change === 'R') return { code: 'R', key: 'git.fileRenamed', color: 'blue' };
   return { code: 'M', key: 'git.fileModified', color: 'yellow' };
-}
-
-const relativeUnits: [Intl.RelativeTimeFormatUnit, number][] = [
-  ['year', 31_536_000], ['month', 2_592_000], ['week', 604_800], ['day', 86_400], ['hour', 3_600], ['minute', 60],
-];
-function relativeTime(seconds: number, locale: string) {
-  const diff = seconds - Date.now() / 1000;
-  const format = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
-  for (const [unit, size] of relativeUnits) {
-    if (Math.abs(diff) >= size) return format.format(Math.round(diff / size), unit);
-  }
-  return format.format(Math.round(diff), 'second');
 }
 
 /** Small chip with an optional leading glyph. */
@@ -139,27 +128,28 @@ function RemoteChips({ status }: { status: GitStatusSummary }) {
   return <div className="flex items-center gap-3 text-caption-1-regular"><span className="text-text-secondary">{t('git.remoteLabel')}</span><div className="flex flex-wrap gap-1.5">{chips}</div></div>;
 }
 
-function CommitRow({ commit, head, last }: { commit: GitLogCommit; head: boolean; last: boolean }) {
-  const t = useT();
-  const locale = useLocale();
-  const unpushed = commit.pushed === false;
-  return <li className="relative flex items-start gap-2.5 rounded-lg px-1.5 py-1">
-    {last ? null : <span aria-hidden className="absolute top-5 -bottom-1.5 left-[0.9rem] w-0.5 rounded-full bg-background-tertiary-default" />}
-    <span aria-hidden className={cx('relative mt-1 size-3.5 shrink-0 rounded-full border-2', unpushed ? 'border-chart-8 bg-status-yellow-background' : 'border-foreground-icon-tertiary bg-background-primary-default')} />
-    <div className="min-w-0 flex-1">
-      <p className="truncate text-body-regular text-text-primary" title={commit.subject}>{commit.subject}</p>
-      <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-caption-1-regular text-text-secondary">
-        <span className="font-mono text-text-accent" title={commit.sha}>{commit.sha.slice(0, 7)}</span>
-        <span className="truncate" title={new Date(commit.authoredAt * 1000).toLocaleString(locale)}>{commit.authorName} · {relativeTime(commit.authoredAt, locale)}</span>
-        {unpushed ? <Tag color="yellow">{t('git.unpushed')}</Tag> : null}
-        {head ? <Tag>HEAD</Tag> : null}
-      </p>
-    </div>
-  </li>;
+/** `type(scope)!: subject` → the type as the trail's kind chip, the rest as the message. */
+const CONVENTIONAL_COMMIT = /^([a-z]+)(?:\(([^)]*)\))?!?:\s+(.+)$/i;
+const COMMIT_KINDS = ['feat', 'fix', 'refactor', 'perf', 'docs', 'test', 'chore', 'release', 'merge', 'style', 'build', 'ci', 'revert'];
+// Conventional-commit types read the same in every locale, so the chips show the type itself.
+const TRAIL_KINDS = Object.fromEntries(COMMIT_KINDS.map(kind => [kind, { label: kind }]));
+
+function trailCommit(commit: GitLogCommit, unpushedLabel: string): TrailCommit {
+  const match = CONVENTIONAL_COMMIT.exec(commit.subject);
+  const kind = match && COMMIT_KINDS.includes(match[1].toLowerCase()) ? match[1].toLowerCase() : undefined;
+  return {
+    id: commit.sha,
+    message: kind && match ? (match[2] ? `${match[2]}: ${match[3]}` : match[3]) : commit.subject,
+    kind,
+    author: { name: commit.authorName },
+    time: commit.authoredAt * 1000,
+    tag: commit.pushed === false ? unpushedLabel : undefined,
+  };
 }
 
-function CommitHistory({ overview }: { overview: GitOverview }) {
+function CommitHistory({ overview, branch }: { overview: GitOverview; branch: string | null }) {
   const t = useT();
+  const locale = useLocale();
   const { commits, loadMoreCommits } = overview;
   // Latest commit by default; each expand reveals up to GIT_LOG_PAGE_SIZE more. One page stays
   // loaded ahead so the button names exactly what it reveals. Collapsing keeps the loaded pages
@@ -185,12 +175,17 @@ function CommitHistory({ overview }: { overview: GitOverview }) {
   }
   // The count-free label covers a page still loading; clicking waits for it.
   const loadingMore = commits.loading && reveal?.count === undefined;
-  return <div>
-    <ol aria-label={t('git.commitHistory')}>
-      {visible.map((commit, index) => <CommitRow key={commit.sha} commit={commit} head={index === 0} last={index === visible.length - 1} />)}
-    </ol>
+  return <div className="space-y-1">
+    <CommitTrail commits={visible.map(commit => trailCommit(commit, t('git.unpushed')))} branch={branch ?? undefined}
+      hasMore={Boolean(reveal)} locale={locale} kinds={TRAIL_KINDS} maxHeight={360} labels={{
+        title: t('git.commitHistory'), empty: t('git.noCommits'), untitled: t('git.trailNoMessage'),
+        copy: t('git.copyHash'), copied: t('common.copied'), now: t('git.trailNow'),
+        file: t('git.trailFile'), branch: t('git.trailBranch'),
+        commits: count => t('git.trailCommits', { count }),
+        landed: (who, message) => t('git.trailLanded', { who, message }),
+      }} />
     {commits.error ? <SectionError error={commits.error} /> : null}
-    {reveal || visibleCount > 1 ? <div className="flex items-center gap-1 pt-1">
+    {reveal || visibleCount > 1 ? <div className="flex items-center gap-1">
       {reveal ? <button type="button" className={cx(QUIET_ACTION, 'text-text-accent')} disabled={loadingMore} aria-busy={loadingMore || undefined} onClick={() => void more()}>
         {loadingMore ? <Spinner size="sm" className="text-current" /> : <RiArrowDownSLine aria-hidden className="size-4" />}
         {reveal.count === undefined ? t('git.showEarlierCommitsUncounted') : t('git.showEarlierCommits', { count: reveal.count })}
@@ -268,7 +263,7 @@ export function GitStatusOverview({ overview, files, filesTruncated, onJump }: P
     <Section icon={<RiGitCommitLine className="size-3.5" />} title={t('git.sectionCommits')}
       action={<JumpButton label={t('git.jumpPushActions')} onPress={() => onJump('repository')} />}>
       <RemoteChips status={status} />
-      <CommitHistory overview={overview} />
+      <CommitHistory overview={overview} branch={status.branch} />
     </Section>
     <Section icon={<RiGitPullRequestLine className="size-3.5" />} title={t('git.sectionPullRequest')}
       action={<JumpButton label={pr ? t('git.jumpPrActions') : t('git.createPrTitle')} onPress={() => onJump('pull-requests')} />}>

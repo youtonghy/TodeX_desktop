@@ -18,7 +18,7 @@ import type { KanbanTask, WorkspaceRecord } from '@todex/protocol/todex';
 import type { UsageRecord } from '@todex/protocol/mobileParity';
 import type { AgentDesktopSettings } from '@todex/protocol/agentDesktop';
 import type { SshHostsResponse, SshKeysResponse } from '@todex/protocol/ssh';
-import type { GitScanResult, GitStatusSummary, GitWorkspaceSnapshot } from '../lib/gitWorkspace';
+import type { GitLogPage, GitPullRequestSnapshot, GitScanResult, GitStatusSummary, GitWorkspaceSnapshot } from '../lib/gitWorkspace';
 import type { ConversationRecord } from '../session/helpers';
 
 export const DEMO_SERVER_URL = 'http://127.0.0.1:7399';
@@ -654,6 +654,37 @@ export const demoGitStatus = (path: string): GitStatusSummary => ({
   upstream: 'origin/feat/checkout-schema',
   ahead: 2,
   behind: 0,
+});
+
+const demoGitCommits = [
+  { subject: 'feat(checkout): validate the card form with `schema.ts`', authorName: 'Claude', ago: 12 * MINUTE, pushed: false },
+  { subject: 'test: cover the checkout schema edge cases', authorName: 'Claude', ago: 40 * MINUTE, pushed: false },
+  { subject: 'fix: keep the coupon field when the cart reloads', authorName: 'Lin Yue', ago: 3 * HOUR, pushed: true },
+  { subject: 'refactor(checkout): split useCheckoutForm into steps', authorName: 'Lin Yue', ago: 5 * HOUR, pushed: true },
+  { subject: 'docs: describe the payment retry flow', authorName: 'Mara Ortiz', ago: DAY, pushed: true },
+  { subject: 'chore: bump the payments SDK', authorName: 'Mara Ortiz', ago: 2 * DAY, pushed: true },
+  { subject: 'Merge branch main into feat/checkout-schema', authorName: 'Lin Yue', ago: 3 * DAY, pushed: true },
+  { subject: 'perf: memoize the shipping rate lookup', authorName: 'Claude', ago: 4 * DAY, pushed: true },
+].map((commit, index) => ({
+  sha: `${(0x9c4e1a7 + index * 0x1f3b5).toString(16)}d2b8f06e5a3c91f47b0e6d2a8c5f13e9b`.slice(0, 40),
+  subject: commit.subject,
+  authorName: commit.authorName,
+  authoredAt: Math.floor((NOW - commit.ago) / 1000),
+  pushed: commit.pushed,
+}));
+
+export const demoGitLog = (path: string, skip: number, limit: number): GitLogPage => ({
+  repositoryPath: path,
+  initialized: true,
+  commits: demoGitCommits.slice(skip, skip + limit),
+  hasMore: skip + limit < demoGitCommits.length,
+});
+
+export const demoGitPullRequest = (path: string): GitPullRequestSnapshot => ({
+  repositoryPath: path,
+  initialized: true,
+  branch: 'feat/checkout-schema',
+  pullRequest: null,
 });
 
 export const demoGitScan = (path: string): GitScanResult => ({

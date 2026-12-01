@@ -116,6 +116,23 @@ for (const theme of ['light', 'dark'] as Theme[]) {
       await expect(page).toHaveScreenshot(`right-panel-${theme}.png`, { mask: volatile(page) });
     });
 
+    // The status tab's commit history is a BoardUI Commit Trail: the latest
+    // commit first, older ones revealed a page at a time, a commit opens in place.
+    test('git status commit trail', async ({ page, openDemo }) => {
+      await openDemo(theme);
+      await page.getByRole('button', { name: 'GitHub 操作' }).click();
+      const dialog = page.getByRole('dialog');
+      const trail = dialog.getByRole('list', { name: /提交记录/ });
+      await expect(trail.locator(':scope > li')).toHaveCount(1);
+      await settle(page);
+      await expect(dialog).toHaveScreenshot(`git-commit-trail-${theme}.png`);
+      await dialog.getByRole('button', { name: '显示更早的 5 个提交' }).click();
+      await expect(trail.locator(':scope > li')).toHaveCount(6);
+      await trail.getByRole('button', { name: /split useCheckoutForm/ }).click();
+      await settle(page);
+      await expect(dialog).toHaveScreenshot(`git-commit-trail-expanded-${theme}.png`);
+    });
+
     // The + menu offers a chat; picking it opens a new conversation beside
     // the main one that follows the main conversation live.
     test('side chat', async ({ page, openDemo }) => {
