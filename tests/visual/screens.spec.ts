@@ -133,6 +133,20 @@ for (const theme of ['light', 'dark'] as Theme[]) {
       await expect(dialog).toHaveScreenshot(`git-commit-trail-expanded-${theme}.png`);
     });
 
+    // The Git Diff tab shows the working-tree diff in a BoardUI code block:
+    // added and removed lines get tinted rows, hunk headers their own color.
+    test('git diff tab', async ({ page, openDemo }) => {
+      await openDemo(theme);
+      await page.getByRole('button', { name: '打开右侧面板' }).click();
+      await settle(page);
+      await page.getByRole('button', { name: '新建工作台标签' }).click();
+      await page.getByRole('menuitem', { name: 'Git Diff' }).click();
+      await expect(page.getByText('+++ b/src/checkout/schema.ts')).toBeVisible();
+      await page.mouse.move(0, 0);
+      await settle(page);
+      await expect(page).toHaveScreenshot(`workbench-git-diff-${theme}.png`, { mask: volatile(page) });
+    });
+
     // The + menu offers a chat; picking it opens a new conversation beside
     // the main one that follows the main conversation live.
     test('side chat', async ({ page, openDemo }) => {

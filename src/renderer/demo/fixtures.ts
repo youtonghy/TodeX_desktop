@@ -18,7 +18,7 @@ import type { KanbanTask, WorkspaceRecord } from '@todex/protocol/todex';
 import type { UsageRecord } from '@todex/protocol/mobileParity';
 import type { AgentDesktopSettings } from '@todex/protocol/agentDesktop';
 import type { SshHostsResponse, SshKeysResponse } from '@todex/protocol/ssh';
-import type { GitLogPage, GitPullRequestSnapshot, GitScanResult, GitStatusSummary, GitWorkspaceSnapshot } from '../lib/gitWorkspace';
+import type { GitLogPage, GitPullRequestSnapshot, GitScanResult, GitStatusSummary, GitWorkingTreeDiff, GitWorkspaceSnapshot } from '../lib/gitWorkspace';
 import type { ConversationRecord } from '../session/helpers';
 
 export const DEMO_SERVER_URL = 'http://127.0.0.1:7399';
@@ -703,6 +703,42 @@ export const demoGitScan = (path: string): GitScanResult => ({
       { path: 'src/checkout/PaymentForm.tsx', status: 'M', additions: 10, deletions: 14 },
     ],
   }],
+});
+
+// The working-tree diff the Git Diff pane shows: file headers, hunks, and
+// added and removed lines.
+export const demoGitDiff = (path: string): GitWorkingTreeDiff => ({
+  repositoryPath: path,
+  path: '',
+  truncated: false,
+  untracked: false,
+  base: '4f1c2a9d7e3b8c6a5f0e1d2c3b4a5968778695a4',
+  baseRef: 'upstream',
+  diff: [
+    'diff --git a/src/checkout/PaymentForm.tsx b/src/checkout/PaymentForm.tsx',
+    'index 7a1e3c2..b94d0f8 100644',
+    '--- a/src/checkout/PaymentForm.tsx',
+    '+++ b/src/checkout/PaymentForm.tsx',
+    '@@ -12,9 +12,7 @@ export function PaymentForm({ onSubmit }: PaymentFormProps) {',
+    '   const form = useCheckoutForm();',
+    '-  const [errors, setErrors] = useState<Record<string, string>>({});',
+    '-  const validate = (values: CheckoutValues) => setErrors(runRules(values));',
+    '+  const { errors, validate } = form;',
+    ' ',
+    '   return (',
+    '     <form onSubmit={form.handleSubmit(onSubmit)}>',
+    'diff --git a/src/checkout/schema.ts b/src/checkout/schema.ts',
+    'new file mode 100644',
+    'index 0000000..3d5e7a1',
+    '--- /dev/null',
+    '+++ b/src/checkout/schema.ts',
+    '@@ -0,0 +1,4 @@',
+    "+import { z } from 'zod';",
+    '+',
+    '+export const checkoutSchema = z.object({',
+    "+  cardNumber: z.string().regex(/^\\d{16}$/),",
+    '',
+  ].join('\n'),
 });
 
 export const demoKanbanTasks: KanbanTask[] = [

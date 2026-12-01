@@ -1140,6 +1140,8 @@ function route(request: SecureRequest): SecureResponse {
         return json(fixtures.demoGitPullRequest(query.get('workspacePath') ?? ''));
       case '/v2/git/scan':
         return json(fixtures.demoGitScan(query.get('workspacePath') ?? ''));
+      case '/v2/git/diff':
+        return json(fixtures.demoGitDiff(query.get('workspacePath') ?? ''));
       default:
         break;
     }

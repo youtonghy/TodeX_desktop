@@ -77,9 +77,6 @@ export function AsidePanel({ session, panel, slashCommand, onBack }: Props) {
         <ScrollArea className="min-h-0 flex-1" surface="secondary">
           <GitDiffText state={state} />
         </ScrollArea>
-        {state?.diff ? (
-          <Button className="mt-3" variant="secondary" onClick={() => void navigator.clipboard.writeText(state.diff)}>{t('common.copy')}</Button>
-        ) : null}
       </div>
     );
   }

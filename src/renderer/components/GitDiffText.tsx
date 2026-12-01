@@ -1,3 +1,4 @@
+import { CodeBlock } from '@/components/application/code-block/code-block';
 import { Spinner } from '@/components/ui/spinner';
 import { cx } from '@/utils/cx';
 import type { GitDiffState } from '../session/helpers';
@@ -23,7 +24,7 @@ export function GitDiffText({ state }: { state: GitDiffState | undefined }) {
       : state.baseRef === 'upstream' && sha ? t('aside.diffBaseUpstream', { sha })
         : state.baseRef === 'head' && sha ? t('aside.diffBaseHead', { sha })
           : '';
-  const showError = Boolean(state.error) && !state.diff;
+  const showError = Boolean(state.error);
   return (
     <div className="flex flex-col gap-2">
       {base || state.truncated ? (
@@ -31,9 +32,13 @@ export function GitDiffText({ state }: { state: GitDiffState | undefined }) {
           {[base, state.truncated ? t('aside.diffTruncated') : ''].filter(Boolean).join(' · ')}
         </p>
       ) : null}
-      <pre className={cx('whitespace-pre-wrap font-mono text-caption-1-regular', showError ? 'text-text-error-primary' : 'text-text-primary')}>
-        {state.diff || state.error || t('aside.noDiff')}
-      </pre>
+      {state.diff ? (
+        <CodeBlock code={state.diff} language="diff" />
+      ) : (
+        <p className={cx('text-caption-1-regular', showError ? 'text-text-error-primary' : 'text-text-secondary')}>
+          {state.error || t('aside.noDiff')}
+        </p>
+      )}
     </div>
   );
 }
