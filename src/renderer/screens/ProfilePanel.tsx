@@ -9,6 +9,7 @@ import { CHART_TONES } from '@/components/application/charts/chart-card';
 import { HeatmapChartCard, type HeatmapRange } from '@/components/application/charts/heatmap-chart-card';
 import type { ContributionCell } from '@/components/application/dashboard/contributions-card';
 import { ActivityRingsCard } from '@/components/application/medical/activity-rings-card';
+import { ModelUsage, type UsageCompany } from '@/components/application/model-usage/model-usage';
 import { Badge } from '@/components/base/badges/badge';
 import { Chip } from '@/components/base/badges/chip';
 import { Select, SelectItem } from '@/components/base/select/select';
@@ -209,11 +210,40 @@ function usageRanking(records: UsageRecord[], toneOf: (provider: string) => (typ
   ];
 }
 
+/** Tokens of the last `days` days as one bar per agent, a segment per model,
+ * in the agent's chart colour. */
+function modelUsageCompanies(
+  records: UsageRecord[],
+  today: Date,
+  days: number,
+  toneOf: (provider: string) => (typeof CHART_TONES)[number],
+): UsageCompany[] {
+  const start = daysBack(today, days)[0].getTime();
+  const agents = new Map<string, Map<string, number>>();
+  for (const record of records) {
+    const value = usageTotalTokens(record);
+    if (record.updatedAt < start || value <= 0) continue;
+    const byModel = agents.get(record.provider) ?? new Map<string, number>();
+    byModel.set(record.model, (byModel.get(record.model) ?? 0) + value);
+    agents.set(record.provider, byModel);
+  }
+  return [...agents]
+    .map(([provider, byModel]) => ({
+      id: provider,
+      name: titleCase(provider),
+      color: toneOf(provider).color,
+      models: [...byModel].map(([model, tokens]) => ({ id: model, name: modelName(model), usage: { tokens } })),
+    }))
+    .sort((a, b) => b.models.reduce((total, item) => total + (item.usage.tokens ?? 0), 0)
+      - a.models.reduce((total, item) => total + (item.usage.tokens ?? 0), 0));
+}
+
 /** The user's profile page, in place of the conversation: usage on the
  * BoardUI AI profile template and chart cards. The profile card carries the
  * totals and the activity heatmap; below it, 30-day goal rings beside the
  * active conversations per day, the daily token composition, usage by
- * weekday and hour, and the token share ranking of agents and models. */
+ * weekday and hour, the token share ranking of agents and models, and the
+ * last 30 days' tokens per agent and model. */
 export function ProfilePanel({ session }: Props) {
   const t = useT();
   const [provider, setProvider] = useState('all');
@@ -255,6 +285,7 @@ export function ProfilePanel({ session }: Props) {
   const composition = useMemo(() => compositionRanges(daily.composition, today), [daily, today]);
   const hours = useMemo(() => hourRanges(filtered, today), [filtered, today]);
   const ranking = useMemo(() => usageRanking(filtered, toneOf), [filtered, toneOf]);
+  const modelUsage = useMemo(() => modelUsageCompanies(filtered, today, 30, toneOf), [filtered, today, toneOf]);
 
   // Active conversations per day for the selected month.
   const month = new Date(today.getFullYear(), today.getMonth() + monthOffset, 1);
@@ -388,6 +419,10 @@ export function ProfilePanel({ session }: Props) {
             <EmptyState className="min-h-40" size="sm" icon={RiBarChartBoxLine} title={t('usage.emptyTitle')} description={t('usage.emptyHint')} />
           </section>
         )}
+
+        {modelUsage.length ? (
+          <ModelUsage companies={modelUsage} metrics={['tokens']} title={t('usage.last30Days')} />
+        ) : null}
       </div>
     </ScrollArea>
   );
