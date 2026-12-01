@@ -32,6 +32,7 @@ import {
 import { demoOfflineTransport, demoSecondTransport, demoTransport, installDemoFetch } from './transport';
 import { DEMO_MESH_DEVICE_SECRET, DEMO_MESH_NAS_ID, demoMesh } from './mesh';
 import { demoLocalBackend } from './localBackend';
+import { demoContainer } from './container';
 import { MESH_GROUPS_STORAGE_KEY, meshDeviceSecretKey } from '../session/meshGroups';
 
 export function installDemoMode(): boolean {
@@ -119,6 +120,12 @@ export function installDemoMode(): boolean {
   }
   // `localBackend=1`: Settings › Local backend with a running daemon.
   if (params.get('localBackend') === '1') bridge.localBackend = demoLocalBackend(bridge.localBackend);
+  // `container=prepare`: the demo backend is a TodeX container lacking Claude Code (see demo/transport).
+  if (params.get('container') === 'prepare') {
+    bridge.container = demoContainer(bridge.container);
+    // Container workspaces are always filed under the container's backend.
+    store.set(WORKSPACES_STORAGE_KEY, demoWorkspaces.map((workspace) => ({ ...workspace, backendConnectionId: 'default-backend' })));
+  }
   const theme = params.get('theme');
   if (theme === 'dark' || theme === 'light') {
     bridge.theme = { ...bridge.theme, shouldUseDark: async () => theme === 'dark', onUpdated: () => () => undefined };

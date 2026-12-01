@@ -1401,6 +1401,36 @@ test('settings: local backend keeps the host awake', async ({ page, openDemo }) 
   await expect(keepAwake).not.toBeChecked();
 });
 
+// A new TodeX container lacks Claude Code: the agent menu offers to install
+// it on the first send, and that send shows the install above the composer
+// while the message waits. Settings › TodeX Container holds the switch that
+// turns this off.
+test('container: the first send installs the agent', async ({ page, openDemo }) => {
+  await openDemo('light', 'backends=2&container=prepare');
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await settingsSection(page, 'TodeX Container').click();
+  const autoSync = page.getByRole('switch', { name: '发起对话时复制 agent 配置' });
+  await expect(autoSync).toBeChecked();
+  await autoSync.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+  await expect(page.getByRole('dialog')).toHaveScreenshot('container-settings-auto-sync-light.png', { mask: volatile(page) });
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: '新建对话' }).click();
+  await page.getByRole('button', { name: '选择 Agent' }).click();
+  const claude = page.getByRole('option', { name: 'Claude Code' });
+  await expect(claude).toContainText('首次发送时在容器中安装');
+  await page.mouse.move(0, 0);
+  await expect(page.getByRole('listbox', { name: '选择 Agent' })).toHaveScreenshot('container-agent-installable-light.png');
+  await claude.click();
+  const composer = page.getByRole('textbox', { name: '消息输入' });
+  await composer.fill('给结账页加上地址校验');
+  await composer.press('Enter');
+  await expect(page.getByRole('status').filter({ hasText: '正在容器中安装 Claude Code' })).toBeVisible();
+  await page.mouse.move(0, 0);
+  await settle(page);
+  await expect(page).toHaveScreenshot('container-first-send-installing-light.png', { mask: volatile(page) });
+});
+
 // A conversation longer than one history window opens with only its newest
 // turns loaded; the turn outline still lists every turn, and picking the
 // first one pages its history in and scrolls to it.

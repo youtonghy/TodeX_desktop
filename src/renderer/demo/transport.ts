@@ -38,6 +38,13 @@ function demoClaudeRegionMode() {
   return new URLSearchParams(window.location.search).get('claude-region');
 }
 
+// `container=prepare`: the demo backend is a TodeX container that lacks
+// Claude Code and installs it on a first send; the install never finishes,
+// so the composer keeps showing it.
+function demoContainerPrepare() {
+  return new URLSearchParams(window.location.search).get('container') === 'prepare';
+}
+
 const journals = new Map<string, Journal>(
   [...fixtures.demoJournals, fixtures.demoPrivateJournal,
     ...(new URLSearchParams(window.location.search).has('turn-outline') ? [fixtures.demoLongJournal()] : [])].map((journal) => [journal.manifest.id, { manifest: { ...journal.manifest }, events: [...journal.events] }]),
@@ -1053,6 +1060,11 @@ function route(request: SecureRequest): SecureResponse {
       case '/v2/version':
         return json({ name: 'todex-agentd', version: demoBackendVersion, data_dir: '/home/demo/.todex-agent', workspace_root: fixtures.DEMO_ROOT, scratch_workspace_root: '/home/demo/.todex-agent/workspace', mesh: 1, meshHub: true, checkpoints: 1 });
       case '/v2/providers':
+        if (demoContainerPrepare()) {
+          return json({ providers: fixtures.demoProviders.map(provider => provider.id === 'claude-code'
+            ? { ...provider, available: false, unavailableReason: 'claude is not installed' }
+            : provider) });
+        }
         return json({ providers: demoClaudeRegionMode() === 'legacy'
           ? fixtures.demoProviders.map(provider => provider.id === 'claude-code'
             ? { ...provider, capabilities: { ...provider.capabilities, claudeRegionPreflight: undefined } }
@@ -1080,6 +1092,11 @@ function route(request: SecureRequest): SecureResponse {
       case '/v2/providers/quota':
         return json(fixtures.demoQuota);
       case '/v2/providers/versions':
+        if (demoContainerPrepare()) {
+          return json({ ...fixtures.demoCliVersions, clis: fixtures.demoCliVersions.clis.map(cli => cli.id === 'claude-code'
+            ? { ...cli, installed: false, currentVersion: undefined, status: 'notInstalled' }
+            : cli) });
+        }
         return json(fixtures.demoCliVersions);
       case '/v2/agent-providers':
         return json(fixtures.demoAgentProviders);
@@ -1372,7 +1389,13 @@ function route(request: SecureRequest): SecureResponse {
     }
     return json(agentDesktop);
   }
+  if (demoContainerPrepare() && /^\/v2\/providers\/upgrades\/[^/]+$/.test(path)) {
+    return json({ id: path.split('/').pop(), provider: 'claude-code', action: 'install', status: 'running', startedAt: now });
+  }
   const cli = path.match(/^\/v2\/providers\/([^/]+)\/(upgrade|install)$/);
+  if (cli && demoContainerPrepare()) {
+    return json({ id: 'op-demo-install', provider: cli[1], action: cli[2], status: 'running', startedAt: now });
+  }
   if (cli) {
     return json({ id: `op-${Date.now()}`, provider: cli[1], action: cli[2], status: 'succeeded', startedAt: now, finishedAt: now });
   }
@@ -2018,6 +2041,9 @@ function secondRoute(request: SecureRequest): SecureResponse {
   const provider = (readQuery(request, url).get('provider') ?? 'claude-code') as ProviderKind;
   if (method === 'GET') {
     if (path === '/v2/agent-providers/claude-code/export') return demoProviderExport('claude-code', ['team-gateway']);
+    // The host side of `container=prepare` has every agent.
+    if (path === '/v2/providers') return json({ providers: fixtures.demoProviders });
+    if (path === '/v2/providers/versions') return json(fixtures.demoCliVersions);
     if (path === '/v2/history/cleanup-policy') {
       const current = demoCleanupPolicy();
       return json({ ...current, policy: { ...current.policy, enabled: !current.policy.enabled } });
