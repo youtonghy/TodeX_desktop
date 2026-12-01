@@ -193,3 +193,22 @@ export function buildGitFailurePrompt(
     t('git.failureGuidance'),
   ].join('\n');
 }
+
+/** Hands one issue or one failed Actions run from the Git menu's lists to the Agent. */
+export function buildGitHubItemPrompt(
+  item: { kind: 'issue'; number: number; title: string; url: string }
+    | { kind: 'run'; id: number; runNumber: number; workflow: string; title: string; branch: string; headSha: string; url: string },
+  context: { workspacePath: string; workspaceName?: string },
+): string {
+  if (!context.workspacePath.trim()) throw new Error(t('git.needWorkspacePath'));
+  const workspaceName = context.workspaceName?.trim();
+  const scope = [
+    ...(workspaceName ? [t('git.promptWorkspaceName', { name: JSON.stringify(workspaceName) })] : []),
+    t('git.promptWorkspacePath', { path: JSON.stringify(context.workspacePath) }),
+  ].join('\n');
+  const request = item.kind === 'issue'
+    ? t('git.issuePrompt', { number: item.number, title: item.title, url: item.url })
+    : t('git.runPrompt', { workflow: item.workflow, run: item.runNumber, title: item.title, branch: item.branch,
+      sha: item.headSha.slice(0, 12), url: item.url, id: item.id });
+  return `${scope}\n\n${request}`;
+}

@@ -133,6 +133,28 @@ for (const theme of ['light', 'dark'] as Theme[]) {
       await expect(dialog).toHaveScreenshot(`git-commit-trail-expanded-${theme}.png`);
     });
 
+    // The Git menu's PR, Issue and CI tabs list the repository's GitHub items;
+    // the status tab's CI line summarizes the latest commit's runs and opens CI.
+    test('git github tabs', async ({ page, openDemo }) => {
+      await openDemo(theme);
+      await page.getByRole('button', { name: 'GitHub 操作' }).click();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByRole('button', { name: /查看 CI: 1 个失败/ }).click();
+      const panel = dialog.getByRole('tabpanel');
+      await expect(panel.getByRole('button', { name: '让 Agent 修复' })).toBeVisible();
+      await settle(page);
+      await expect(dialog).toHaveScreenshot(`git-ci-${theme}.png`);
+      await dialog.getByRole('tab', { name: /^PR/ }).click();
+      await expect(panel.getByRole('link', { name: /Cache shipping rates/ })).toBeVisible();
+      await settle(page);
+      await expect(dialog).toHaveScreenshot(`git-pull-requests-${theme}.png`);
+      await dialog.getByRole('tab', { name: /^Issue/ }).click();
+      await panel.getByRole('radio', { name: '全部' }).or(panel.getByRole('button', { name: '全部' })).click();
+      await expect(panel.getByRole('link', { name: 'Support IE 11' })).toBeVisible();
+      await settle(page);
+      await expect(dialog).toHaveScreenshot(`git-issues-${theme}.png`);
+    });
+
     // The Git Diff tab shows the working-tree diff in a BoardUI code block:
     // added and removed lines get tinted rows, hunk headers their own color.
     test('git diff tab', async ({ page, openDemo }) => {

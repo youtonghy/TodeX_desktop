@@ -30,7 +30,7 @@ function sleep(ms: number, signal: AbortSignal) {
   });
 }
 
-async function retryWhenBusy<T>(read: () => Promise<T>, signal: AbortSignal): Promise<T> {
+export async function retryWhenBusy<T>(read: () => Promise<T>, signal: AbortSignal): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
       return await read();

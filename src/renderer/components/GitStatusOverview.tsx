@@ -1,12 +1,12 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { Chip } from '@/components/base/badges/chip';
 import { CommitTrail, type TrailCommit } from '@/components/application/commit-trail/commit-trail';
-import { Spinner } from '@/components/ui/spinner';
+import { Spinner, SpinnerIcon } from '@/components/ui/spinner';
 import { cx } from '@/utils/cx';
 import {
   IconArrowDownLine, IconArrowDownSLine, IconArrowRightSLine, IconArrowUpLine, IconArrowUpSLine, IconCheckLine,
   IconExternalLinkLine, IconFileEditLine, IconFolderAddLine, IconGitBranchLine, IconGitCommitLine, IconGitPullRequestLine,
-  IconLockLine, IconStackLine,
+  IconCloseLine, IconLockLine, IconStackLine,
 } from '@/components/foundations/icons/icons';
 import { externalHttpUrl, type GitLogCommit, type GitPullRequest, type GitRepositoryFile, type GitStatusSummary } from '../lib/gitWorkspace';
 import { type GitOverview } from '../session/useGitOverview';
@@ -20,6 +20,9 @@ type Props = {
   filesTruncated: boolean;
   /** Opens the actions tab at the given action group. */
   onJump: (groupId: string) => void;
+  /** Actions runs on the latest commit; `null` when there are none or they could not be read. */
+  ci?: { failing: number; running: number } | null;
+  onOpenTab?: (tab: 'pull-requests' | 'runs') => void;
 };
 
 const VISIBLE_FILES = 5;
@@ -126,6 +129,22 @@ function RemoteChips({ status }: { status: GitStatusSummary }) {
   }
   if (!chips.length) return null;
   return <div className="flex items-center gap-3 text-caption-1-regular"><span className="text-text-secondary">{t('git.remoteLabel')}</span><div className="flex flex-wrap gap-1.5">{chips}</div></div>;
+}
+
+/** The latest commit's Actions runs as one chip that opens the CI tab. */
+function CiLine({ ci, onOpen }: { ci: { failing: number; running: number }; onOpen?: () => void }) {
+  const t = useT();
+  const [color, Icon, label]: [ChipColor, ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" | "false" }>, string] = ci.failing
+    ? ['rose', IconCloseLine, t('git.ciFailing', { count: ci.failing })]
+    : ci.running ? ['yellow', SpinnerIcon, t('git.ciRunning', { count: ci.running })]
+    : ['lime', IconCheckLine, t('git.ciPassing')];
+  return <div className="flex items-center gap-3 text-caption-1-regular">
+    <span className="text-text-secondary">{t('git.ciLabel')}</span>
+    <button type="button" aria-label={`${t('git.ciOpenTab')}: ${label}`} disabled={!onOpen} onClick={onOpen}
+      className="cursor-pointer rounded-md outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring disabled:cursor-default">
+      <Tag color={color}><Icon aria-hidden className="size-3" />{label}<IconArrowRightSLine aria-hidden className="size-3" /></Tag>
+    </button>
+  </div>;
 }
 
 /** `type(scope)!: subject` → the type as the trail's kind chip, the rest as the message. */
@@ -236,7 +255,7 @@ function PullRequestCard({ pr }: { pr: GitPullRequest }) {
 }
 
 /** Read-only first tab of the Git menu: changes, commits, PR, branches and worktrees. */
-export function GitStatusOverview({ overview, files, filesTruncated, onJump }: Props) {
+export function GitStatusOverview({ overview, files, filesTruncated, onJump, ci, onOpenTab }: Props) {
   const t = useT();
   const status = overview.status.data;
   if (!status) {
@@ -265,10 +284,14 @@ export function GitStatusOverview({ overview, files, filesTruncated, onJump }: P
     <Section icon={<IconGitCommitLine className="size-3.5" />} title={t('git.sectionCommits')}
       action={<JumpButton label={t('git.jumpPushActions')} onPress={() => onJump('repository')} />}>
       <RemoteChips status={status} />
+      {ci ? <CiLine ci={ci} onOpen={onOpenTab ? () => onOpenTab('runs') : undefined} /> : null}
       <CommitHistory overview={overview} branch={status.branch} />
     </Section>
     <Section icon={<IconGitPullRequestLine className="size-3.5" />} title={t('git.sectionPullRequest')}
-      action={<JumpButton label={pr ? t('git.jumpPrActions') : t('git.createPrTitle')} onPress={() => onJump('pull-requests')} />}>
+      action={<div className="flex items-center">
+        {onOpenTab ? <JumpButton label={t('git.viewAllPrs')} onPress={() => onOpenTab('pull-requests')} /> : null}
+        <JumpButton label={pr ? t('git.jumpPrActions') : t('git.createPrTitle')} onPress={() => onJump('pull-requests')} />
+      </div>}>
       {pr ? <PullRequestCard pr={pr} />
         : overview.pullRequest.error ? <SectionError error={overview.pullRequest.error} />
         : prSnapshot ? <p className="text-caption-1-regular text-text-tertiary">{prSnapshot.branch ? t('git.noPrOnBranch', { branch: prSnapshot.branch }) : t('git.noPrDetached')}</p>

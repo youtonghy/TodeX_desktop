@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Autocomplete, Button as AriaButton, MenuItem as AriaMenuItem, SearchField, useFilter } from 'react-aria-components';
 import { IconArrowRightLine, IconArrowUpLine, IconCloseLine, IconExternalLinkLine, IconFlashlightLine, IconGitBranchLine, IconGitCommitLine, IconGitMergeLine,
-  IconGitPullRequestLine, IconGithubLine, IconPulseLine, IconSearchLine, IconStackLine, IconUploadCloud2Line } from '@/components/foundations/icons/icons';
+  IconFocus3Line, IconGitPullRequestLine, IconGithubLine, IconPlayCircleLine, IconPulseLine, IconSearchLine, IconStackLine, IconUploadCloud2Line } from '@/components/foundations/icons/icons';
 import { Chip } from '@/components/base/badges/chip';
 import { Button, ButtonLink } from '@/components/base/buttons/button';
 import { Checkbox } from '@/components/base/checkbox/checkbox';
@@ -20,17 +20,20 @@ import { cx } from '@/utils/cx';
 import { providerDisplayName } from '@todex/protocol/v2';
 import { filesWorkspaceForConversation } from '../session/helpers';
 import type { TodeXSession } from '../session/useTodeXSession';
-import { buildGitAgentPrompt, buildGitFailurePrompt, gitAgentActionGroups, type GitAgentActionId } from '../session/gitAgentActions';
-import { externalHttpUrl, GitWorkspaceError, readGitPullRequest, readGitWorkspace, runGitWorkspaceOperation, type GitPullRequestMethod, type GitPullRequestSnapshot, type GitWorkspaceOperation, type GitWorkspaceSnapshot } from '../lib/gitWorkspace';
+import { buildGitAgentPrompt, buildGitFailurePrompt, buildGitHubItemPrompt, gitAgentActionGroups, type GitAgentActionId } from '../session/gitAgentActions';
+import { externalHttpUrl, GitWorkspaceError, readGitPullRequest, type GitHubIssueItem, type GitHubListState, type GitHubRunItem, readGitWorkspace, runGitWorkspaceOperation, type GitPullRequestMethod, type GitPullRequestSnapshot, type GitWorkspaceOperation, type GitWorkspaceSnapshot } from '../lib/gitWorkspace';
 import { useConversationGitStatus } from './useConversationGitStatus';
 import { GitStatusOverview } from './GitStatusOverview';
 import { useGitOverview } from '../session/useGitOverview';
+import { useGitHubList } from '../session/useGitHubList';
+import { GitIssuesPanel, GitPullRequestsPanel, GitRunsPanel, runFailed } from './GitHubListPanels';
 import { ProviderIcon } from './ProviderIcon';
 import { useNoticeToast } from './useNoticeToast';
 import { useT, type MessageKey } from '../i18n';
 
 type Props = { session: TodeXSession; isOpen: boolean; onOpenChange: (open: boolean) => void };
-type MenuTab = 'status' | 'operations';
+type MenuTab = 'status' | 'pull-requests' | 'issues' | 'runs' | 'operations';
+const menuTabs: readonly MenuTab[] = ['status', 'pull-requests', 'issues', 'runs', 'operations'];
 const groupIcons = { repository: IconGitCommitLine, branches: IconGitBranchLine, worktrees: IconStackLine,
   collaboration: IconGitMergeLine };
 const prViewActions = new Set<GitAgentActionId>(['view-pr', 'close-pr', 'reopen-pr', 'draft-pr', 'ready-pr',
@@ -52,7 +55,7 @@ const GROUP_CARD = 'rounded-2xl bg-background-secondary-default p-3';
 
 export function GitActionsModal({ session, isOpen, onOpenChange }: Props) {
   const t = useT();
-  const [sending, setSending] = useState<GitAgentActionId | null>(null);
+  const [sending, setSending] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [view, setView] = useState<GitAgentActionId | null>(null);
   const [snapshot, setSnapshot] = useState<GitWorkspaceSnapshot | null>(null);
@@ -71,6 +74,10 @@ export function GitActionsModal({ session, isOpen, onOpenChange }: Props) {
   const [failure, setFailure] = useState<{ id: GitAgentActionId; operation?: unknown; error: string; unknown: boolean } | null>(null);
   const [tab, setTab] = useState<MenuTab>('status');
   const [jumpGroup, setJumpGroup] = useState<string | null>(null);
+  const [prState, setPrState] = useState<GitHubListState>('open');
+  const [issueState, setIssueState] = useState<GitHubListState>('open');
+  const [runScope, setRunScope] = useState<'branch' | 'all'>('branch');
+  const [openCount, setOpenCount] = useState(0);
   const outcomeUnknown = useRef(false);
   const generation = useRef(0);
   const opsListRef = useRef<HTMLDivElement>(null);
@@ -79,6 +86,8 @@ export function GitActionsModal({ session, isOpen, onOpenChange }: Props) {
     generation.current++;
     setView(null); setSnapshot(null); setPr(null); setConfirming(null); setError(''); setFailure(null); setOutput(''); setRemovePath('');
     setTab('status'); setJumpGroup(null);
+    setPrState('open'); setIssueState('open'); setRunScope('branch');
+    if (isOpen) setOpenCount(count => count + 1);
     outcomeUnknown.current = false;
     return () => { generation.current++; };
   }, [isOpen, session.activeConversation?.id, session.activeBackendConnectionId, session.settings?.serverUrl]);
@@ -89,6 +98,21 @@ export function GitActionsModal({ session, isOpen, onOpenChange }: Props) {
   const repoPath = git.selectedPath || workspace?.path || '';
   // Reloads whenever the menu (re)appears, including after returning from an action view.
   const overview = useGitOverview({ settings: session.settings, repoPath, enabled: isOpen && !view && git.connected });
+  // GitHub lists load the first time their tab is shown in this opening of the dialog.
+  const listsEnabled = isOpen && !view && git.connected && Boolean(overview.status.data?.initialized);
+  const branch = overview.status.data?.branch ?? '';
+  const pullRequests = useGitHubList({ settings: session.settings, repoPath, kind: 'pull-requests', reloadKey: openCount,
+    enabled: listsEnabled && tab === 'pull-requests', filter: { state: prState } });
+  const issues = useGitHubList({ settings: session.settings, repoPath, kind: 'issues', reloadKey: openCount,
+    enabled: listsEnabled && tab === 'issues', filter: { state: issueState } });
+  const runs = useGitHubList({ settings: session.settings, repoPath, kind: 'runs', reloadKey: openCount,
+    enabled: listsEnabled && tab === 'runs', filter: { branch: runScope === 'branch' ? branch : undefined } });
+  // The status tab's CI line covers the latest commit; it waits for the overview's
+  // own reads (which end with the PR lookup) so it never competes for a read slot.
+  const headSha = overview.commits.items[0]?.sha;
+  const overviewSettled = Boolean(overview.pullRequest.data || overview.pullRequest.error);
+  const headRuns = useGitHubList({ settings: session.settings, repoPath, kind: 'runs', reloadKey: openCount,
+    enabled: listsEnabled && tab === 'status' && overviewSettled && Boolean(headSha), filter: { headSha } });
   useEffect(() => {
     if (tab !== 'operations' || !jumpGroup) return;
     const firstAction = gitAgentActionGroups.find(group => group.id === jumpGroup)?.actions[0]?.id;
@@ -114,15 +138,16 @@ export function GitActionsModal({ session, isOpen, onOpenChange }: Props) {
   const writingBlocked = unavailable || Boolean(conversation && (session.thinkingConversations?.[conversation.id] || session.submissionStatusByConversation[conversation.id]));
   const allActions = gitAgentActionGroups.flatMap(group => group.actions);
 
-  const send = async (id: GitAgentActionId, failed = false) => {
+  const send = (id: GitAgentActionId, failed = false) => deliver(id, context => failed && failure
+    ? buildGitFailurePrompt(id, context, failure) : buildGitAgentPrompt(id, context));
+  const sendGitHubItem = (key: string, item: Parameters<typeof buildGitHubItemPrompt>[0]) => deliver(key, context => buildGitHubItemPrompt(item, context));
+  const deliver = async (key: string, prompt: (context: { workspacePath: string; workspaceName?: string }) => string) => {
     if (sendingRef.current || unavailable || !conversation || !workspace) return;
     sendingRef.current = true;
-    setSending(id);
+    setSending(key);
     setError('');
     try {
-      const outcome = await session.sendAgentMessage(failed && failure ? buildGitFailurePrompt(id, { workspacePath: repoPath, workspaceName: workspace.name }, failure) : buildGitAgentPrompt(id, {
-        workspacePath: repoPath, workspaceName: workspace.name,
-      }), conversation.id);
+      const outcome = await session.sendAgentMessage(prompt({ workspacePath: repoPath, workspaceName: workspace.name }), conversation.id);
       if (!outcome) {
         setError(t('git.sendUnconfirmed'));
         return;
@@ -346,7 +371,23 @@ export function GitActionsModal({ session, isOpen, onOpenChange }: Props) {
   const disabledKeys = allActions.filter(action => unavailable || sending || (writingBlocked && (action.id === 'init' || action.id === 'push'))).map(action => action.id);
   const changedFiles = overview.status.data?.changedFiles;
   const selectedRepo = git.repoOptions.find(repo => repo.path === repoPath);
-  // One fixed height for both tabs; the scrolling area of the active tab takes what the header leaves.
+  const currentPr = overview.pullRequest.data?.pullRequest ?? null;
+  // A tab count only from a fully loaded open list: no request just for a badge.
+  const loadedOpenCount = (list: { items: unknown[]; hasMore: boolean; initialized: boolean | null }, state: GitHubListState) =>
+    state === 'open' && list.initialized && !list.hasMore && list.items.length ? list.items.length : undefined;
+  const prCount = loadedOpenCount(pullRequests, prState);
+  const issueCount = loadedOpenCount(issues, issueState);
+  const headRunList = headRuns.initialized && !headRuns.error ? headRuns.items : null;
+  const ci = headRunList?.length ? {
+    failing: headRunList.filter(runFailed).length,
+    running: headRunList.filter(run => run.status !== 'completed').length,
+  } : null;
+  const agentBlocked = unavailable || Boolean(sending);
+  const handIssue = (issue: GitHubIssueItem) => void sendGitHubItem(`issue-${issue.number}`,
+    { kind: 'issue', number: issue.number, title: issue.title, url: issue.url });
+  const fixRun = (run: GitHubRunItem) => void sendGitHubItem(`run-${run.id}`, { kind: 'run', id: run.id, runNumber: run.runNumber,
+    workflow: run.workflow, title: run.title, branch: run.branch, headSha: run.headSha, url: run.url });
+  // One fixed height for every tab; the scrolling area of the active tab takes what the header leaves.
   return <Modal isOpen={isOpen} onOpenChange={onOpenChange} aria-label={t('git.operations')} hideCloseButton size="xl"
     className="h-[min(46rem,88dvh)] max-h-[88dvh]" bodyClassName="flex flex-col overflow-y-hidden p-0">
     <div className="flex shrink-0 items-start justify-between gap-4 px-6 pt-6 pb-3">
@@ -374,18 +415,31 @@ export function GitActionsModal({ session, isOpen, onOpenChange }: Props) {
       </div>
       <ModalCloseButton label={t('git.closeOperations')} onPress={() => onOpenChange(false)} />
     </div>
-    <Tabs selectedKey={tab} onSelectionChange={key => setTab(key === 'operations' ? 'operations' : 'status')} className="min-h-0 flex-1 gap-0">
+    <Tabs selectedKey={tab} onSelectionChange={key => setTab(menuTabs.find(item => item === key) ?? 'status')} className="min-h-0 flex-1 gap-0">
       <div className="shrink-0 px-6 pb-2">
         <TabList aria-label={t('git.pagesLabel')}>
           <Tab id="status" icon={IconPulseLine} count={changedFiles ? <span className="tabular-nums">{changedFiles}</span> : undefined}>{t('git.tabStatus')}</Tab>
+          <Tab id="pull-requests" icon={IconGitPullRequestLine} count={prCount ? <span className="tabular-nums">{prCount}</span> : undefined}>{t('git.tabPullRequests')}</Tab>
+          <Tab id="issues" icon={IconFocus3Line} count={issueCount ? <span className="tabular-nums">{issueCount}</span> : undefined}>{t('git.tabIssues')}</Tab>
+          <Tab id="runs" icon={IconPlayCircleLine}>{t('git.tabCi')}</Tab>
           <Tab id="operations" icon={IconFlashlightLine}>{t('git.tabOperations')}</Tab>
         </TabList>
       </div>
       <TabPanel id="status" className="flex min-h-0 flex-1 flex-col">
         <ScrollArea className="min-h-0 flex-1" contentClassName="px-6 pb-4" surface="full">
           <GitStatusOverview key={repoPath} overview={overview} files={git.files} filesTruncated={git.filesTruncated}
+            ci={ci} onOpenTab={next => setTab(next)}
             onJump={group => { setTab('operations'); setJumpGroup(group); }} />
         </ScrollArea>
+      </TabPanel>
+      <TabPanel id="pull-requests" className="flex min-h-0 flex-1 flex-col">
+        <GitPullRequestsPanel list={pullRequests} state={prState} onStateChange={setPrState} currentNumber={currentPr?.number} />
+      </TabPanel>
+      <TabPanel id="issues" className="flex min-h-0 flex-1 flex-col">
+        <GitIssuesPanel list={issues} state={issueState} onStateChange={setIssueState} onAgent={handIssue} agentDisabled={agentBlocked} />
+      </TabPanel>
+      <TabPanel id="runs" className="flex min-h-0 flex-1 flex-col">
+        <GitRunsPanel list={runs} scope={runScope} onScopeChange={setRunScope} branch={branch} onAgent={fixRun} agentDisabled={agentBlocked} />
       </TabPanel>
       <TabPanel id="operations" className="flex min-h-0 flex-1 flex-col">
         <div className="flex shrink-0 items-center gap-2 px-6 pb-2 text-caption-1-regular text-text-secondary">

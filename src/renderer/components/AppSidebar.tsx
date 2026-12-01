@@ -20,7 +20,7 @@ import { Announcement } from '@/components/base/announcement/announcement';
 import { TreeView, TreeViewItem } from '@/components/base/tree-view/tree-view';
 import { NotificationCenter, type NotificationCenterItem } from '@/components/application/notification-center/notification-center';
 import { markAllNotificationsRead, markNotificationRead, useNotificationFeed } from '../session/notificationFeed';
-import { getLocale, translate } from '../i18n';
+import { relativeTime } from '../lib/relativeTime';
 import { DashboardTeamMenu } from '@/components/application/dashboard/dashboard-team-menu';
 import {
   DashboardUserMenu,
@@ -371,17 +371,6 @@ function SearchSnippet({ snippet, query }: { snippet: string; query: string }) {
 
 const DOCS_URL = 'https://todex.dev/docs';
 
-/** "5 分钟前" / "2 hours ago"; a minute or less reads as just now. */
-function relativeTime(at: number): string {
-  const seconds = Math.round((at - Date.now()) / 1000);
-  if (seconds > -60) return translate(getLocale(), 'notify.justNow');
-  const format = new Intl.RelativeTimeFormat(getLocale(), { numeric: 'auto' });
-  const minutes = Math.round(seconds / 60);
-  if (minutes > -60) return format.format(minutes, 'minute');
-  const hours = Math.round(minutes / 60);
-  if (hours > -24) return format.format(hours, 'hour');
-  return format.format(Math.round(hours / 24), 'day');
-}
 const DOCS_DISMISSED_KEY = 'todex.sidebar.docsDismissed';
 
 /** Whether a sidebar workspace row is one of the per-backend None rows. */

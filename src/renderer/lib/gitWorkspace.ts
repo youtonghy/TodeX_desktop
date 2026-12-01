@@ -278,3 +278,80 @@ export function gitDiffUnsupported(error: unknown): boolean {
   return error instanceof GitWorkspaceError
     && isGitDiffPathRequired({ status: error.status, code: error.code, message: error.message });
 }
+
+export type GitHubListKind = 'pull-requests' | 'issues' | 'runs';
+export type GitHubListState = 'open' | 'closed' | 'all';
+
+export interface GitHubLabel {
+  name: string;
+  /** Six hex digits without `#`; empty when GitHub sent none. */
+  color: string;
+}
+
+export interface GitHubPullRequestItem {
+  number: number;
+  title: string;
+  url: string;
+  state: 'open' | 'closed' | 'merged' | string;
+  draft: boolean;
+  author: string;
+  headRef: string;
+  baseRef: string;
+  updatedAt: string;
+  comments: number;
+  labels: GitHubLabel[];
+  reviewDecision?: 'approved' | 'changes_requested' | 'review_required' | string;
+  checks?: 'success' | 'failure' | 'pending' | 'error' | 'expected' | string;
+}
+
+export interface GitHubIssueItem {
+  number: number;
+  title: string;
+  url: string;
+  state: 'open' | 'closed' | string;
+  stateReason?: 'completed' | 'not_planned' | 'reopened' | 'duplicate' | string;
+  author: string;
+  updatedAt: string;
+  comments: number;
+  labels: GitHubLabel[];
+}
+
+export interface GitHubRunItem {
+  id: number;
+  runNumber: number;
+  workflow: string;
+  title: string;
+  event: string;
+  branch: string;
+  headSha: string;
+  status: 'queued' | 'in_progress' | 'completed' | 'waiting' | 'requested' | 'pending' | string;
+  conclusion?: 'success' | 'failure' | 'cancelled' | 'skipped' | 'timed_out' | 'action_required' | 'neutral' | 'stale' | string;
+  url: string;
+  createdAt: string;
+  updatedAt: string;
+  startedAt?: string;
+}
+
+export type GitHubListItem<K extends GitHubListKind> = K extends 'pull-requests' ? GitHubPullRequestItem
+  : K extends 'issues' ? GitHubIssueItem : GitHubRunItem;
+
+export interface GitHubListPage<K extends GitHubListKind> {
+  repositoryPath: string;
+  initialized: boolean;
+  /** `host/owner/repo`; empty when the folder is not a repository. */
+  repository: string;
+  branch: string;
+  items: GitHubListItem<K>[];
+  nextCursor?: string;
+}
+
+export type GitHubListFilter = { state?: GitHubListState; branch?: string; headSha?: string; cursor?: string };
+
+/** One page of the repository's PRs, issues or Actions runs (GET /v2/git/{kind}). */
+export function readGitHubList<K extends GitHubListKind>(settings: ConnectionSettings, workspacePath: string, kind: K,
+  filter: GitHubListFilter = {}, signal?: AbortSignal): Promise<GitHubListPage<K>> {
+  const url = new URL(buildHttpUrl(settings.serverUrl, `/v2/git/${kind}`));
+  url.searchParams.set('workspacePath', workspacePath);
+  for (const [key, value] of Object.entries(filter)) if (value) url.searchParams.set(key, value);
+  return request(settings, url.toString(), undefined, undefined, signal);
+}

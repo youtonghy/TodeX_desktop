@@ -18,7 +18,7 @@ import type { KanbanTask, WorkspaceRecord } from '@todex/protocol/todex';
 import type { UsageRecord } from '@todex/protocol/mobileParity';
 import type { AgentDesktopSettings } from '@todex/protocol/agentDesktop';
 import type { SshHostsResponse, SshKeysResponse } from '@todex/protocol/ssh';
-import type { GitLogPage, GitPullRequestSnapshot, GitScanResult, GitStatusSummary, GitWorkingTreeDiff, GitWorkspaceSnapshot } from '../lib/gitWorkspace';
+import type { GitHubIssueItem, GitHubListPage, GitHubPullRequestItem, GitHubRunItem, GitLogPage, GitPullRequestSnapshot, GitScanResult, GitStatusSummary, GitWorkingTreeDiff, GitWorkspaceSnapshot } from '../lib/gitWorkspace';
 import type { ConversationRecord } from '../session/helpers';
 
 export const DEMO_SERVER_URL = 'http://127.0.0.1:7399';
@@ -686,6 +686,68 @@ export const demoGitPullRequest = (path: string): GitPullRequestSnapshot => ({
   branch: 'feat/checkout-schema',
   pullRequest: null,
 });
+
+const ago = (ms: number) => iso(NOW - ms);
+const DEMO_REPO = 'github.com/lumen-labs/lumen-web';
+const demoRepoUrl = 'https://github.com/lumen-labs/lumen-web';
+const label = (name: string) => ({ name, color: '' });
+
+const demoGitHubPullRequests: GitHubPullRequestItem[] = [
+  { number: 214, title: 'Checkout: validate the card form with a shared schema', state: 'open', draft: false, author: 'lin-yue',
+    headRef: 'feat/checkout-schema', baseRef: 'main', updatedAt: ago(20 * MINUTE), comments: 4, labels: [label('checkout'), label('frontend')],
+    reviewDecision: 'review_required', checks: 'failure' },
+  { number: 211, title: 'Cache shipping rates per region', state: 'open', draft: false, author: 'mara-ortiz',
+    headRef: 'perf/shipping-cache', baseRef: 'main', updatedAt: ago(3 * HOUR), comments: 1, labels: [label('performance')],
+    reviewDecision: 'approved', checks: 'success' },
+  { number: 209, title: 'Order history: paginate the list', state: 'open', draft: true, author: 'claude',
+    headRef: 'feat/order-pagination', baseRef: 'main', updatedAt: ago(DAY), comments: 0, labels: [], checks: 'pending' },
+  { number: 205, title: 'Bump the payments SDK to 6.2', state: 'merged', draft: false, author: 'mara-ortiz',
+    headRef: 'chore/payments-sdk', baseRef: 'main', updatedAt: ago(2 * DAY), comments: 2, labels: [label('dependencies')],
+    reviewDecision: 'approved', checks: 'success' },
+  { number: 198, title: 'Experiment: one-page checkout', state: 'closed', draft: false, author: 'lin-yue',
+    headRef: 'exp/one-page', baseRef: 'main', updatedAt: ago(6 * DAY), comments: 7, labels: [], reviewDecision: 'changes_requested', checks: 'success' },
+].map(pr => ({ ...pr, url: `${demoRepoUrl}/pull/${pr.number}` }));
+
+const demoGitHubIssues: GitHubIssueItem[] = [
+  { number: 220, title: 'Coupon disappears after the cart reloads on Safari', state: 'open', author: 'qa-bot', updatedAt: ago(45 * MINUTE),
+    comments: 3, labels: [label('bug'), label('checkout')] },
+  { number: 217, title: 'Card form accepts expired dates', state: 'open', author: 'lin-yue', updatedAt: ago(5 * HOUR), comments: 1, labels: [label('bug')] },
+  { number: 212, title: 'Show delivery estimates on the product page', state: 'open', author: 'mara-ortiz', updatedAt: ago(2 * DAY),
+    comments: 0, labels: [label('enhancement')] },
+  { number: 190, title: 'Payment retry loops on a declined card', state: 'closed', stateReason: 'completed', author: 'qa-bot',
+    updatedAt: ago(4 * DAY), comments: 5, labels: [label('bug')] },
+  { number: 184, title: 'Support IE 11', state: 'closed', stateReason: 'not_planned', author: 'guest-user', updatedAt: ago(9 * DAY), comments: 2, labels: [] },
+].map(issue => ({ ...issue, url: `${demoRepoUrl}/issues/${issue.number}` }));
+
+const demoGitHubRuns = (): GitHubRunItem[] => {
+  const head = demoGitCommits[0].sha;
+  const base = { event: 'push', branch: 'feat/checkout-schema' };
+  return [
+    { id: 9101, runNumber: 812, workflow: 'CI', title: demoGitCommits[0].subject, ...base, headSha: head, status: 'completed', conclusion: 'failure',
+      createdAt: ago(10 * MINUTE), startedAt: ago(10 * MINUTE), updatedAt: ago(10 * MINUTE - 252_000) },
+    { id: 9100, runNumber: 433, workflow: 'Lint', title: demoGitCommits[0].subject, ...base, headSha: head, status: 'completed', conclusion: 'success',
+      createdAt: ago(10 * MINUTE), startedAt: ago(10 * MINUTE), updatedAt: ago(10 * MINUTE - 48_000) },
+    { id: 9097, runNumber: 811, workflow: 'CI', title: demoGitCommits[1].subject, ...base, headSha: demoGitCommits[1].sha, status: 'completed', conclusion: 'success',
+      createdAt: ago(38 * MINUTE), startedAt: ago(38 * MINUTE), updatedAt: ago(38 * MINUTE - 301_000) },
+    { id: 9095, runNumber: 140, workflow: 'Deploy preview', title: 'perf: cache shipping rates per region', event: 'pull_request', branch: 'perf/shipping-cache',
+      headSha: '5be0c3d17f2a9e84b6c1d0a7e3f5b2c8d9e4a1f6', status: 'in_progress', createdAt: ago(2 * MINUTE), startedAt: ago(2 * MINUTE), updatedAt: ago(MINUTE) },
+    { id: 9090, runNumber: 810, workflow: 'CI', title: 'Merge pull request #205 from chore/payments-sdk', event: 'push', branch: 'main',
+      headSha: '0c7d2e9f4a1b8c3d6e5f7a2b9c0d1e4f8a3b6c5d', status: 'completed', conclusion: 'cancelled',
+      createdAt: ago(2 * DAY), startedAt: ago(2 * DAY), updatedAt: ago(2 * DAY - 90_000) },
+  ].map(run => ({ ...run, url: `${demoRepoUrl}/actions/runs/${run.id}` }));
+};
+
+/** GET /v2/git/{pull-requests,issues,runs} for the demo repository: one page each. */
+export function demoGitHubList(kind: string, path: string, query: URLSearchParams): GitHubListPage<'pull-requests' | 'issues' | 'runs'> {
+  const state = query.get('state') ?? 'open';
+  const matches = (itemState: string) => state === 'all' || (state === 'open' ? itemState === 'open' : itemState !== 'open');
+  const branch = query.get('branch');
+  const headSha = query.get('headSha');
+  const items = kind === 'pull-requests' ? demoGitHubPullRequests.filter(pr => matches(pr.state))
+    : kind === 'issues' ? demoGitHubIssues.filter(issue => matches(issue.state))
+    : demoGitHubRuns().filter(run => (!branch || run.branch === branch) && (!headSha || run.headSha === headSha));
+  return { repositoryPath: path, initialized: true, repository: DEMO_REPO, branch: 'feat/checkout-schema', items };
+}
 
 export const demoGitScan = (path: string): GitScanResult => ({
   repositories: [{

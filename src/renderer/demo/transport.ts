@@ -1138,6 +1138,10 @@ function route(request: SecureRequest): SecureResponse {
         return json(fixtures.demoGitLog(query.get('workspacePath') ?? '', Number(query.get('skip') ?? 0), Number(query.get('limit') ?? 0)));
       case '/v2/git/pull-request':
         return json(fixtures.demoGitPullRequest(query.get('workspacePath') ?? ''));
+      case '/v2/git/pull-requests':
+      case '/v2/git/issues':
+      case '/v2/git/runs':
+        return json(fixtures.demoGitHubList(path.slice('/v2/git/'.length), query.get('workspacePath') ?? '', query));
       case '/v2/git/scan':
         return json(fixtures.demoGitScan(query.get('workspacePath') ?? ''));
       case '/v2/git/diff':
