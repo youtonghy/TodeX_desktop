@@ -30,6 +30,7 @@ const boardUiDependencies = [
   'react-aria-components',
   '@internationalized/date',
   '@remixicon/react',
+  '@hugeicons/react',
   '@dnd-kit/core',
   '@dnd-kit/sortable',
   '@dnd-kit/utilities',

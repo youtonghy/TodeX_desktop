@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ComponentType, type Keyboard
 import { DndContext, KeyboardSensor, MouseSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, arrayMove, rectSortingStrategy, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { RiArrowGoBackLine, RiChat3Line, RiCheckDoubleLine, RiCloseLine, RiCoinsLine, RiDraggable, RiExpandDiagonal2Line, RiLayoutGridLine, RiPlayCircleLine, RiPulseLine, RiQuestionAnswerLine } from '@remixicon/react';
+import { IconArrowGoBackLine, IconChat3Line, IconCheckDoubleLine, IconCloseLine, IconCoinsLine, IconDraggable, IconExpandDiagonal2Line, IconLayoutGridLine, IconPlayCircleLine, IconPulseLine, IconQuestionAnswerLine } from '@/components/foundations/icons/icons';
 import { awaitedBackgroundTasks, usageTotalTokens } from '@todex/protocol/conversationRuntime';
 import { providerDisplayName, type ProviderQuotaSnapshot } from '@todex/protocol/v2';
 import { AgentLimitsCard } from '@/components/application/agent-limits/agent-limits-card';
@@ -152,10 +152,10 @@ function HomeWidget({ item, name, editing, columns, columnWidth, onResize, onRem
             {...attributes}
             {...listeners}
           >
-            <RiDraggable aria-hidden className="size-4" />
+            <IconDraggable aria-hidden className="size-4" />
           </button>
           <button type="button" aria-label={t('home.remove', { name })} className={cx(HANDLE, 'end-11 top-2 cursor-pointer')} onClick={onRemove}>
-            <RiCloseLine aria-hidden className="size-4" />
+            <IconCloseLine aria-hidden className="size-4" />
           </button>
           <button
             type="button"
@@ -168,7 +168,7 @@ function HomeWidget({ item, name, editing, columns, columnWidth, onResize, onRem
             onDoubleClick={() => onResize({ height: null })}
             onKeyDown={onKeyDown}
           >
-            <RiExpandDiagonal2Line aria-hidden className="size-4 rtl:-scale-x-100" />
+            <IconExpandDiagonal2Line aria-hidden className="size-4 rtl:-scale-x-100" />
           </button>
         </>
       ) : null}
@@ -370,14 +370,14 @@ export function HomePanel({ session, onOpenConversation }: Props) {
   const widgets: Record<HomeWidgetId, { name: string; render: (fixed: boolean) => ReactNode }> = {
     'running-count': {
       name: t('home.countCard', { name: t('home.running') }),
-      render: () => <StatTile label={t('home.running')} value={running.length} icon={RiPlayCircleLine} tone={running.length ? 'bg-chart-7/15 text-chart-7' : undefined} />,
+      render: () => <StatTile label={t('home.running')} value={running.length} icon={IconPlayCircleLine} tone={running.length ? 'bg-chart-7/15 text-chart-7' : undefined} />,
     },
     'waiting-count': {
       name: t('home.countCard', { name: t('home.waiting') }),
-      render: () => <StatTile label={t('home.waiting')} value={waiting.length} icon={RiQuestionAnswerLine} tone={waiting.length ? 'bg-chart-8/15 text-chart-8' : undefined} />,
+      render: () => <StatTile label={t('home.waiting')} value={waiting.length} icon={IconQuestionAnswerLine} tone={waiting.length ? 'bg-chart-8/15 text-chart-8' : undefined} />,
     },
-    'today-count': { name: t('home.todayConversations'), render: () => <StatTile label={t('home.todayConversations')} value={todayRows.length} icon={RiChat3Line} /> },
-    'today-tokens': { name: t('home.todayTokens'), render: () => <StatTile label={t('home.todayTokens')} value={formatTokens(todayTokens)} icon={RiCoinsLine} /> },
+    'today-count': { name: t('home.todayConversations'), render: () => <StatTile label={t('home.todayConversations')} value={todayRows.length} icon={IconChat3Line} /> },
+    'today-tokens': { name: t('home.todayTokens'), render: () => <StatTile label={t('home.todayTokens')} value={formatTokens(todayTokens)} icon={IconCoinsLine} /> },
     running: {
       name: t('home.running'),
       render: (fixed) => (
@@ -432,11 +432,11 @@ export function HomePanel({ session, onOpenConversation }: Props) {
         <ListSection title={t('home.todayList')} count={todayRows.length} fixed={fixed}>
           {todayRows.length ? todayRows.map(({ conversation, tokens, turns, at }) => conversationRow(conversation, (
             <span className="flex shrink-0 items-center gap-4 text-body-2-regular text-text-secondary tabular-nums">
-              {turns ? <span className="flex items-center gap-1"><RiChat3Line aria-hidden className="size-3.5 text-foreground-icon-tertiary" />{t('home.turns', { count: turns })}</span> : null}
-              {tokens ? <span className="flex items-center gap-1"><RiPulseLine aria-hidden className="size-3.5 text-foreground-icon-tertiary" />{formatTokens(tokens)}</span> : null}
+              {turns ? <span className="flex items-center gap-1"><IconChat3Line aria-hidden className="size-3.5 text-foreground-icon-tertiary" />{t('home.turns', { count: turns })}</span> : null}
+              {tokens ? <span className="flex items-center gap-1"><IconPulseLine aria-hidden className="size-3.5 text-foreground-icon-tertiary" />{formatTokens(tokens)}</span> : null}
               <span className="w-12 text-end text-text-tertiary">{clock(at)}</span>
             </span>
-          ))) : <EmptyState className="min-h-32" size="sm" icon={RiCheckDoubleLine} title={t('home.todayEmpty')} />}
+          ))) : <EmptyState className="min-h-32" size="sm" icon={IconCheckDoubleLine} title={t('home.todayEmpty')} />}
         </ListSection>
       ),
     },
@@ -466,7 +466,7 @@ export function HomePanel({ session, onOpenConversation }: Props) {
         <BarListCard className="h-full" tabs={shares} vivid metricLabel={t('usage.tokenShare')} format={formatTokens} limit={6} />
       ) : (
         <section className={cx(SECTION, 'h-full')}>
-          <EmptyState className="min-h-40" size="sm" icon={RiPulseLine} title={t('usage.emptyTitle')} />
+          <EmptyState className="min-h-40" size="sm" icon={IconPulseLine} title={t('usage.emptyTitle')} />
         </section>
       )),
     },
@@ -493,11 +493,11 @@ export function HomePanel({ session, onOpenConversation }: Props) {
               >
                 {removed.map((item) => <SelectItem key={item.id} id={item.id} textValue={widgets[item.id].name}>{widgets[item.id].name}</SelectItem>)}
               </Select>
-              <Button variant="secondary" size="small" leadingIcon={RiArrowGoBackLine} onClick={resetHomeLayout}>{t('home.reset')}</Button>
+              <Button variant="secondary" size="small" leadingIcon={IconArrowGoBackLine} onClick={resetHomeLayout}>{t('home.reset')}</Button>
               <Button variant="primary" size="small" onClick={() => setEditing(false)}>{t('ssh.done')}</Button>
             </>
           ) : (
-            <Button variant="ghost" size="small" leadingIcon={RiLayoutGridLine} onClick={() => setEditing(true)}>{t('home.customize')}</Button>
+            <Button variant="ghost" size="small" leadingIcon={IconLayoutGridLine} onClick={() => setEditing(true)}>{t('home.customize')}</Button>
           )}
         </div>
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
@@ -521,7 +521,7 @@ export function HomePanel({ session, onOpenConversation }: Props) {
           </SortableContext>
         </DndContext>
         {!shown.length && !editing ? (
-          <EmptyState className="min-h-60" icon={RiLayoutGridLine} title={t('home.emptyTitle')} description={t('home.emptyHint')} />
+          <EmptyState className="min-h-60" icon={IconLayoutGridLine} title={t('home.emptyTitle')} description={t('home.emptyHint')} />
         ) : null}
       </div>
     </ScrollArea>

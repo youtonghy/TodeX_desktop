@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { codeToHtml } from 'shiki';
-import { RiCheckLine, RiFileCopyLine } from '@remixicon/react';
+import { IconCheckLine, IconFileCopyLine } from '@/components/foundations/icons/icons';
 import { Focusable } from 'react-aria-components';
 import { Tooltip, TooltipTrigger } from '@/components/base/tooltip/tooltip';
 import { useT } from '@/i18n';
@@ -46,8 +46,8 @@ export function CopyCodeButton({ code, label: labelProp, copiedLabel: copiedProp
           )}
         >
           <span className="relative inline-flex size-4 items-center justify-center">
-            <RiFileCopyLine aria-hidden className={cx(glyph, copied ? 'scale-75 opacity-0 blur-[2px]' : 'scale-100 opacity-100 blur-0')} />
-            <RiCheckLine aria-hidden className={cx(glyph, copied ? 'scale-100 opacity-100 blur-0' : 'scale-75 opacity-0 blur-[2px]')} />
+            <IconFileCopyLine aria-hidden className={cx(glyph, copied ? 'scale-75 opacity-0 blur-[2px]' : 'scale-100 opacity-100 blur-0')} />
+            <IconCheckLine aria-hidden className={cx(glyph, copied ? 'scale-100 opacity-100 blur-0' : 'scale-75 opacity-0 blur-[2px]')} />
           </span>
         </button>
       </Focusable>

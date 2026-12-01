@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
-import { RiArrowDownSLine, RiArrowRightSLine, RiCloseCircleFill, RiSearchLine } from '@remixicon/react';
+import { IconArrowDownSLine, IconArrowRightSLine, IconCloseCircleFill, IconSearchLine } from '@/components/foundations/icons/icons';
 import { motion, useReducedMotion } from 'motion/react';
 import {
   Button as AriaButton,
@@ -414,7 +414,7 @@ export function ModelReasoningCard({
                 </motion.span>
               ) : null}
             </span>
-            <RiArrowDownSLine
+            <IconArrowDownSLine
               aria-hidden="true"
               className={cx(
                 'size-[18px] shrink-0 text-foreground-icon-secondary transition-transform duration-200 ease',
@@ -439,7 +439,7 @@ export function ModelReasoningCard({
               <div className="relative w-full">
                 <InputBase
                   ref={searchInputRef}
-                  leadingIcon={RiSearchLine}
+                  leadingIcon={IconSearchLine}
                   placeholder="搜索模型…"
                   fieldClassName={cx(modelSearch && 'pe-8')}
                   className="[&::-webkit-search-cancel-button]:hidden"
@@ -468,7 +468,7 @@ export function ModelReasoningCard({
                     }}
                     className="absolute end-2 top-1/2 flex -translate-y-1/2 cursor-pointer items-center rounded-full text-foreground-icon-tertiary outline-none transition-colors duration-150 ease hover:text-foreground-icon-secondary focus-visible:ring-2 focus-visible:ring-border-focus-ring"
                   >
-                    <RiCloseCircleFill aria-hidden="true" className="size-4" />
+                    <IconCloseCircleFill aria-hidden="true" className="size-4" />
                   </button>
                 ) : null}
               </div>
@@ -534,7 +534,7 @@ export function ModelReasoningCard({
                             onFocusChange={(focused) => {
                               if (focused) setActiveFamily(group.family);
                             }}
-                            trailing={<RiArrowRightSLine aria-hidden="true" className="size-4 shrink-0 text-foreground-icon-secondary" />}
+                            trailing={<IconArrowRightSLine aria-hidden="true" className="size-4 shrink-0 text-foreground-icon-secondary" />}
                           >
                             {familyLabel(group.family)}
                           </ModelMenuItem>

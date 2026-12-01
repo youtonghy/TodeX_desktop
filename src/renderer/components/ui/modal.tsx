@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Dialog, Heading, Modal as AriaModal, ModalOverlay } from 'react-aria-components';
-import { RiCloseLine } from '@remixicon/react';
+import { IconCloseLine } from '@/components/foundations/icons/icons';
 import { Button } from '@/components/base/buttons/button';
 import { useDirection } from '@/components/foundations/direction/direction';
 import { useT } from '@/i18n';
@@ -82,7 +82,7 @@ export function ModalCloseButton({ label, onPress, className }: { label?: string
         className,
       )}
     >
-      <RiCloseLine className="size-4" aria-hidden />
+      <IconCloseLine className="size-4" aria-hidden />
     </button>
   );
 }

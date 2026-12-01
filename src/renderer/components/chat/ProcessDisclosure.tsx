@@ -1,5 +1,5 @@
 import { useState, type ComponentType, type ReactNode } from 'react';
-import { RiArrowDownSLine } from '@remixicon/react';
+import { IconArrowDownSLine } from '@/components/foundations/icons/icons';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ShimmerText } from '@/components/application/agent-log/agent-log';
 import { cx } from '@/utils/cx';
@@ -85,7 +85,7 @@ export function ProcessDisclosure({
           <ProcessTitle label={title} running={running} reduce={reduce} />
         </span>
         {meta}
-        <RiArrowDownSLine
+        <IconArrowDownSLine
           aria-hidden
           className={cx(
             'size-4 shrink-0 text-foreground-icon-tertiary transition-[transform,color] duration-300 ease group-hover:text-foreground-icon-secondary',

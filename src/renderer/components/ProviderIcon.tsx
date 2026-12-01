@@ -11,7 +11,7 @@ import devinColorSvg from '@lobehub/icons-static-svg/icons/devin-color.svg?raw';
 import grokSvg from '@lobehub/icons-static-svg/icons/grok.svg?raw';
 import opencodeSvg from '@lobehub/icons-static-svg/icons/opencode.svg?raw';
 import piSvg from '@lobehub/icons-static-svg/icons/pi.svg?raw';
-import { RiRobot2Fill, RiRobot2Line } from '@remixicon/react';
+import { IconRobot2Fill, IconRobot2Line } from '@/components/foundations/icons/icons';
 import { useId } from 'react';
 import ompSvg from '@/assets/providers/omp.svg?raw';
 import piColorSvg from '@/assets/providers/pi-color.svg?raw';
@@ -91,12 +91,12 @@ export function ProviderIcon({ provider, className, colored = false, animate = f
   const instanceId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const brand = brandOf(provider);
   if (!colored) {
-    return brand ? <InlineSvg className={className} svg={brand.svg} /> : <RiRobot2Line className={className} />;
+    return brand ? <InlineSvg className={className} svg={brand.svg} /> : <IconRobot2Line className={className} />;
   }
   if (!brand) {
     return (
       <span aria-hidden data-motion={animate ? 'bob' : undefined} className={cx('inline-flex shrink-0', animate && 'provider-motion', className, FALLBACK_TINT)}>
-        <RiRobot2Fill className="size-full" />
+        <IconRobot2Fill className="size-full" />
       </span>
     );
   }

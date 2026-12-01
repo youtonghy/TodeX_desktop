@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { RiFileTextLine, RiImageLine } from '@remixicon/react';
+import { IconFileTextLine, IconImageLine } from '@/components/foundations/icons/icons';
 import { useT } from '@/i18n';
 import { formatBytes } from '@/session/helpers';
 import type { SentAttachment } from '@/session/sentAttachments';
@@ -20,7 +20,7 @@ export function AttachmentTile({ name, image = false, src, sizeBytes, onOpen, cl
   onOpen?: () => void;
   className?: string;
 }) {
-  const Glyph = image ? RiImageLine : RiFileTextLine;
+  const Glyph = image ? IconImageLine : IconFileTextLine;
   const size = sizeBytes && sizeBytes > 0 ? formatBytes(sizeBytes) : '';
   return (
     <button

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { RiFolder3Line } from '@remixicon/react';
+import { IconFolder3Line } from '@/components/foundations/icons/icons';
 import { ProjectBoard } from '@/components/application/project-board/project-board';
 import type { LatestEntries, WorkspaceTasks } from '@/components/application/project-board/project-board-data';
 import type { TaskBoardHandlers } from '@/components/application/project-board/task-actions';
@@ -115,7 +115,7 @@ export function KanbanPanel({ session, onOpenConversation }: Props) {
       {/* A backend filter with no workspaces still shows the board, so the filter stays reachable. */}
       {!hasWorkspaces ? (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4">
-          <EmptyState icon={RiFolder3Line} title={t('kanban.noWorkspaces')} description={t('kanban.noWorkspacesHint')}>
+          <EmptyState icon={IconFolder3Line} title={t('kanban.noWorkspaces')} description={t('kanban.noWorkspacesHint')}>
             <Button size="small" variant="secondary" onClick={onOpenConversation}>{t('kanban.backToChat')}</Button>
           </EmptyState>
         </div>

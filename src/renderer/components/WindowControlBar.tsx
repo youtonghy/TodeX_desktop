@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { RiCheckboxBlankLine, RiCloseLine, RiFileCopyLine, RiMenuLine, RiSubtractLine } from '@remixicon/react';
+import { IconCheckboxBlankLine, IconCloseLine, IconFileCopyLine, IconMenuLine, IconSubtractLine } from '@/components/foundations/icons/icons';
 import { IconAction } from '@/components/ui/icon-action';
 import { useT } from '../i18n';
 import { AppIcon } from './AppIcon';
@@ -47,7 +47,7 @@ export function WindowControlBar() {
     <div className="window-drag flex h-9 shrink-0 select-none items-center gap-2 bg-background-full ps-3 pe-1.5">
       <AppIcon className="size-4" />
       <IconAction
-        icon={RiMenuLine}
+        icon={IconMenuLine}
         size="sm"
         aria-label={t('window.menu')}
         onClick={(event) => {
@@ -57,16 +57,16 @@ export function WindowControlBar() {
       />
       <p className="min-w-0 flex-1 truncate text-center text-caption-1-medium text-text-secondary">{title}</p>
       <div className="flex shrink-0 items-center gap-0.5">
-        <IconAction icon={RiSubtractLine} size="sm" aria-label={t('window.minimize')} onClick={app.minimize} />
+        <IconAction icon={IconSubtractLine} size="sm" aria-label={t('window.minimize')} onClick={app.minimize} />
         <IconAction
-          icon={restore ? RiFileCopyLine : RiCheckboxBlankLine}
+          icon={restore ? IconFileCopyLine : IconCheckboxBlankLine}
           size="sm"
           aria-label={t(restore ? 'window.restore' : 'window.maximize')}
           iconClassName={restore ? '-scale-x-100' : 'size-3.5'}
           onClick={app.toggleMaximize}
         />
         <IconAction
-          icon={RiCloseLine}
+          icon={IconCloseLine}
           size="sm"
           aria-label={t('window.close')}
           className="hover:bg-background-tertiary-error hover:text-foreground-icon-error active:bg-background-quaternary-error"

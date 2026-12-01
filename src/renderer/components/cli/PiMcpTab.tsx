@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { RiAddLine, RiDeleteBin6Line, RiEditLine } from '@remixicon/react';
+import { IconAddLine, IconDeleteBin6Line, IconEditLine } from '@/components/foundations/icons/icons';
 import type { PiMcpDocument, PiMcpServerConfig, V2ApiClient } from '@todex/protocol/v2';
 import { isConflictError } from '@todex/protocol/connectionError';
 import { Button } from '@/components/base/buttons/button';
@@ -130,7 +130,7 @@ export function PiMcpPanel({ state, onEnableBuiltin, builtinBusy }: {
           <SettingsGroup
             label={t('piMcp.servers')}
             action={(
-              <Button size="small" variant="secondary" leadingIcon={RiAddLine} disabled={busy} onClick={() => setEditing({ name: null, entry: PI_MCP_TEMPLATE })}>
+              <Button size="small" variant="secondary" leadingIcon={IconAddLine} disabled={busy} onClick={() => setEditing({ name: null, entry: PI_MCP_TEMPLATE })}>
                 {t('piMcp.add')}
               </Button>
             )}
@@ -238,8 +238,8 @@ function ServerRow({ name, entry, busy, onEdit, onRemove, onToggle }: {
     >
       {exposure && exposure !== 'codemode' ? <Chip variant="caption" color="blue">{t(key(`piMcp.exposure.${exposure}`))}</Chip> : null}
       <Chip variant="caption" color="neutral">{piMcpTransport(entry) === 'http' ? 'HTTP' : 'stdio'}</Chip>
-      <IconAction icon={RiEditLine} size="sm" tooltip={t('piMcp.edit')} aria-label={t('piMcp.editOf', { name })} disabled={busy} onClick={onEdit} />
-      <IconAction icon={RiDeleteBin6Line} size="sm" tooltip={t('piMcp.remove')} aria-label={t('piMcp.removeOf', { name })} disabled={busy} onClick={onRemove} />
+      <IconAction icon={IconEditLine} size="sm" tooltip={t('piMcp.edit')} aria-label={t('piMcp.editOf', { name })} disabled={busy} onClick={onEdit} />
+      <IconAction icon={IconDeleteBin6Line} size="sm" tooltip={t('piMcp.remove')} aria-label={t('piMcp.removeOf', { name })} disabled={busy} onClick={onRemove} />
       <Switch
         size="sm"
         aria-label={t('piMcp.enable', { name })}

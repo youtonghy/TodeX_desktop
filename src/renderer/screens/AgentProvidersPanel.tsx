@@ -7,7 +7,7 @@ import {
   Select as AriaSelect,
   SelectValue as AriaSelectValue,
 } from 'react-aria-components';
-import { RiAddLine, RiArrowDownSLine, RiCheckLine, RiCloseLine, RiDeleteBinLine, RiDownload2Line, RiEdit2Line, RiRefreshLine, RiUpload2Line } from '@remixicon/react';
+import { IconAddLine, IconArrowDownSLine, IconCheckLine, IconCloseLine, IconDeleteBinLine, IconDownload2Line, IconEdit2Line, IconRefreshLine, IconUpload2Line } from '@/components/foundations/icons/icons';
 import { Chip } from '@/components/base/badges/chip';
 import { Button } from '@/components/base/buttons/button';
 import { Checkbox } from '@/components/base/checkbox/checkbox';
@@ -247,7 +247,7 @@ export function AgentProvidersPanel({ backend, agent }: { backend: PanelBackend;
     <div className="flex flex-col gap-4">
       <div className="flex items-start gap-3">
         <p className="min-w-0 flex-1 text-caption-1-regular text-text-secondary">{t(additiveAgent ? 'ap.globalNoteAdditive' : 'ap.globalNote')}</p>
-        <IconAction icon={RiRefreshLine} size="sm" aria-label={t('ap.refresh')} disabled={loading} onClick={() => void refresh()} />
+        <IconAction icon={IconRefreshLine} size="sm" aria-label={t('ap.refresh')} disabled={loading} onClick={() => void refresh()} />
       </div>
 
       {loading ? (
@@ -305,21 +305,21 @@ export function AgentProvidersPanel({ backend, agent }: { backend: PanelBackend;
                     <div className="flex shrink-0 items-center gap-1">
                       {agent === 'deepseek-harness' && !isDefault ? (
                         <Button size="small" variant="secondary" className="me-1" disabled={Boolean(busy)} aria-busy={activating || undefined}
-                          leadingIcon={activating ? SpinnerIcon : RiCheckLine}
+                          leadingIcon={activating ? SpinnerIcon : IconCheckLine}
                           onClick={() => void activate(profile)}>
                           {t('ap.setDefault')}
                         </Button>
                       ) : null}
                       {!additive && !isCurrent ? (
                         <Button size="small" variant="primary" className="me-1" disabled={Boolean(busy)} aria-busy={activating || undefined}
-                          leadingIcon={activating ? SpinnerIcon : RiCheckLine}
+                          leadingIcon={activating ? SpinnerIcon : IconCheckLine}
                           onClick={() => setConfirming({ action: 'activate', profile })}>
                           {t('ap.activate')}
                         </Button>
                       ) : null}
-                      <IconAction icon={RiEdit2Line} size="sm" aria-label={t('ap.edit')}
+                      <IconAction icon={IconEdit2Line} size="sm" aria-label={t('ap.edit')}
                         onClick={() => setEditor({ kind: 'edit', profile })} />
-                      <IconAction icon={RiDeleteBinLine} size="sm" aria-label={t('ap.delete')}
+                      <IconAction icon={IconDeleteBinLine} size="sm" aria-label={t('ap.delete')}
                         disabled={busy === `delete:${profile.id}`} onClick={() => setConfirming({ action: 'delete', profile })} />
                     </div>
                   </div>
@@ -376,16 +376,16 @@ export function AgentProvidersPanel({ backend, agent }: { backend: PanelBackend;
 
           {editor?.kind === 'new' ? renderEditor() : (
             <div className="flex flex-wrap items-center gap-2">
-              <Button variant="secondary" leadingIcon={RiAddLine} onClick={() => setEditor({ kind: 'new' })}>
+              <Button variant="secondary" leadingIcon={IconAddLine} onClick={() => setEditor({ kind: 'new' })}>
                 {t('ap.add')}
               </Button>
               <Button variant="secondary" disabled={Boolean(busy) || bucket.providers.length === 0}
-                leadingIcon={busy === 'export' ? SpinnerIcon : RiDownload2Line} aria-busy={busy === 'export' || undefined}
+                leadingIcon={busy === 'export' ? SpinnerIcon : IconDownload2Line} aria-busy={busy === 'export' || undefined}
                 onClick={exportProviders}>
                 {t('ap.export')}
               </Button>
               <Button variant="secondary" disabled={Boolean(busy)}
-                leadingIcon={busy === 'import' ? SpinnerIcon : RiUpload2Line} aria-busy={busy === 'import' || undefined}
+                leadingIcon={busy === 'import' ? SpinnerIcon : IconUpload2Line} aria-busy={busy === 'import' || undefined}
                 onClick={() => importInput.current?.click()}>
                 {t('ap.import')}
               </Button>
@@ -839,14 +839,14 @@ function ModelsField({
                   }}
                 />
                 <IconAction
-                  icon={RiAddLine}
+                  icon={IconAddLine}
                   size="sm"
                   aria-label={t('ap.addModel')}
                   disabled={!draft.trim()}
                   onClick={commitDraft}
                 />
                 <IconAction
-                  icon={fetching ? SpinnerIcon : RiRefreshLine}
+                  icon={fetching ? SpinnerIcon : IconRefreshLine}
                   size="sm"
                   aria-label={t('ap.fetchModels')}
                   aria-busy={fetching || undefined}
@@ -880,7 +880,7 @@ function ModelsField({
                             <span className="truncate text-caption-1-regular text-text-secondary">{option.id}</span>
                           ) : null}
                         </div>
-                        {isSelected ? <RiCheckLine aria-hidden className="size-4 shrink-0 text-foreground-icon-primary" /> : null}
+                        {isSelected ? <IconCheckLine aria-hidden className="size-4 shrink-0 text-foreground-icon-primary" /> : null}
                       </>
                     )}
                   </AriaListBoxItem>
@@ -901,7 +901,7 @@ function ModelsField({
                 className="inline-flex cursor-pointer items-center rounded-xs text-foreground-icon-tertiary outline-none transition-colors duration-150 ease hover:text-foreground-icon-primary focus-visible:ring-2 focus-visible:ring-border-focus-ring"
                 onClick={() => onChange(ids.filter((item) => item !== id))}
               >
-                <RiCloseLine aria-hidden className="size-3.5" />
+                <IconCloseLine aria-hidden className="size-3.5" />
               </button>
             </Chip>
           ))}
@@ -1026,7 +1026,7 @@ function ModelPicker({
         </ComboBox>
         <IconAction
           className="mb-1.5"
-          icon={fetching ? SpinnerIcon : RiRefreshLine}
+          icon={fetching ? SpinnerIcon : IconRefreshLine}
           size="sm"
           aria-label={t('ap.fetchModels')}
           tooltip={t('ap.fetchModels')}
@@ -1130,7 +1130,7 @@ function CostFields({ value, onChange }: { value: ModelCostForm; onChange: (cost
         className="flex min-w-0 cursor-pointer items-center gap-1.5 self-start rounded-md text-start outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
         onClick={() => setOpen(!open)}
       >
-        <RiArrowDownSLine
+        <IconArrowDownSLine
           aria-hidden
           className={cx('size-4 shrink-0 text-foreground-icon-tertiary transition-transform duration-200 ease-out motion-reduce:transition-none', !open && '-rotate-90')}
         />
@@ -1191,7 +1191,7 @@ function ModelConfigList({
                 className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md py-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
                 onClick={() => setExpanded(open ? null : model.id)}
               >
-                <RiArrowDownSLine
+                <IconArrowDownSLine
                   aria-hidden
                   className={cx('size-4 shrink-0 text-foreground-icon-tertiary transition-transform duration-200 ease-out motion-reduce:transition-none', !open && '-rotate-90')}
                 />
@@ -1204,7 +1204,7 @@ function ModelConfigList({
                 ) : null}
               </button>
               <IconAction
-                icon={RiDeleteBinLine}
+                icon={IconDeleteBinLine}
                 size="sm"
                 aria-label={t('ap.removeModel')}
                 onClick={() => onChange(models.filter((item) => item.id !== model.id))}

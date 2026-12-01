@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { RiAddLine, RiDeleteBinLine, RiDownloadLine, RiFolder3Line, RiGlobalLine, RiLink, RiUserLine } from '@remixicon/react';
+import { IconAddLine, IconDeleteBinLine, IconDownloadLine, IconFolder3Line, IconGlobalLine, IconLink, IconUserLine } from '@/components/foundations/icons/icons';
 import { Chip } from '@/components/base/badges/chip';
 import { Button } from '@/components/base/buttons/button';
 import { Select, SelectItem } from '@/components/base/select/select';
@@ -139,7 +139,7 @@ export function AgentBrowserSettings({ session, backendId, api, settings, onSett
         <SettingsGroup label={t('agentBrowser.workspaceSection')} description={t('agentDesktop.partitionSwitchHint')}>
           <SettingsCard>
             <SettingsRow
-              icon={RiFolder3Line}
+              icon={IconFolder3Line}
               label={workspace.name}
               description={workspace.path && workspace.path !== workspace.name ? <span className="block truncate" title={workspace.path}>{workspace.path}</span> : undefined}
             >
@@ -170,7 +170,7 @@ export function AgentBrowserSettings({ session, backendId, api, settings, onSett
           <Button
             size="small"
             variant="secondary"
-            leadingIcon={RiAddLine}
+            leadingIcon={IconAddLine}
             disabled={busy}
             onClick={() => {
               void run(async () => {
@@ -189,7 +189,7 @@ export function AgentBrowserSettings({ session, backendId, api, settings, onSett
             return (
               <SettingsRow
                 key={profile.id}
-                icon={RiUserLine}
+                icon={IconUserLine}
                 label={(
                   <span className="flex items-center gap-2">
                     <span className="truncate">{profile.name}</span>
@@ -199,7 +199,7 @@ export function AgentBrowserSettings({ session, backendId, api, settings, onSett
                 description={used.length ? used.join(', ') : t('agentDesktop.partitionUnused')}
               >
                 <IconAction
-                  icon={RiDeleteBinLine}
+                  icon={IconDeleteBinLine}
                   size="sm"
                   disabled={busy}
                   aria-label={t('agentDesktop.partitionDelete')}
@@ -239,9 +239,9 @@ export function AgentBrowserSettings({ session, backendId, api, settings, onSett
               </SettingsRow>
             ) : null}
             {hosts.length ? hosts.map(host => (
-              <SettingsRow key={host} icon={RiLink} label={<bdi dir="ltr" className="truncate">{host}</bdi>}>
+              <SettingsRow key={host} icon={IconLink} label={<bdi dir="ltr" className="truncate">{host}</bdi>}>
                 <IconAction
-                  icon={RiDeleteBinLine}
+                  icon={IconDeleteBinLine}
                   size="sm"
                   disabled={busy}
                   aria-label={t('agentBrowser.hostRemove', { host })}
@@ -275,7 +275,7 @@ function EngineInstallRow({ name, install, busy, downloading, missing, onInstall
   return (
     <>
       <SettingsRow
-        icon={RiGlobalLine}
+        icon={IconGlobalLine}
         label={name}
         description={install.installed
           ? t('agentBrowser.chromiumVersion', { version: install.version })
@@ -284,7 +284,7 @@ function EngineInstallRow({ name, install, busy, downloading, missing, onInstall
         {install.installed ? (
           <Chip variant="caption" color="lime">{t('agentDesktop.statusReady')}</Chip>
         ) : !install.downloading ? (
-          <Button size="small" variant="secondary" leadingIcon={RiDownloadLine} disabled={busy} onClick={onInstall}>
+          <Button size="small" variant="secondary" leadingIcon={IconDownloadLine} disabled={busy} onClick={onInstall}>
             {t('agentBrowser.install')}
           </Button>
         ) : null}

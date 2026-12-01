@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { RiAddLine, RiDeleteBinLine, RiExternalLinkLine, RiRefreshLine } from '@remixicon/react';
+import { IconAddLine, IconDeleteBinLine, IconExternalLinkLine, IconRefreshLine } from '@/components/foundations/icons/icons';
 import { Chip, type ChipProps } from '@/components/base/badges/chip';
 import { Button } from '@/components/base/buttons/button';
 import { Input } from '@/components/base/input/input';
@@ -207,14 +207,14 @@ export function ContainerSettings({ session, deviceName }: { session: TodeXSessi
             </div>
           </SettingsNote>
           <SettingsRow label={t('container.intro.docs')}>
-            <Button size="small" variant="secondary" trailingIcon={RiExternalLinkLine} onClick={() => window.open(README_URL, '_blank', 'noopener')}>{t('container.intro.openDocs')}</Button>
+            <Button size="small" variant="secondary" trailingIcon={IconExternalLinkLine} onClick={() => window.open(README_URL, '_blank', 'noopener')}>{t('container.intro.openDocs')}</Button>
           </SettingsRow>
         </SettingsCard>
       </SettingsGroup>
 
       <SettingsGroup
         label={t('container.env.title')}
-        action={<Button size="small" variant="secondary" leadingIcon={RiRefreshLine} onClick={() => { setEnvironment(null); void refresh(true); }}>{t('container.env.recheck')}</Button>}
+        action={<Button size="small" variant="secondary" leadingIcon={IconRefreshLine} onClick={() => { setEnvironment(null); void refresh(true); }}>{t('container.env.recheck')}</Button>}
       >
         <SettingsCard>
           {!environment ? (
@@ -223,7 +223,7 @@ export function ContainerSettings({ session, deviceName }: { session: TodeXSessi
             <>
               <SettingsRow label={t('container.env.cli')}>
                 {environment.clientVersion ? <SettingsValueField mono className="w-auto">{environment.clientVersion}</SettingsValueField> : (
-                  <Button size="small" variant="secondary" trailingIcon={RiExternalLinkLine} onClick={() => window.open(DOCKER_INSTALL_URL, '_blank', 'noopener')}>{t('container.env.install')}</Button>
+                  <Button size="small" variant="secondary" trailingIcon={IconExternalLinkLine} onClick={() => window.open(DOCKER_INSTALL_URL, '_blank', 'noopener')}>{t('container.env.install')}</Button>
                 )}
               </SettingsRow>
               <SettingsRow label={t('container.env.daemon')} description={environment.operatingSystem ?? undefined}>
@@ -263,7 +263,7 @@ export function ContainerSettings({ session, deviceName }: { session: TodeXSessi
       <SettingsGroup
         label={t('container.list.title')}
         description={t('container.list.hint')}
-        action={<Button size="small" leadingIcon={RiAddLine} disabled={!ready} onClick={() => setCreateOpen(true)}>{t('container.list.create')}</Button>}
+        action={<Button size="small" leadingIcon={IconAddLine} disabled={!ready} onClick={() => setCreateOpen(true)}>{t('container.list.create')}</Button>}
       >
         {ready && !items.length ? <SettingsCard><SettingsNote>{t('container.list.empty')}</SettingsNote></SettingsCard> : null}
         {items.map((item) => (
@@ -462,7 +462,7 @@ function ContainerCard({ session, deviceName, item, busy, progress, error, onCon
             description={mount.target !== mount.host ? t('container.mountTarget', { target: mount.target }) : t('container.mountSamePath')}
           >
             {item.managed && item.mounts.length > 1 ? (
-              <Button size="small" variant="secondary" iconOnly leadingIcon={RiDeleteBinLine} aria-label={t('container.mountRemove')} disabled={disabled} onClick={() => onRemoveMount(mount.host)} />
+              <Button size="small" variant="secondary" iconOnly leadingIcon={IconDeleteBinLine} aria-label={t('container.mountRemove')} disabled={disabled} onClick={() => onRemoveMount(mount.host)} />
             ) : null}
           </SettingsRow>
         ))}

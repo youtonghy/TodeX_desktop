@@ -11,7 +11,7 @@ import {
   type MenuItemProps as AriaMenuItemProps,
   type MenuProps as AriaMenuProps,
 } from 'react-aria-components';
-import { RiCheckLine } from '@remixicon/react';
+import { IconCheckLine } from '@/components/foundations/icons/icons';
 import { MENU_POPOVER_SURFACE } from '@/components/base/dropdown/menu-styles';
 import { useDirection } from '@/components/foundations/direction/direction';
 import { cx } from '@/utils/cx';
@@ -27,9 +27,9 @@ import { cx } from '@/utils/cx';
  *     <Pressable><Button variant="secondary">Open</Button></Pressable>
  *     <MenuPopover>
  *       <Menu aria-label="Actions" onAction={run}>
- *         <MenuItem id="rename" icon={RiPencilLine}>Rename</MenuItem>
+ *         <MenuItem id="rename" icon={IconPencilLine}>Rename</MenuItem>
  *         <MenuSeparator />
- *         <MenuItem id="delete" icon={RiDeleteBinLine} tone="danger">Delete</MenuItem>
+ *         <MenuItem id="delete" icon={IconDeleteBinLine} tone="danger">Delete</MenuItem>
  *       </Menu>
  *     </MenuPopover>
  *   </MenuTrigger>
@@ -65,7 +65,7 @@ export function Menu<T extends object>({ className, ...props }: Omit<AriaMenuPro
 
 export interface MenuItemProps extends Omit<AriaMenuItemProps, 'className' | 'children'> {
   className?: string;
-  /** Leading 18px glyph (component reference, e.g. `RiPencilLine`). */
+  /** Leading 18px glyph (component reference, e.g. `IconPencilLine`). */
   icon?: IconComponent;
   /** `danger` paints destructive actions red. */
   tone?: 'default' | 'danger';
@@ -99,7 +99,7 @@ export function MenuItem({ className, icon: Icon, tone = 'default', trailing, de
           </span>
           {trailing ? <span className="shrink-0 text-caption-1-medium text-text-tertiary">{trailing}</span> : null}
           {state.selectionMode !== 'none' && state.isSelected ? (
-            <RiCheckLine aria-hidden className="size-4 shrink-0 text-foreground-icon-primary" />
+            <IconCheckLine aria-hidden className="size-4 shrink-0 text-foreground-icon-primary" />
           ) : null}
         </>
       )}

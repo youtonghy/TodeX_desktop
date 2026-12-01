@@ -36,6 +36,7 @@
       "@internationalized/date/*": ["./node_modules/@internationalized/date/*"],
       "@remixicon/react": ["./node_modules/@remixicon/react"],
       "@remixicon/react/*": ["./node_modules/@remixicon/react/*"],
+      "@hugeicons/react": ["./node_modules/@hugeicons/react"],
       "@dnd-kit/core": ["./node_modules/@dnd-kit/core"],
       "@dnd-kit/core/*": ["./node_modules/@dnd-kit/core/*"],
       "@dnd-kit/sortable": ["./node_modules/@dnd-kit/sortable"],

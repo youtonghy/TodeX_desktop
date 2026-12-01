@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Autocomplete, Button as AriaButton, MenuItem as AriaMenuItem, SearchField, useFilter } from 'react-aria-components';
-import { RiArrowRightLine, RiArrowUpLine, RiCloseLine, RiExternalLinkLine, RiFlashlightLine, RiGitBranchLine, RiGitCommitLine, RiGitMergeLine,
-  RiGitPullRequestLine, RiGithubLine, RiPulseLine, RiSearchLine, RiStackLine, RiUploadCloud2Line } from '@remixicon/react';
+import { IconArrowRightLine, IconArrowUpLine, IconCloseLine, IconExternalLinkLine, IconFlashlightLine, IconGitBranchLine, IconGitCommitLine, IconGitMergeLine,
+  IconGitPullRequestLine, IconGithubLine, IconPulseLine, IconSearchLine, IconStackLine, IconUploadCloud2Line } from '@/components/foundations/icons/icons';
 import { Chip } from '@/components/base/badges/chip';
 import { Button, ButtonLink } from '@/components/base/buttons/button';
 import { Checkbox } from '@/components/base/checkbox/checkbox';
@@ -31,8 +31,8 @@ import { useT, type MessageKey } from '../i18n';
 
 type Props = { session: TodeXSession; isOpen: boolean; onOpenChange: (open: boolean) => void };
 type MenuTab = 'status' | 'operations';
-const groupIcons = { repository: RiGitCommitLine, branches: RiGitBranchLine, worktrees: RiStackLine,
-  collaboration: RiGitMergeLine };
+const groupIcons = { repository: IconGitCommitLine, branches: IconGitBranchLine, worktrees: IconStackLine,
+  collaboration: IconGitMergeLine };
 const prViewActions = new Set<GitAgentActionId>(['view-pr', 'close-pr', 'reopen-pr', 'draft-pr', 'ready-pr',
   'merge-pr', 'enable-pr-auto-merge', 'disable-pr-auto-merge']);
 const prMutationActions = new Set<GitAgentActionId>(['close-pr', 'reopen-pr', 'draft-pr', 'ready-pr',
@@ -271,7 +271,7 @@ export function GitActionsModal({ session, isOpen, onOpenChange }: Props) {
             <div className="flex items-start justify-between gap-3">
               <p className="min-w-0 break-all text-body-medium text-text-primary">#{prItem.number} {prItem.title}</p>
               <ButtonLink href={prUrl || undefined} target="_blank" rel="noopener noreferrer" aria-disabled={!prUrl || undefined}
-                variant="secondary" size="small" trailingIcon={RiExternalLinkLine}
+                variant="secondary" size="small" trailingIcon={IconExternalLinkLine}
                 className={cx('shrink-0', !prUrl && 'pointer-events-none opacity-50')}>{t('git.open')}</ButtonLink>
             </div>
             <p className="break-all text-caption-1-regular text-text-secondary">{prItem.headRef} → {prItem.baseRef}{prItem.draft ? ` · ${t('git.draft')}` : ''}</p>
@@ -351,7 +351,7 @@ export function GitActionsModal({ session, isOpen, onOpenChange }: Props) {
     className="h-[min(46rem,88dvh)] max-h-[88dvh]" bodyClassName="flex flex-col overflow-y-hidden p-0">
     <div className="flex shrink-0 items-start justify-between gap-4 px-6 pt-6 pb-3">
       <div className="min-w-0 flex-1">
-        <h2 className="flex items-center gap-2 text-title-3-semibold text-text-primary"><RiGithubLine aria-hidden className="size-5 text-foreground-icon-primary" />{t('git.operations')}</h2>
+        <h2 className="flex items-center gap-2 text-title-3-semibold text-text-primary"><IconGithubLine aria-hidden className="size-5 text-foreground-icon-primary" />{t('git.operations')}</h2>
         <p className="mt-1 truncate text-body-regular text-text-primary" title={workspace?.path}>{workspace?.name || t('git.noWorkspace')}</p>
         {workspace?.path ? <p className="mt-0.5 truncate text-caption-1-regular text-text-tertiary" title={workspace.path}>{workspace.path}</p> : null}
         {workspace && git.repoOptions.length > 1 ? <Select
@@ -377,8 +377,8 @@ export function GitActionsModal({ session, isOpen, onOpenChange }: Props) {
     <Tabs selectedKey={tab} onSelectionChange={key => setTab(key === 'operations' ? 'operations' : 'status')} className="min-h-0 flex-1 gap-0">
       <div className="shrink-0 px-6 pb-2">
         <TabList aria-label={t('git.pagesLabel')}>
-          <Tab id="status" icon={RiPulseLine} count={changedFiles ? <span className="tabular-nums">{changedFiles}</span> : undefined}>{t('git.tabStatus')}</Tab>
-          <Tab id="operations" icon={RiFlashlightLine}>{t('git.tabOperations')}</Tab>
+          <Tab id="status" icon={IconPulseLine} count={changedFiles ? <span className="tabular-nums">{changedFiles}</span> : undefined}>{t('git.tabStatus')}</Tab>
+          <Tab id="operations" icon={IconFlashlightLine}>{t('git.tabOperations')}</Tab>
         </TabList>
       </div>
       <TabPanel id="status" className="flex min-h-0 flex-1 flex-col">
@@ -393,22 +393,22 @@ export function GitActionsModal({ session, isOpen, onOpenChange }: Props) {
           <span className="truncate">{conversation ? t('git.sendTo', { provider: providerDisplayName(provider), title: conversation.title }) : t('git.pickAgent')}</span>
         </div>
         {overview.status.data?.initialized ? <div className="flex shrink-0 flex-wrap items-center gap-1.5 px-6 pb-2">
-          <Tag><RiGitBranchLine aria-hidden className="size-3" /><span className="font-mono">{overview.status.data.branch || t('git.detachedHead')}</span></Tag>
+          <Tag><IconGitBranchLine aria-hidden className="size-3" /><span className="font-mono">{overview.status.data.branch || t('git.detachedHead')}</span></Tag>
           {overview.status.data.changedFiles
             ? <Tag color="yellow">{t('git.changedFiles', { count: overview.status.data.changedFiles })}</Tag>
             : <Tag color="lime">{t('git.cleanTree')}</Tag>}
-          {overview.status.data.ahead ? <Tag color="yellow"><RiArrowUpLine aria-hidden className="size-3" />{overview.status.data.ahead}</Tag> : null}
-          {overview.pullRequest.data?.pullRequest ? <Tag color="blue"><RiGitPullRequestLine aria-hidden className="size-3" />#{overview.pullRequest.data.pullRequest.number}</Tag> : null}
+          {overview.status.data.ahead ? <Tag color="yellow"><IconArrowUpLine aria-hidden className="size-3" />{overview.status.data.ahead}</Tag> : null}
+          {overview.pullRequest.data?.pullRequest ? <Tag color="blue"><IconGitPullRequestLine aria-hidden className="size-3" />#{overview.pullRequest.data.pullRequest.number}</Tag> : null}
         </div> : null}
         <Autocomplete filter={contains}>
           <SearchField aria-label={t('git.searchOps')} className="group/search relative mx-6 mb-1 shrink-0">
-            <InputBase leadingIcon={RiSearchLine} placeholder={t('git.searchPlaceholder')} className="pe-7 [&::-webkit-search-cancel-button]:appearance-none" />
+            <InputBase leadingIcon={IconSearchLine} placeholder={t('git.searchPlaceholder')} className="pe-7 [&::-webkit-search-cancel-button]:appearance-none" />
             <AriaButton aria-label={t('git.clearSearch')} className={cx(
               'absolute end-2 top-1/2 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-foreground-icon-secondary',
               'outline-none transition-colors duration-150 ease hover:bg-background-tertiary-hover hover:text-foreground-icon-primary',
               'data-[focus-visible]:ring-2 data-[focus-visible]:ring-border-focus-ring group-data-[empty]/search:hidden',
             )}>
-              <RiCloseLine aria-hidden className="size-4" />
+              <IconCloseLine aria-hidden className="size-4" />
             </AriaButton>
           </SearchField>
           <ScrollArea className="min-h-0 flex-1" contentClassName="px-4 pt-1 pb-4" viewportRef={opsListRef} surface="full">
@@ -416,11 +416,11 @@ export function GitActionsModal({ session, isOpen, onOpenChange }: Props) {
               onAction={key => { const action = allActions.find(item => item.id === String(key)); if (action) choose(action.id); }}
               renderEmptyState={() => <p className="px-2 py-8 text-center text-body-regular text-text-tertiary">{t('git.noMatch')}</p>}>
               {gitAgentActionGroups.map(group => {
-                const GroupIcon = groupIcons[group.id as keyof typeof groupIcons] || RiGitBranchLine;
+                const GroupIcon = groupIcons[group.id as keyof typeof groupIcons] || IconGitBranchLine;
                 return <MenuSection key={group.id} id={group.id} title={group.title} className="pb-2">
                   {group.actions.map(action => {
-                    const Icon = group.id.startsWith('pr-') || group.id === 'pull-requests' ? RiGitPullRequestLine
-                      : action.id === 'push' || action.id === 'commit-and-push' ? RiUploadCloud2Line : GroupIcon;
+                    const Icon = group.id.startsWith('pr-') || group.id === 'pull-requests' ? IconGitPullRequestLine
+                      : action.id === 'push' || action.id === 'commit-and-push' ? IconUploadCloud2Line : GroupIcon;
                     return <AriaMenuItem key={action.id} id={action.id} textValue={`${action.title} ${action.description} ${action.id}`}
                       className={({ isFocused, isHovered, isDisabled }) => cx(
                         'group flex min-h-14 cursor-pointer items-center gap-3 rounded-2lg px-3 py-2 text-start outline-none transition-colors duration-150 ease',
@@ -432,7 +432,7 @@ export function GitActionsModal({ session, isOpen, onOpenChange }: Props) {
                         <span className="block text-body-medium text-text-primary">{action.title}</span>
                         <span className="block text-caption-1-regular text-text-secondary">{action.description} · {action.mode === 'agent' ? 'Agent' : t('git.modeDirect')}</span>
                       </div>
-                      {sending === action.id ? <Spinner size="sm" /> : <RiArrowRightLine aria-hidden className="size-4 shrink-0 text-foreground-icon-tertiary opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-data-[focused]:opacity-100" />}
+                      {sending === action.id ? <Spinner size="sm" /> : <IconArrowRightLine aria-hidden className="size-4 shrink-0 text-foreground-icon-tertiary opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-data-[focused]:opacity-100" />}
                     </AriaMenuItem>;
                   })}
                 </MenuSection>;

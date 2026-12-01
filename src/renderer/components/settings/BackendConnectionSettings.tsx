@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Radio, RadioGroup } from 'react-aria-components';
-import { RiArrowLeftRightLine } from '@remixicon/react';
+import { IconArrowLeftRightLine } from '@/components/foundations/icons/icons';
 import { isIpcServerUrl } from '@todex/protocol/ipcServerUrl';
 import { normalizeServerUrl } from '@todex/protocol/todex';
 import { Chip } from '@/components/base/badges/chip';
@@ -119,7 +119,7 @@ export function BackendConnectionSettings({ session, page, onPageChange, deviceN
       </SettingsGroup>
       <SettingsCard>
         <SettingsEntry
-          icon={RiArrowLeftRightLine}
+          icon={IconArrowLeftRightLine}
           title={t('configSync.title')}
           description={session.backendConnections.length < 2 ? t('configSync.needTwoBackends') : t('configSync.entryHint')}
           isDisabled={session.backendConnections.length < 2}
@@ -167,7 +167,7 @@ function AgentConfigSyncSuggestion({ session, profile, onSync }: {
   return (
     <SettingsCard>
       <SettingsEntry
-        icon={RiArrowLeftRightLine}
+        icon={IconArrowLeftRightLine}
         title={t('configSync.suggestTitle', { name: source.name })}
         description={t('configSync.suggestHint')}
         onPress={() => onSync({ sourceId: source.id, targetId: profile.id, categories: AGENT_CONFIG_CATEGORIES })}

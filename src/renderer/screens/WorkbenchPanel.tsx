@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes, ComponentType, MouseEvent as ReactMouseEvent, ReactNode, RefObject } from 'react';
-import { RiAppsLine, RiComputerLine, RiCloseLine, RiDeleteBinLine, RiDownload2Line, RiEdit2Line, RiFolderAddLine, RiLinksLine, RiLink, RiServerLine, RiTerminalBoxLine, RiTerminalWindowLine, RiUpload2Line, RiGitBranchLine, RiAddLine, RiArrowLeftDoubleLine, RiArrowRightDoubleLine, RiExternalLinkLine, RiBracesLine, RiFileCodeLine, RiFileLine, RiFilePdf2Line, RiFileSettingsLine, RiFileTextLine, RiFileZipLine, RiImageLine, RiLockLine, RiMarkdownLine, RiFolder3Line, RiFolderOpenLine, RiGlobalLine, RiLayoutColumnLine, RiLayoutRowLine, RiRefreshLine, RiRobot2Line, RiStopCircleLine, RiTeamLine, RiChat3Line } from '@remixicon/react';
+import { IconAppsLine, IconComputerLine, IconCloseLine, IconDeleteBinLine, IconDownload2Line, IconEdit2Line, IconFolderAddLine, IconLinksLine, IconLink, IconServerLine, IconTerminalBoxLine, IconTerminalWindowLine, IconUpload2Line, IconGitBranchLine, IconAddLine, IconArrowLeftDoubleLine, IconArrowRightDoubleLine, IconExternalLinkLine, IconBracesLine, IconFileCodeLine, IconFileLine, IconFilePdf2Line, IconFileSettingsLine, IconFileTextLine, IconFileZipLine, IconImageLine, IconLockLine, IconMarkdownLine, IconFolder3Line, IconFolderOpenLine, IconGlobalLine, IconLayoutColumnLine, IconLayoutRowLine, IconRefreshLine, IconRobot2Line, IconStopCircleLine, IconTeamLine, IconChat3Line } from '@/components/foundations/icons/icons';
 import { Focusable, Pressable } from 'react-aria-components';
 import type { Key, Selection } from 'react-aria-components';
 import { Badge } from '@/components/base/badges/badge';
@@ -111,21 +111,21 @@ const WORKBENCH_LABEL_KEYS: Record<WorkbenchTab, MessageKey> = {
 const workbenchLabel = (tab: WorkbenchTab) => t(WORKBENCH_LABEL_KEYS[tab]);
 
 const WORKBENCH_ICONS = {
-  terminal: RiTerminalBoxLine,
-  browser: RiGlobalLine,
-  files: RiFileTextLine,
-  'git-diff': RiGitBranchLine,
-  chat: RiChat3Line,
-  'ssh-exec': RiTerminalWindowLine,
-  subagents: RiRobot2Line,
-  'agent-calls': RiTeamLine,
-  'agent-browser': RiGlobalLine,
-  'agent-computer': RiComputerLine,
+  terminal: IconTerminalBoxLine,
+  browser: IconGlobalLine,
+  files: IconFileTextLine,
+  'git-diff': IconGitBranchLine,
+  chat: IconChat3Line,
+  'ssh-exec': IconTerminalWindowLine,
+  subagents: IconRobot2Line,
+  'agent-calls': IconTeamLine,
+  'agent-browser': IconGlobalLine,
+  'agent-computer': IconComputerLine,
 };
 
 const REMOTE_ICONS = {
-  terminal: RiServerLine,
-  files: RiFolder3Line,
+  terminal: IconServerLine,
+  files: IconFolder3Line,
 };
 
 type WorkbenchTabAxis = 'horizontal' | 'vertical';
@@ -606,7 +606,7 @@ export function WorkbenchPanel({ session, tab, target, onTabChange, scopeKey = s
         {tabShortcut ? <ShortcutHint id={tabShortcut} compact className="absolute -top-1 -end-1 z-20" /> : null}
         {closable ? (
           <IconAction
-            icon={RiCloseLine} size="xs" aria-label={t('workbench.closeTab', { title })}
+            icon={IconCloseLine} size="xs" aria-label={t('workbench.closeTab', { title })}
             className={cx(
               'pointer-events-none absolute inset-0 m-auto rounded-full opacity-0 transition-[opacity,background-color,color]',
               isActive && 'group-hover/tab:pointer-events-auto group-hover/tab:opacity-100 group-focus-within/tab:pointer-events-auto group-focus-within/tab:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100',
@@ -622,7 +622,7 @@ export function WorkbenchPanel({ session, tab, target, onTabChange, scopeKey = s
     <MenuTrigger isOpen={newTabMenuOpen} onOpenChange={setNewTabMenuOpen}>
       <span className="relative inline-flex shrink-0">
         <Pressable isDisabled={!restored}>
-          <IconAction icon={RiAddLine} aria-label={t('workbench.newTab')} disabled={!restored} />
+          <IconAction icon={IconAddLine} aria-label={t('workbench.newTab')} disabled={!restored} />
         </Pressable>
         <ShortcutHint id="newWorkbenchTab" compact className="absolute -top-1 -end-1 z-20" />
       </span>
@@ -640,7 +640,7 @@ export function WorkbenchPanel({ session, tab, target, onTabChange, scopeKey = s
 
   const axisToggle = (
     <IconAction
-      icon={vertical ? RiLayoutRowLine : RiLayoutColumnLine}
+      icon={vertical ? IconLayoutRowLine : IconLayoutColumnLine}
       aria-label={axisLabel}
       tooltip
       tooltipPlacement={vertical ? 'right' : 'bottom'}
@@ -743,7 +743,7 @@ function SshExecTabIcon({ conversationId, runs = NO_SSH_EXECS, className }: { co
   const count = useMemo(() => visibleSshExecs(runs, clear).length, [clear, runs]);
   return (
     <span className={cx('relative inline-flex', className)}>
-      <RiTerminalWindowLine aria-hidden="true" className="size-4" />
+      <IconTerminalWindowLine aria-hidden="true" className="size-4" />
       {count ? (
         <Badge color="primary" className="absolute -end-2.5 -top-2 min-w-4 px-0.5 text-caption-2-semibold tabular-nums">
           {count > 99 ? '99+' : count}
@@ -762,7 +762,7 @@ function AgentCallsTabIcon({ calls = NO_AGENT_CALLS, className }: { calls?: Agen
   const count = calls.filter(call => isActiveAgentCallStatus(call.status)).length;
   return (
     <span className={cx('relative inline-flex', className)}>
-      <RiTeamLine aria-hidden="true" className="size-4" />
+      <IconTeamLine aria-hidden="true" className="size-4" />
       {count ? (
         <Badge color="primary" className="absolute -end-2.5 -top-2 min-w-4 px-0.5 text-caption-2-semibold tabular-nums">
           {count > 99 ? '99+' : count}
@@ -777,7 +777,7 @@ function SubagentsTabIcon({ runs = NO_SUBAGENTS, className }: { runs?: SubagentR
   const count = runs.filter(run => run.status === 'running' || run.status === 'queued').length;
   return (
     <span className={cx('relative inline-flex', className)}>
-      <RiRobot2Line aria-hidden="true" className="size-4" />
+      <IconRobot2Line aria-hidden="true" className="size-4" />
       {count ? (
         <Badge color="primary" className="absolute -end-2.5 -top-2 min-w-4 px-0.5 text-caption-2-semibold tabular-nums">
           {count > 99 ? '99+' : count}
@@ -1118,7 +1118,7 @@ function TerminalPane({ session, terminalId, isActive, shown, workspaceTarget, s
       <div className="mb-3 flex items-center justify-between gap-3">
         {isSsh ? (
           <div className="flex min-w-0 flex-1 items-center gap-2">
-            <RiServerLine className="size-4 shrink-0 text-foreground-icon-secondary" />
+            <IconServerLine className="size-4 shrink-0 text-foreground-icon-secondary" />
             <span className="truncate text-body-medium text-text-primary">{sshHost}</span>
             {terminal ? <Chip variant="caption" color="soft">{terminalStatusLabel(terminal.status)}</Chip> : null}
           </div>
@@ -1153,7 +1153,7 @@ function TerminalPane({ session, terminalId, isActive, shown, workspaceTarget, s
           </Chip>
           {sshEnded ? (
             <ExpandableAction
-              icon={RiRefreshLine}
+              icon={IconRefreshLine}
               label={t('ssh.terminal.reconnect')}
               disabled={connectionState !== 'open'}
               onClick={reconnectSsh}
@@ -1162,7 +1162,7 @@ function TerminalPane({ session, terminalId, isActive, shown, workspaceTarget, s
           ) : (
             <ExpandableAction
               tone="danger"
-              icon={RiStopCircleLine}
+              icon={IconStopCircleLine}
               label={t('workbench.stop')}
               disabled={!terminalId || !terminal || terminal.status === 'exited'}
               onClick={() => {
@@ -1241,7 +1241,7 @@ function GitDiffPane({ session }: { session: TodeXSession }) {
         </form>
         <div className="flex shrink-0 items-center gap-2">
           <ExpandableAction
-            icon={RiRefreshLine}
+            icon={IconRefreshLine}
             iconClassName={cx(state?.status === 'loading' && 'animate-spin motion-reduce:animate-none')}
             label={t('workbench.refresh')}
             disabled={!conversation || state?.status === 'loading'}
@@ -1262,23 +1262,23 @@ function GitDiffPane({ session }: { session: TodeXSession }) {
 }
 
 const FILE_ICONS: Array<[RegExp, IconComponent]> = [
-  [/\.(tsx?|jsx?|mjs|cjs|rs|go|py|rb|java|kt|swift|c|cc|cpp|h|hpp|cs|php|vue|svelte|css|scss|less|html?|sql|lua|dart|zig)$/i, RiFileCodeLine],
-  [/\.(json|jsonc|json5)$/i, RiBracesLine],
-  [/(\.(ya?ml|toml|ini|conf|cfg|properties)|^\.env.*|^\.(git|npm|prettier|eslint|editor)[a-z]*rc?$|^\.gitignore$)$/i, RiFileSettingsLine],
-  [/\.(lock|lockb)$|^pnpm-lock\.yaml$/i, RiLockLine],
-  [/\.mdx?$/i, RiMarkdownLine],
-  [/\.(png|jpe?g|gif|svg|webp|ico|avif|bmp|tiff?)$/i, RiImageLine],
-  [/\.(sh|bash|zsh|fish|ps1|bat|cmd)$/i, RiTerminalBoxLine],
-  [/\.(zip|tar|gz|tgz|bz2|xz|7z|rar)$/i, RiFileZipLine],
-  [/\.pdf$/i, RiFilePdf2Line],
-  [/\.(txt|log|csv|tsv|rst)$/i, RiFileTextLine],
+  [/\.(tsx?|jsx?|mjs|cjs|rs|go|py|rb|java|kt|swift|c|cc|cpp|h|hpp|cs|php|vue|svelte|css|scss|less|html?|sql|lua|dart|zig)$/i, IconFileCodeLine],
+  [/\.(json|jsonc|json5)$/i, IconBracesLine],
+  [/(\.(ya?ml|toml|ini|conf|cfg|properties)|^\.env.*|^\.(git|npm|prettier|eslint|editor)[a-z]*rc?$|^\.gitignore$)$/i, IconFileSettingsLine],
+  [/\.(lock|lockb)$|^pnpm-lock\.yaml$/i, IconLockLine],
+  [/\.mdx?$/i, IconMarkdownLine],
+  [/\.(png|jpe?g|gif|svg|webp|ico|avif|bmp|tiff?)$/i, IconImageLine],
+  [/\.(sh|bash|zsh|fish|ps1|bat|cmd)$/i, IconTerminalBoxLine],
+  [/\.(zip|tar|gz|tgz|bz2|xz|7z|rar)$/i, IconFileZipLine],
+  [/\.pdf$/i, IconFilePdf2Line],
+  [/\.(txt|log|csv|tsv|rst)$/i, IconFileTextLine],
 ];
 
 /** The tree icon for a file, by its name. */
 function fileIcon(name: string): IconComponent {
   // Lock files first: `pnpm-lock.yaml` would otherwise read as config.
-  if (/\.(lock|lockb)$|^pnpm-lock\.yaml$/i.test(name)) return RiLockLine;
-  return FILE_ICONS.find(([pattern]) => pattern.test(name))?.[1] ?? RiFileLine;
+  if (/\.(lock|lockb)$|^pnpm-lock\.yaml$/i.test(name)) return IconLockLine;
+  return FILE_ICONS.find(([pattern]) => pattern.test(name))?.[1] ?? IconFileLine;
 }
 
 type FileTreeEntry = FileSourceEntry & {
@@ -1685,8 +1685,8 @@ function FilesPane({ session, target, onTargetChange, remote, remoteBackendId, o
     return (
       <TreeViewItem
         key={entry.path}
-        icon={directory ? RiFolder3Line : entry.kind === 'symlink' ? RiLinksLine : fileIcon(entry.name)}
-        expandedIcon={directory ? RiFolderOpenLine : undefined}
+        icon={directory ? IconFolder3Line : entry.kind === 'symlink' ? IconLinksLine : fileIcon(entry.name)}
+        expandedIcon={directory ? IconFolderOpenLine : undefined}
         id={entry.path}
         label={entry.name}
         // Dotfiles recede, as in most file managers.
@@ -1730,16 +1730,16 @@ function FilesPane({ session, target, onTargetChange, remote, remoteBackendId, o
           />
         </form>
         <div className="flex shrink-0 items-center gap-2">
-          {remote ? toolbarButton(t('ssh.files.reconnect'), RiLink, () => void reconnectRemote()) : null}
+          {remote ? toolbarButton(t('ssh.files.reconnect'), IconLink, () => void reconnectRemote()) : null}
           <ExpandableAction
-            icon={RiRefreshLine}
+            icon={IconRefreshLine}
             label={t('workbench.refresh')}
             disabled={!currentPath || loading}
             onClick={() => currentPath && void loadDirectory(currentPath)}
             aria-label={t('workbench.refreshDir')}
           />
           <ExpandableAction
-            icon={treeCollapsed ? RiArrowRightDoubleLine : RiArrowLeftDoubleLine}
+            icon={treeCollapsed ? IconArrowRightDoubleLine : IconArrowLeftDoubleLine}
             label={treeCollapsed ? t('workbench.expandTree') : t('workbench.collapseTree')}
             onClick={toggleTree}
             aria-label={treeCollapsed ? t('workbench.showTree') : t('workbench.collapseTree')}
@@ -1749,22 +1749,22 @@ function FilesPane({ session, target, onTargetChange, remote, remoteBackendId, o
       {hasFileOperations ? (
         <div className="mb-3 flex items-center gap-1">
           {busy ? <Spinner size="sm" aria-label={t('ssh.files.working')} /> : null}
-          {source.upload ? toolbarButton(t('ssh.files.upload'), RiUpload2Line, () => uploadInputRef.current?.click(), !currentPath) : null}
-          {source.download ? toolbarButton(t('ssh.files.download'), RiDownload2Line, () => {
+          {source.upload ? toolbarButton(t('ssh.files.upload'), IconUpload2Line, () => uploadInputRef.current?.click(), !currentPath) : null}
+          {source.download ? toolbarButton(t('ssh.files.download'), IconDownload2Line, () => {
             const download = source.download;
             if (!download || !selectedEntry) return;
             void runOperation(t('ssh.files.download'), () => download(selectedEntry.path));
           }, !selectedEntry || selectedIsDirectory) : null}
-          {source.mkdir ? toolbarButton(t('ssh.files.newFolder'), RiFolderAddLine, () => {
+          {source.mkdir ? toolbarButton(t('ssh.files.newFolder'), IconFolderAddLine, () => {
             setOperationName('');
             setOperation({ kind: 'mkdir', directory: targetDirectory });
           }, !currentPath) : null}
-          {source.rename ? toolbarButton(t('ssh.files.rename'), RiEdit2Line, () => {
+          {source.rename ? toolbarButton(t('ssh.files.rename'), IconEdit2Line, () => {
             if (!selectedEntry) return;
             setOperationName(selectedEntry.name);
             setOperation({ kind: 'rename', path: selectedEntry.path });
           }, !selectedRemovable) : null}
-          {source.remove ? toolbarButton(t('ssh.files.delete'), RiDeleteBinLine, () => {
+          {source.remove ? toolbarButton(t('ssh.files.delete'), IconDeleteBinLine, () => {
             if (!selectedEntry) return;
             setOperation({ kind: 'delete', path: selectedEntry.path, isDirectory: selectedIsDirectory });
           }, !selectedRemovable) : null}
@@ -1834,8 +1834,8 @@ function FilesPane({ session, target, onTargetChange, remote, remoteBackendId, o
             >
               <TreeViewItem
                 key={currentPath || 'root'}
-                icon={RiFolder3Line}
-                expandedIcon={RiFolderOpenLine}
+                icon={IconFolder3Line}
+                expandedIcon={IconFolderOpenLine}
                 id={currentPath || 'root'}
                 label={rootName}
                 onContextMenu={canUseSystemShell && currentPath ? (event) => openEntryContextMenu(event, currentPath) : undefined}
@@ -1860,10 +1860,10 @@ function FilesPane({ session, target, onTargetChange, remote, remoteBackendId, o
       </div>
       <ContextMenu position={contextMenu} onClose={closeContextMenu}>
         <Menu aria-label={t('workbench.fileMenu')}>
-          <MenuItem id="open" icon={RiExternalLinkLine} textValue={t('workbench.open')} onAction={() => void runFileContextAction('open')}>{t('workbench.open')}</MenuItem>
-          <MenuItem id="open-with" icon={RiAppsLine} textValue={t('workbench.openWith')} onAction={() => void runFileContextAction('open-with')}>{t('workbench.openWith')}</MenuItem>
+          <MenuItem id="open" icon={IconExternalLinkLine} textValue={t('workbench.open')} onAction={() => void runFileContextAction('open')}>{t('workbench.open')}</MenuItem>
+          <MenuItem id="open-with" icon={IconAppsLine} textValue={t('workbench.openWith')} onAction={() => void runFileContextAction('open-with')}>{t('workbench.openWith')}</MenuItem>
           <MenuSeparator />
-          <MenuItem id="reveal" icon={RiFolderOpenLine} textValue={revealInManagerLabel} onAction={() => void runFileContextAction('reveal')}>{revealInManagerLabel}</MenuItem>
+          <MenuItem id="reveal" icon={IconFolderOpenLine} textValue={revealInManagerLabel} onAction={() => void runFileContextAction('reveal')}>{revealInManagerLabel}</MenuItem>
         </Menu>
       </ContextMenu>
       <Modal

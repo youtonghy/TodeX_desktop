@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { RiArrowLeftRightLine, RiKey2Line, RiLinksLine, RiRefreshLine, RiServerLine, RiTerminalLine } from '@remixicon/react';
+import { IconArrowLeftRightLine, IconKey2Line, IconLinksLine, IconRefreshLine, IconServerLine, IconTerminalLine } from '@/components/foundations/icons/icons';
 import { isNotFoundError, type SshHostsResponse, type SshKeysResponse } from '@todex/protocol/ssh';
 import type { TodeXSession } from '../session/useTodeXSession';
 import type { WorkbenchItem } from '../lib/panels';
@@ -125,7 +125,7 @@ export function SshPanel({ session, backendId, onBackendChange, scopeKey, workbe
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex min-w-0 items-center gap-3 px-6 pb-3 pt-5">
         <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-badge-new-background text-badge-new-text">
-          <RiTerminalLine className="size-5" />
+          <IconTerminalLine className="size-5" />
         </div>
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-headline-semibold text-text-primary">{t('ssh.title')}</h2>
@@ -133,7 +133,7 @@ export function SshPanel({ session, backendId, onBackendChange, scopeKey, workbe
         </div>
         <BackendSelect profiles={session.backendConnections} linkStates={session.backendLinkStatus} selectedId={backendId} onChange={onBackendChange} />
         <IconAction
-          icon={loading ? SpinnerIcon : RiRefreshLine}
+          icon={loading ? SpinnerIcon : IconRefreshLine}
           size="sm"
           aria-label={t('ssh.refresh')}
           tooltip
@@ -144,15 +144,15 @@ export function SshPanel({ session, backendId, onBackendChange, scopeKey, workbe
       </div>
       {unsupported ? (
         <div className="flex flex-1 items-center justify-center p-6">
-          <EmptyState icon={RiServerLine} title={t('ssh.unsupportedTitle')} description={t('ssh.unsupportedHint')} />
+          <EmptyState icon={IconServerLine} title={t('ssh.unsupportedTitle')} description={t('ssh.unsupportedHint')} />
         </div>
       ) : (
         <Tabs selectedKey={tab} onSelectionChange={(key) => setTab(SSH_TABS.find((item) => item === key) ?? 'hosts')} className="min-h-0 flex-1 gap-0 px-6">
           <TabList aria-label={t('ssh.title')}>
-            <Tab id="hosts" icon={RiServerLine}>{t('ssh.tabHosts')}</Tab>
-            <Tab id="keys" icon={RiKey2Line}>{t('ssh.tabKeys')}</Tab>
-            <Tab id="connections" icon={RiLinksLine}>{t('ssh.tabConnections')}</Tab>
-            <Tab id="forwards" icon={RiArrowLeftRightLine}>{t('ssh.tabForwards')}</Tab>
+            <Tab id="hosts" icon={IconServerLine}>{t('ssh.tabHosts')}</Tab>
+            <Tab id="keys" icon={IconKey2Line}>{t('ssh.tabKeys')}</Tab>
+            <Tab id="connections" icon={IconLinksLine}>{t('ssh.tabConnections')}</Tab>
+            <Tab id="forwards" icon={IconArrowLeftRightLine}>{t('ssh.tabForwards')}</Tab>
           </TabList>
           {loadError ? (
             <Alert status="danger" className="mt-3" title={t('ssh.loadFailed')} description={loadError} />

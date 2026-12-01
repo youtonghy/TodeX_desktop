@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { RiArrowLeftLine, RiFocus3Line, RiGlobalLine, RiRefreshLine } from '@remixicon/react';
+import { IconArrowLeftLine, IconFocus3Line, IconGlobalLine, IconRefreshLine } from '@/components/foundations/icons/icons';
 import { Input } from '@/components/base/input/input';
 import { EmptyState } from '@/components/ui/empty-state';
 import { toast } from '@/components/ui/toast-store';
@@ -125,7 +125,7 @@ export function BrowserPane({ itemId, isActive, workspacePath, session, target, 
       <div className="mb-3 flex items-center justify-between gap-3">
         {hasPage && canGoBack ? (
           <ExpandableAction
-            icon={RiArrowLeftLine}
+            icon={IconArrowLeftLine}
             iconClassName="rtl:-scale-x-100"
             label={t('workbench.back')}
             onClick={() => { void preview.goBack(itemId); }}
@@ -150,7 +150,7 @@ export function BrowserPane({ itemId, isActive, workspacePath, session, target, 
         </form>
         <div className="flex shrink-0 items-center gap-2">
           <ExpandableAction
-            icon={RiRefreshLine}
+            icon={IconRefreshLine}
             label={t('workbench.refresh')}
             disabled={!hasPage}
             onClick={() => { void preview.reload(itemId); }}
@@ -158,7 +158,7 @@ export function BrowserPane({ itemId, isActive, workspacePath, session, target, 
           />
           <ExpandableAction
             tone={inspect ? 'primary' : 'secondary'}
-            icon={RiFocus3Line}
+            icon={IconFocus3Line}
             label={inspect ? t('workbench.exitInspect') : t('workbench.selectElement')}
             disabled={!hasPage}
             onClick={() => setInspect((current) => !current)}
@@ -173,7 +173,7 @@ export function BrowserPane({ itemId, isActive, workspacePath, session, target, 
       ) : (
         <EmptyState
           size="sm"
-          icon={RiGlobalLine}
+          icon={IconGlobalLine}
           title={t('workbench.browserPreview')}
           description={t('workbench.browserPreviewHint', { workspace: workspacePath || t('workbench.noWorkspace') })}
           className="min-h-0 flex-1 rounded-2xl bg-background-secondary-default px-6"

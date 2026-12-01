@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { RiChat3Line, RiDeleteBin6Line, RiEyeLine, RiRefreshLine, RiSearchLine } from '@remixicon/react';
+import { IconChat3Line, IconDeleteBin6Line, IconEyeLine, IconRefreshLine, IconSearchLine } from '@/components/foundations/icons/icons';
 import { Button } from '@/components/base/buttons/button';
 import { Checkbox } from '@/components/base/checkbox/checkbox';
 import { Input } from '@/components/base/input/input';
@@ -83,7 +83,7 @@ export function StorageSummaryCard({ title, description, count, countLabel, tota
           <CardTitle>{title}</CardTitle>
           <CardDescription>{description}</CardDescription>
         </CardHeader>
-        <IconAction icon={RiRefreshLine} size="md" aria-label={t('cleanup.refreshAria')} disabled={loading} onClick={onRefresh} />
+        <IconAction icon={IconRefreshLine} size="md" aria-label={t('cleanup.refreshAria')} disabled={loading} onClick={onRefresh} />
       </div>
       <div className="grid grid-cols-2 gap-3">
         <Card variant="secondary" className="gap-1">
@@ -315,7 +315,7 @@ export function SelectableHistoryList({ items, loading, sizes = true, emptyLabel
         <Input
           aria-label={t('cleanup.search')}
           placeholder={t('cleanup.search')}
-          leadingIcon={RiSearchLine}
+          leadingIcon={IconSearchLine}
           size="small"
           className="min-w-40 flex-1"
           value={query}
@@ -346,14 +346,14 @@ export function SelectableHistoryList({ items, loading, sizes = true, emptyLabel
         <span className="flex-1 text-caption-1-regular text-text-secondary tabular-nums">
           {chosen.length > 0 ? (sizes ? t('cleanup.selectedSummary', { count: chosen.length, size: formatStorageBytes(chosenBytes) }) : t('cleanup.selectedCount', { count: chosen.length })) : null}
         </span>
-        <Button variant="danger" size="small" leadingIcon={RiDeleteBin6Line} disabled={chosen.length === 0 || cleaning} onClick={() => setConfirming(true)}>
+        <Button variant="danger" size="small" leadingIcon={IconDeleteBin6Line} disabled={chosen.length === 0 || cleaning} onClick={() => setConfirming(true)}>
           {t('cleanup.cleanSelected')}
         </Button>
       </div>
       {loading && items.length === 0 ? (
         <div className="flex justify-center py-8"><SpinnerIcon className="size-5 text-foreground-icon-tertiary" /></div>
       ) : visible.length === 0 ? (
-        <EmptyState size="sm" icon={RiChat3Line} title={query ? t('cleanup.noMatches') : emptyLabel} />
+        <EmptyState size="sm" icon={IconChat3Line} title={query ? t('cleanup.noMatches') : emptyLabel} />
       ) : (
         <ul className="flex flex-col">
           {visible.map((item) => (
@@ -375,7 +375,7 @@ export function SelectableHistoryList({ items, loading, sizes = true, emptyLabel
                   <span className="shrink-0 text-body-2-regular text-text-secondary tabular-nums">{item.bytes == null ? '—' : formatStorageBytes(item.bytes)}</span>
                 </span>
               </Checkbox>
-              {item.onView ? <IconAction icon={RiEyeLine} size="sm" tooltip={t('cleanup.view')} aria-label={t('cleanup.view')} onClick={item.onView} /> : null}
+              {item.onView ? <IconAction icon={IconEyeLine} size="sm" tooltip={t('cleanup.view')} aria-label={t('cleanup.view')} onClick={item.onView} /> : null}
             </li>
           ))}
         </ul>

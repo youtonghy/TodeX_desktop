@@ -1,5 +1,5 @@
 import type { ComponentType, ReactNode } from 'react';
-import { RiAlertFill, RiCheckboxCircleFill, RiErrorWarningFill, RiInformationFill } from '@remixicon/react';
+import { IconAlertFill, IconCheckboxCircleFill, IconErrorWarningFill, IconInformationFill } from '@/components/foundations/icons/icons';
 import { cx, sortCx } from '@/utils/cx';
 
 type IconComponent = ComponentType<{ className?: string; 'aria-hidden'?: boolean | 'true' | 'false' }>;
@@ -7,11 +7,11 @@ type IconComponent = ComponentType<{ className?: string; 'aria-hidden'?: boolean
 export type AlertStatus = 'info' | 'success' | 'warning' | 'danger' | 'neutral';
 
 const ICONS: Record<AlertStatus, IconComponent> = {
-  info: RiInformationFill,
-  success: RiCheckboxCircleFill,
-  warning: RiAlertFill,
-  danger: RiErrorWarningFill,
-  neutral: RiInformationFill,
+  info: IconInformationFill,
+  success: IconCheckboxCircleFill,
+  warning: IconAlertFill,
+  danger: IconErrorWarningFill,
+  neutral: IconInformationFill,
 };
 
 const styles = sortCx({

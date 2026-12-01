@@ -1,4 +1,4 @@
-import { RiPushpin2Fill, RiLockLine, RiSpyLine, RiAddLine, RiArrowRightSLine, RiCheckLine, RiFolderReduceLine, RiFoldersLine, RiFolderTransferLine, RiPencilLine, RiEdit2Line, RiErrorWarningLine, RiGitBranchLine, RiDeleteBinLine, RiArrowDownSLine, RiBookOpenLine, RiAddCircleFill, RiCalendarTodoFill, RiCalendarTodoLine, RiFolder3Fill, RiFolder3Line, RiFolderOpenFill, RiFolderOpenLine, RiFoldersFill, RiHome5Fill, RiHome5Line, RiSettings3Fill, RiSettings3Line, RiTerminalBoxFill, RiTerminalLine, RiMoreFill, RiMoreLine, RiPaletteLine, RiPriceTag3Line, RiTimeLine } from '@remixicon/react';
+import { IconPushpin2Fill, IconLockLine, IconSpyLine, IconAddLine, IconArrowRightSLine, IconCheckLine, IconFolderReduceLine, IconFoldersLine, IconFolderTransferLine, IconPencilLine, IconEdit2Line, IconErrorWarningLine, IconGitBranchLine, IconDeleteBinLine, IconArrowDownSLine, IconBookOpenLine, IconAddCircleFill, IconCalendarTodoFill, IconFolder3Fill, IconFolderOpenFill, IconFoldersFill, IconHome5Fill, IconSettings3Fill, IconTerminalBoxFill, IconMoreFill, IconPaletteLine, IconPriceTag3Line, IconTimeLine } from '@/components/foundations/icons/icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent, ReactNode, SyntheticEvent } from 'react';
 import {
@@ -46,7 +46,7 @@ import { cx } from '@/utils/cx';
 import { useSidebarPins } from '../session/useSidebarPins';
 import { searchConversations } from '../session/conversationSearch';
 import { useSidebarGroupCollapse } from '../session/useSidebarGroupCollapse';
-import { useSidebarIconMotion, useSidebarIconStyle, useSidebarLayout, useSidebarPaging, useSidebarWorkspaceExpansion, type SidebarPaging } from '../session/sidebarLayout';
+import { useSidebarIconMotion, useSidebarLayout, useSidebarPaging, useSidebarWorkspaceExpansion, type SidebarPaging } from '../session/sidebarLayout';
 import { platform } from '../platform';
 import { sameRecordValues, useRuntimeSelector, useTimelineSelector } from '../session/conversationStore';
 import { awaitedBackgroundTasks, type ConversationRuntime } from '@todex/protocol/conversationRuntime';
@@ -198,7 +198,7 @@ function SectionHeader({ label, count, collapsed, expandLabel, collapseLabel, on
           FOCUS_RING,
         )}
       >
-        <RiArrowDownSLine
+        <IconArrowDownSLine
           aria-hidden
           className={cx('size-4 shrink-0 text-foreground-icon-tertiary transition-transform duration-200 ease', collapsed && '-rotate-90 rtl:rotate-90')}
         />
@@ -207,7 +207,7 @@ function SectionHeader({ label, count, collapsed, expandLabel, collapseLabel, on
       </button>
       {actions}
       <span className="relative inline-flex shrink-0">
-        <IconAction size="xs" icon={RiAddLine} aria-label={addLabel} disabled={addDisabled} onClick={onAdd} />
+        <IconAction size="xs" icon={IconAddLine} aria-label={addLabel} disabled={addDisabled} onClick={onAdd} />
         <ShortcutHint id={hint} className="absolute -top-1.5 -end-1.5 z-10" />
       </span>
     </div>
@@ -282,7 +282,7 @@ function SwatchPicker({ label, value, onChange }: { label: string; value: string
             isSelected || isFocusVisible ? 'ring-2 ring-border-focus-ring' : isHovered && 'ring-2 ring-border-button-hover',
           )}
         >
-          {({ isSelected }) => (isSelected ? <RiCheckLine aria-hidden className="size-3.5 text-text-white" /> : null)}
+          {({ isSelected }) => (isSelected ? <IconCheckLine aria-hidden className="size-3.5 text-text-white" /> : null)}
         </Radio>
       ))}
     </RadioGroup>
@@ -312,7 +312,7 @@ function PointMenu({ position, onClose, children }: { position: { x: number; y: 
   );
 }
 
-const SUBMENU_CHEVRON = <RiArrowRightSLine aria-hidden className="size-4 rtl:-scale-x-100" />;
+const SUBMENU_CHEVRON = <IconArrowRightSLine aria-hidden className="size-4 rtl:-scale-x-100" />;
 
 /** Grid row recipe shared by the workspace, group and conversation lists. The
  * row carries the fill, focus ring and drop bar; `hidden` folds it away with
@@ -681,11 +681,8 @@ export function AppSidebar({
   // conversations, paged like the split list. The icon rail and search
   // results keep the split sections.
   const unifiedLayout = useSidebarLayout() === 'unified';
-  // Colored: filled, tinted glyphs and brand-colored agent marks.
-  const coloredIcons = useSidebarIconStyle() === 'color';
-  // Colored agent marks move while their agent works, unless set static.
-  const iconMotion = useSidebarIconMotion();
-  const animatedIcons = coloredIcons && iconMotion === 'animated';
+  // Agent marks move while their agent works, unless set static.
+  const animatedIcons = useSidebarIconMotion() === 'animated';
   const paging = useSidebarPaging();
   const nested = unifiedLayout && !rail && !query;
   const { expandedWorkspaces, toggleWorkspaceExpanded, expandWorkspace } = useSidebarWorkspaceExpansion();
@@ -1167,7 +1164,7 @@ export function AppSidebar({
           {preset ? (
             // The preset's avatar; it moves only while the agent works.
             <AgentAvatar config={presetAvatar(preset)} size={20} paused={!call.active} label={name} />
-          ) : call.agent ? <ProviderIcon className="size-3.5 text-foreground-icon-tertiary" provider={call.agent as ProviderKind} colored={coloredIcons} animate={animatedIcons && call.active} /> : null}
+          ) : call.agent ? <ProviderIcon className="size-3.5 text-foreground-icon-tertiary" provider={call.agent as ProviderKind} colored animate={animatedIcons && call.active} /> : null}
           {AGENT_CALL_DOT_CLASS[call.status] ? <span className={cx('absolute -end-0.5 -bottom-0.5 size-1.5 rounded-full', AGENT_CALL_DOT_CLASS[call.status])} /> : null}
         </span>
       ),
@@ -1202,7 +1199,7 @@ export function AppSidebar({
     const resultSnippet = query ? searchSnippets.get(conversation.id) : undefined;
     const glyph = (
       <span className="relative flex size-5 shrink-0 items-center justify-center">
-        <ProviderIcon className={cx('size-4', isSelected ? 'text-foreground-icon-primary' : 'text-foreground-icon-secondary')} provider={conversation.provider} colored={coloredIcons} animate={animatedIcons && running} />
+        <ProviderIcon className={cx('size-4', isSelected ? 'text-foreground-icon-primary' : 'text-foreground-icon-secondary')} provider={conversation.provider} colored animate={animatedIcons && running} />
         <span
           className={cx(
             'absolute -end-0.5 -bottom-0.5 size-2 rounded-full ring-2',
@@ -1216,19 +1213,19 @@ export function AppSidebar({
     const label = (
       <span className={cx('flex min-w-0 flex-1 flex-col', rail && 'hidden')}>
         <span className={cx('flex min-w-0 items-center gap-1 text-body-medium', isSelected ? 'text-text-primary' : tasksDone ? 'text-text-tertiary' : 'text-text-secondary')}>
-          {isReadOnlyConversation(conversation) ? <span className="inline-flex shrink-0 text-foreground-icon-tertiary" role="img" title={t('history.readOnlyBadge')} aria-label={t('history.readOnlyBadge')}><RiLockLine className="size-3" aria-hidden="true" /></span> : null}
+          {isReadOnlyConversation(conversation) ? <span className="inline-flex shrink-0 text-foreground-icon-tertiary" role="img" title={t('history.readOnlyBadge')} aria-label={t('history.readOnlyBadge')}><IconLockLine className="size-3" aria-hidden="true" /></span> : null}
           {isPrivateConversation(conversation) ? (
             <TooltipTrigger delay={300}>
               <Focusable>
                 <span role="img" tabIndex={-1} aria-label={t('private.badge')} className={cx('inline-flex shrink-0 rounded-sm text-foreground-icon-tertiary', FOCUS_RING)}>
-                  <RiSpyLine className="size-3.5" aria-hidden="true" />
+                  <IconSpyLine className="size-3.5" aria-hidden="true" />
                 </span>
               </Focusable>
               <Tooltip placement="top">{t('private.badge')}</Tooltip>
             </TooltipTrigger>
           ) : null}
           <span className="truncate">{title}</span>
-          {pins.conversation.includes(conversation.id) ? <RiPushpin2Fill className="size-3 shrink-0 text-foreground-icon-tertiary" aria-label={t('sidebar.pinned')} /> : null}
+          {pins.conversation.includes(conversation.id) ? <IconPushpin2Fill className="size-3 shrink-0 text-foreground-icon-tertiary" aria-label={t('sidebar.pinned')} /> : null}
           {taskMeta ? (
             <span
               aria-label={t('sidebar.taskCount', { count: taskMeta.count })}
@@ -1255,7 +1252,7 @@ export function AppSidebar({
                 aria-label={t('controls.waitingReset', { time: formatResetInstant(resetAt) })}
                 className={cx('inline-flex rounded-sm', FOCUS_RING)}
               >
-                <RiTimeLine className="size-3.5 text-status-yellow-text" aria-hidden="true" />
+                <IconTimeLine className="size-3.5 text-status-yellow-text" aria-hidden="true" />
               </span>
             </Focusable>
             <Tooltip placement="top" className="max-w-xs">
@@ -1296,7 +1293,7 @@ export function AppSidebar({
       : workspaceStatus === 'issue'
         ? t('sidebar.statusIssue')
         : t('sidebar.statusUnread');
-    const WorkspaceGlyph = workspaceIconComponent(workspace.icon, coloredIcons);
+    const WorkspaceGlyph = workspaceIconComponent(workspace.icon, true);
     return (
       <GridListItem
         key={scopedKey(scope?.key, workspace.id)}
@@ -1322,15 +1319,15 @@ export function AppSidebar({
               <WorkspaceStatusRing kind={workspaceStatus} style={workspace.ringStyle} label={workspaceStatusLabel} />
             ) : null}
             <WorkspaceGlyph
-              className={cx('size-4', !workspace.iconColor && (coloredIcons ? WORKSPACE_ICON_TINT : isSelected ? 'text-foreground-icon-primary' : 'text-foreground-icon-secondary'))}
+              className={cx('size-4', !workspace.iconColor && WORKSPACE_ICON_TINT)}
               color={workspace.iconColor}
             />
           </span>
           <span className={cx('flex min-w-0 flex-1 flex-col', rail && 'hidden')}>
             <span className={cx('flex min-w-0 items-center gap-1 text-body-medium', isSelected ? 'text-text-primary' : isMissing ? 'text-text-tertiary' : 'text-text-secondary')}>
               <span className="truncate">{workspaceDisplayName(workspace)}</span>
-              {pins.workspace.includes(workspace.id) ? <RiPushpin2Fill className="size-3 shrink-0 text-foreground-icon-tertiary" aria-label={t('sidebar.pinned')} /> : null}
-              {isMissing ? <RiErrorWarningLine className="size-3 shrink-0 text-status-yellow-text" aria-label={t('sidebar.workspaceMissingPath')} /> : null}
+              {pins.workspace.includes(workspace.id) ? <IconPushpin2Fill className="size-3 shrink-0 text-foreground-icon-tertiary" aria-label={t('sidebar.pinned')} /> : null}
+              {isMissing ? <IconErrorWarningLine className="size-3 shrink-0 text-status-yellow-text" aria-label={t('sidebar.workspaceMissingPath')} /> : null}
             </span>
           </span>
           {rail || !showBackend ? null : (
@@ -1400,12 +1397,10 @@ export function AppSidebar({
             {rail ? (
               <>
                 {groupStatus ? <WorkspaceStatusRing kind={groupStatus.kind} style={groupStatus.style} label={statusLabel(groupStatus.kind)} /> : null}
-                {coloredIcons
-                  ? <RiFoldersFill aria-hidden className={cx('size-4', WORKSPACE_GROUP_TINT)} />
-                  : <RiFoldersLine aria-hidden className={cx('size-4', containsSelected ? 'text-foreground-icon-primary' : 'text-foreground-icon-secondary')} />}
+                <IconFoldersFill aria-hidden className={cx('size-4', WORKSPACE_GROUP_TINT)} />
               </>
             ) : (
-              <RiArrowDownSLine aria-hidden className={cx('size-4 text-foreground-icon-tertiary transition-transform duration-200 ease', folded && '-rotate-90 rtl:rotate-90')} />
+              <IconArrowDownSLine aria-hidden className={cx('size-4 text-foreground-icon-tertiary transition-transform duration-200 ease', folded && '-rotate-90 rtl:rotate-90')} />
             )}
           </span>
           <span className={cx('flex min-w-0 flex-1 items-center gap-1', rail && 'hidden')}>
@@ -1440,7 +1435,7 @@ export function AppSidebar({
       >
         <RowContent rail={rail} title={name}>
           <span className="relative flex size-5 shrink-0 items-center justify-center">
-            <RiPriceTag3Line aria-hidden className={cx('size-4', containsSelected ? 'text-foreground-icon-primary' : 'text-foreground-icon-secondary')} />
+            <IconPriceTag3Line aria-hidden className={cx('size-4', containsSelected ? 'text-foreground-icon-primary' : 'text-foreground-icon-secondary')} />
           </span>
         </RowContent>
       </GridListItem>
@@ -1559,7 +1554,7 @@ export function AppSidebar({
     const backendLabel = backend ? t('sidebar.backendLabel', { name: backend.name, url: backend.serverUrl }) : t('sidebar.backendRemoved');
     const showBackend = duplicateWorkspaceNames.has(workspaceDisplayName(workspace)) || (splitNone && isNoneRowId(workspace.id));
     const workspaceStatus = workspaceStatusMap[workspace.id];
-    const WorkspaceGlyph = workspaceIconComponent(workspace.icon, coloredIcons);
+    const WorkspaceGlyph = workspaceIconComponent(workspace.icon, true);
     const conversations = nested ? conversationsByRow.get(workspace.id) ?? [] : [];
     const unfolded = nested && expandedWorkspaces.includes(workspace.id);
     return (
@@ -1591,15 +1586,15 @@ export function AppSidebar({
               />
             ) : null}
             <WorkspaceGlyph
-              className={cx('size-4', !workspace.iconColor && (coloredIcons ? WORKSPACE_ICON_TINT : isSelected ? 'text-foreground-icon-primary' : 'text-foreground-icon-secondary'))}
+              className={cx('size-4', !workspace.iconColor && WORKSPACE_ICON_TINT)}
               color={workspace.iconColor}
             />
           </span>
         )}
         trailingContent={(
           <span className="flex items-center gap-1">
-            {pins.workspace.includes(workspace.id) ? <RiPushpin2Fill className="size-3 shrink-0 text-foreground-icon-tertiary" aria-label={t('sidebar.pinned')} /> : null}
-            {isMissing ? <RiErrorWarningLine className="size-3 shrink-0 text-status-yellow-text" aria-label={t('sidebar.workspaceMissingPath')} /> : null}
+            {pins.workspace.includes(workspace.id) ? <IconPushpin2Fill className="size-3 shrink-0 text-foreground-icon-tertiary" aria-label={t('sidebar.pinned')} /> : null}
+            {isMissing ? <IconErrorWarningLine className="size-3 shrink-0 text-status-yellow-text" aria-label={t('sidebar.workspaceMissingPath')} /> : null}
             {showBackend ? (
               <span role="img" aria-label={backendLabel} className="flex size-6 shrink-0 items-center justify-center">
                 <span aria-hidden="true" className="size-2.5 rounded-full ring-1 ring-separator-border" style={{ backgroundColor: backendLabelColor(backend) }} />
@@ -1619,7 +1614,7 @@ export function AppSidebar({
                       FOCUS_RING,
                     )}
                   >
-                    <RiAddLine aria-hidden className="size-3.5" />
+                    <IconAddLine aria-hidden className="size-3.5" />
                   </AriaButton>
                 )}
                 <span className="min-w-4 text-center tabular-nums">{conversations.length}</span>
@@ -1645,8 +1640,8 @@ export function AppSidebar({
     const drop = dropTarget?.kind === 'group' && dropTarget.id === entry.id
       ? dropTarget.position === 'after' && !folded ? null : dropTarget.position
       : null;
-    const ClosedFolder = coloredIcons ? RiFolder3Fill : RiFolder3Line;
-    const OpenFolder = coloredIcons ? RiFolderOpenFill : RiFolderOpenLine;
+    const ClosedFolder = IconFolder3Fill;
+    const OpenFolder = IconFolderOpenFill;
     const FolderGlyph = folded ? ClosedFolder : OpenFolder;
     return (
       <TreeViewItem
@@ -1655,12 +1650,12 @@ export function AppSidebar({
         label={name}
         icon={ClosedFolder}
         expandedIcon={OpenFolder}
-        iconClassName={coloredIcons ? cx('opacity-100', WORKSPACE_GROUP_TINT) : undefined}
+        iconClassName={cx('opacity-100', WORKSPACE_GROUP_TINT)}
         // The ring overhangs the 16px folder so the row keeps its layout.
         leading={groupStatus ? (
           <span className="relative flex size-4 shrink-0 items-center justify-center">
             <span className="absolute -inset-0.5"><WorkspaceStatusRing kind={groupStatus.kind} style={groupStatus.style} label={statusLabel(groupStatus.kind)} /></span>
-            <FolderGlyph aria-hidden className={cx('size-4 shrink-0', coloredIcons ? WORKSPACE_GROUP_TINT : 'text-foreground-icon-primary opacity-50')} />
+            <FolderGlyph aria-hidden className={cx('size-4 shrink-0', WORKSPACE_GROUP_TINT)} />
           </span>
         ) : undefined}
         className={({ isHovered, isPressed }) => cx(
@@ -1707,7 +1702,7 @@ export function AppSidebar({
         key={key}
         id={key}
         label={name}
-        icon={RiPriceTag3Line}
+        icon={IconPriceTag3Line}
         className={({ isHovered, isPressed }) => cx(
           isPressed ? 'bg-background-tertiary-default' : isHovered ? 'bg-background-secondary-hover' : 'bg-transparent',
           'text-body-semibold',
@@ -1827,8 +1822,8 @@ export function AppSidebar({
     {
       key: 'new-conversation',
       label: t('sidebar.newConversation'),
-      icon: coloredIcons ? RiAddCircleFill : RiAddLine,
-      iconClassName: coloredIcons ? 'text-chart-7-active' : undefined,
+      icon: IconAddCircleFill,
+      iconClassName: 'text-chart-7-active',
       disabled: !session.activeWorkspaceId,
       onClick: () => onCreateConversation(),
       hint: <ShortcutHint id="newConversation" />,
@@ -1840,8 +1835,8 @@ export function AppSidebar({
       feature: 'terminal',
       key: 'terminal',
       label: t('sidebar.terminal'),
-      icon: coloredIcons ? RiTerminalBoxFill : RiTerminalLine,
-      iconClassName: coloredIcons ? 'text-chart-5-active' : undefined,
+      icon: IconTerminalBoxFill,
+      iconClassName: 'text-chart-5-active',
       isSelected: terminalActive,
       toggle: true,
       onClick: () => {
@@ -1854,8 +1849,8 @@ export function AppSidebar({
       feature: 'kanban',
       key: 'kanban',
       label: t('sidebar.kanban'),
-      icon: coloredIcons ? RiCalendarTodoFill : RiCalendarTodoLine,
-      iconClassName: coloredIcons ? 'text-chart-3-active' : undefined,
+      icon: IconCalendarTodoFill,
+      iconClassName: 'text-chart-3-active',
       isSelected: kanbanActive,
       toggle: true,
       onClick: () => {
@@ -1871,8 +1866,8 @@ export function AppSidebar({
     {
       key: 'home',
       label: t('sidebar.home'),
-      icon: coloredIcons ? RiHome5Fill : RiHome5Line,
-      iconClassName: coloredIcons ? 'text-chart-6-active' : undefined,
+      icon: IconHome5Fill,
+      iconClassName: 'text-chart-6-active',
       isSelected: Boolean(homeActive),
       onClick: () => {
         if (mobile) onCloseMobile?.();
@@ -1885,19 +1880,19 @@ export function AppSidebar({
       {
         key: 'more-features',
         label: t('sidebar.moreFeatures'),
-        icon: coloredIcons ? RiMoreFill : RiMoreLine,
+        icon: IconMoreFill,
         // A collapsed "More" stands in for the open folded feature it hides.
         isSelected: moreStandsIn,
         expanded: featuresMoreOpen,
         onClick: () => setFeaturesMoreOpen(!featuresMoreOpen),
-        hint: <RiArrowDownSLine aria-hidden className={cx('size-4 transition-transform duration-200 ease', moreStandsIn ? 'text-text-white' : 'text-foreground-icon-tertiary', !featuresMoreOpen && '-rotate-90 rtl:rotate-90')} />,
+        hint: <IconArrowDownSLine aria-hidden className={cx('size-4 transition-transform duration-200 ease', moreStandsIn ? 'text-text-white' : 'text-foreground-icon-tertiary', !featuresMoreOpen && '-rotate-90 rtl:rotate-90')} />,
       },
       ...(featuresMoreOpen ? foldedItems : []),
     ] : []),
   ];
 
   const secondaryItems: DashboardNavItem[] = [
-    { key: 'settings', label: t('app.settings'), icon: coloredIcons ? RiSettings3Fill : RiSettings3Line, isSelected: false, onClick: onOpenSettings },
+    { key: 'settings', label: t('app.settings'), icon: IconSettings3Fill, isSelected: false, onClick: onOpenSettings },
   ];
 
   // TodeX mark with the backend health dot; its ring matches the surface.
@@ -1992,7 +1987,7 @@ export function AppSidebar({
       secondaryItems={secondaryItems}
       announcement={docsDismissed ? null : (
         <Announcement
-          icon={RiBookOpenLine}
+          icon={IconBookOpenLine}
           title={t('sidebar.docsTitle')}
           description={t('sidebar.docsDescription')}
           actionLabel={t('sidebar.docsAction')}
@@ -2045,7 +2040,7 @@ export function AppSidebar({
               actions={(
                 <IconAction
                   size="xs"
-                  icon={RiPriceTag3Line}
+                  icon={IconPriceTag3Line}
                   aria-label={t('sidebar.groupByTags')}
                   tooltip
                   active={tagView}
@@ -2236,32 +2231,32 @@ export function AppSidebar({
       <PointMenu position={contextMenu} onClose={closeContextMenu}>
         {menu?.kind === 'group' ? (
           <Menu aria-label={t('sidebar.groupMenu')} autoFocus="first">
-            {menu.id === NONE_GROUP_ID ? null : <MenuItem id="rename-group" icon={RiPencilLine} textValue={t('sidebar.renameGroup')} onAction={() => { if (contextGroup) setRenamingGroup({ id: contextGroup.id, name: contextGroup.name }); setContextMenu(null); }}>{t('sidebar.renameGroup')}</MenuItem>}
-            {menu.id === NONE_GROUP_ID ? null : <MenuItem id="group-tags" icon={RiPriceTag3Line} textValue={t('sidebar.editGroupTags')} onAction={() => { if (contextGroup) setEditingTags({ kind: 'group', id: contextGroup.id, tags: contextGroup.tags }); setContextMenu(null); }}>{t('sidebar.editGroupTags')}</MenuItem>}
-            <MenuItem id="toggle-group" icon={RiArrowDownSLine} textValue={collapsedGroups.includes(menu.id) ? t('sidebar.unfoldGroup') : t('sidebar.foldGroup')} onAction={() => { toggleGroupCollapsed(menu.id); setContextMenu(null); }}>{collapsedGroups.includes(menu.id) ? t('sidebar.unfoldGroup') : t('sidebar.foldGroup')}</MenuItem>
+            {menu.id === NONE_GROUP_ID ? null : <MenuItem id="rename-group" icon={IconPencilLine} textValue={t('sidebar.renameGroup')} onAction={() => { if (contextGroup) setRenamingGroup({ id: contextGroup.id, name: contextGroup.name }); setContextMenu(null); }}>{t('sidebar.renameGroup')}</MenuItem>}
+            {menu.id === NONE_GROUP_ID ? null : <MenuItem id="group-tags" icon={IconPriceTag3Line} textValue={t('sidebar.editGroupTags')} onAction={() => { if (contextGroup) setEditingTags({ kind: 'group', id: contextGroup.id, tags: contextGroup.tags }); setContextMenu(null); }}>{t('sidebar.editGroupTags')}</MenuItem>}
+            <MenuItem id="toggle-group" icon={IconArrowDownSLine} textValue={collapsedGroups.includes(menu.id) ? t('sidebar.unfoldGroup') : t('sidebar.foldGroup')} onAction={() => { toggleGroupCollapsed(menu.id); setContextMenu(null); }}>{collapsedGroups.includes(menu.id) ? t('sidebar.unfoldGroup') : t('sidebar.foldGroup')}</MenuItem>
             {menu.id === NONE_GROUP_ID ? null : <MenuSeparator />}
-            {menu.id === NONE_GROUP_ID ? null : <MenuItem id="ungroup" icon={RiFoldersLine} tone="danger" textValue={t('sidebar.ungroup')} onAction={() => runGroupLayout(ungroupWorkspaceGroup(workspaceEntries, menu.id))}>{t('sidebar.ungroup')}</MenuItem>}
+            {menu.id === NONE_GROUP_ID ? null : <MenuItem id="ungroup" icon={IconFoldersLine} tone="danger" textValue={t('sidebar.ungroup')} onAction={() => runGroupLayout(ungroupWorkspaceGroup(workspaceEntries, menu.id))}>{t('sidebar.ungroup')}</MenuItem>}
           </Menu>
         ) : menu ? (
           <Menu aria-label={menu.kind === 'workspace' ? t('sidebar.workspaceMenu') : t('sidebar.conversationMenu')} autoFocus="first">
-            {menu.kind === 'conversation' && !contextReadOnly && !contextPrivate ? <MenuItem id="fork" icon={RiGitBranchLine} textValue="Fork" onAction={() => runContextAction('fork')}>Fork</MenuItem> : null}
-            {contextReadOnly || contextIsNone ? null : <MenuItem id="rename" icon={RiPencilLine} textValue={t('sidebar.rename')} onAction={() => runContextAction('rename')}>{t('sidebar.rename')}</MenuItem>}
-            {menu.kind === 'workspace' && !contextIsNone ? <MenuItem id="edit" icon={RiEdit2Line} textValue={t('sidebar.edit')} onAction={() => runContextAction('edit')}>{t('sidebar.edit')}</MenuItem> : null}
-            {menu.kind === 'workspace' && !contextIsNone ? <MenuItem id="tags" icon={RiPriceTag3Line} textValue={t('sidebar.editTags')} onAction={() => runContextAction('tags')}>{t('sidebar.editTags')}</MenuItem> : null}
-            {contextPrivate ? null : <MenuItem id="pin" icon={RiPushpin2Fill} textValue={pins[menu.kind].includes(menu.id) ? t('sidebar.unpin') : t('sidebar.pin')} onAction={() => runContextAction('pin')}>{pins[menu.kind].includes(menu.id) ? t('sidebar.unpin') : t('sidebar.pin')}</MenuItem>}
+            {menu.kind === 'conversation' && !contextReadOnly && !contextPrivate ? <MenuItem id="fork" icon={IconGitBranchLine} textValue="Fork" onAction={() => runContextAction('fork')}>Fork</MenuItem> : null}
+            {contextReadOnly || contextIsNone ? null : <MenuItem id="rename" icon={IconPencilLine} textValue={t('sidebar.rename')} onAction={() => runContextAction('rename')}>{t('sidebar.rename')}</MenuItem>}
+            {menu.kind === 'workspace' && !contextIsNone ? <MenuItem id="edit" icon={IconEdit2Line} textValue={t('sidebar.edit')} onAction={() => runContextAction('edit')}>{t('sidebar.edit')}</MenuItem> : null}
+            {menu.kind === 'workspace' && !contextIsNone ? <MenuItem id="tags" icon={IconPriceTag3Line} textValue={t('sidebar.editTags')} onAction={() => runContextAction('tags')}>{t('sidebar.editTags')}</MenuItem> : null}
+            {contextPrivate ? null : <MenuItem id="pin" icon={IconPushpin2Fill} textValue={pins[menu.kind].includes(menu.id) ? t('sidebar.unpin') : t('sidebar.pin')} onAction={() => runContextAction('pin')}>{pins[menu.kind].includes(menu.id) ? t('sidebar.unpin') : t('sidebar.pin')}</MenuItem>}
             {menu.kind === 'workspace' ? (
               <SubmenuTrigger>
-                <MenuItem id="workspace-icon" icon={RiPaletteLine} textValue={t('sidebar.workspaceIcon')} trailing={SUBMENU_CHEVRON}>{t('sidebar.workspaceIcon')}</MenuItem>
+                <MenuItem id="workspace-icon" icon={IconPaletteLine} textValue={t('sidebar.workspaceIcon')} trailing={SUBMENU_CHEVRON}>{t('sidebar.workspaceIcon')}</MenuItem>
                 <MenuPopover placement="end top" className="min-w-0">
                   <Dialog aria-label={t('sidebar.workspaceIcon')} className="flex w-52 flex-col gap-2 p-1 outline-none">
                     {menuWorkspace ? (
                       <>
                         <div className="grid grid-cols-5 gap-1">
-                          {WORKSPACE_ICON_CHOICES.map(({ key, Icon, FilledIcon }) => (
+                          {WORKSPACE_ICON_CHOICES.map(({ key, FilledIcon }) => (
                             <IconAction
                               key={key}
                               size="sm"
-                              icon={coloredIcons ? FilledIcon : Icon}
+                              icon={FilledIcon}
                               aria-label={key}
                               active={(menuWorkspace.icon ?? 'folder') === key}
                               onClick={() => {
@@ -2305,9 +2300,7 @@ export function AppSidebar({
                               >
                                 <span className="relative flex size-5 items-center justify-center">
                                   <WorkspaceStatusRing kind="working" style={key} label={t(labelKey)} />
-                                  {coloredIcons
-                                    ? <RiFolder3Fill aria-hidden className={cx('size-3.5', WORKSPACE_ICON_TINT)} />
-                                    : <RiFolder3Line aria-hidden className="size-3.5 text-foreground-icon-secondary" />}
+                                  <IconFolder3Fill aria-hidden className={cx('size-3.5', WORKSPACE_ICON_TINT)} />
                                 </span>
                               </button>
                             );
@@ -2331,14 +2324,14 @@ export function AppSidebar({
             ) : null}
             {contextMoveTargets.length > 0 && !contextIsNone ? (
               <SubmenuTrigger>
-                <MenuItem id="move-to-group" icon={RiFolderTransferLine} textValue={t('sidebar.moveToGroup')} trailing={SUBMENU_CHEVRON}>{t('sidebar.moveToGroup')}</MenuItem>
+                <MenuItem id="move-to-group" icon={IconFolderTransferLine} textValue={t('sidebar.moveToGroup')} trailing={SUBMENU_CHEVRON}>{t('sidebar.moveToGroup')}</MenuItem>
                 <MenuPopover placement="end top">
                   <Menu aria-label={t('sidebar.moveToGroup')}>
                     {contextMoveTargets.map((group) => (
                       <MenuItem
                         key={group.id}
                         id={group.id}
-                        icon={RiFoldersLine}
+                        icon={IconFoldersLine}
                         textValue={group.name || t('sidebar.newGroupName')}
                         onAction={() => runGroupLayout(moveWorkspaceToGroup(workspaceEntries, menu.id, group.id))}
                       >
@@ -2349,10 +2342,10 @@ export function AppSidebar({
                 </MenuPopover>
               </SubmenuTrigger>
             ) : null}
-            {contextWorkspaceGroupId && !contextIsNone ? <MenuItem id="remove-from-group" icon={RiFolderReduceLine} textValue={t('sidebar.removeFromGroup')} onAction={() => runGroupLayout(removeWorkspaceFromGroup(workspaceEntries, menu.id))}>{t('sidebar.removeFromGroup')}</MenuItem> : null}
+            {contextWorkspaceGroupId && !contextIsNone ? <MenuItem id="remove-from-group" icon={IconFolderReduceLine} textValue={t('sidebar.removeFromGroup')} onAction={() => runGroupLayout(removeWorkspaceFromGroup(workspaceEntries, menu.id))}>{t('sidebar.removeFromGroup')}</MenuItem> : null}
             {menu.kind === 'conversation' ? (
               <SubmenuTrigger>
-                <MenuItem id="label-color" icon={RiPriceTag3Line} textValue={t('sidebar.labelColor')} trailing={SUBMENU_CHEVRON}>{t('sidebar.labelColor')}</MenuItem>
+                <MenuItem id="label-color" icon={IconPriceTag3Line} textValue={t('sidebar.labelColor')} trailing={SUBMENU_CHEVRON}>{t('sidebar.labelColor')}</MenuItem>
                 <MenuPopover placement="end top" className="min-w-0">
                   <Dialog aria-label={t('sidebar.labelColor')} className="flex flex-col gap-1 p-1 outline-none">
                     <SwatchPicker
@@ -2380,7 +2373,7 @@ export function AppSidebar({
             {contextIsNone ? null : (
               <>
                 <MenuSeparator />
-                <MenuItem id="delete" icon={RiDeleteBinLine} tone="danger" textValue={t('common.delete')} onAction={() => runContextAction('delete')}>{t('common.delete')}</MenuItem>
+                <MenuItem id="delete" icon={IconDeleteBinLine} tone="danger" textValue={t('common.delete')} onAction={() => runContextAction('delete')}>{t('common.delete')}</MenuItem>
               </>
             )}
           </Menu>

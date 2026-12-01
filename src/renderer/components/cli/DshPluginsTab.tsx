@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RiAddLine, RiDeleteBin6Line, RiSearchLine, RiSettings3Line } from '@remixicon/react';
+import { IconAddLine, IconDeleteBin6Line, IconSearchLine, IconSettings3Line } from '@/components/foundations/icons/icons';
 import type {
   DshPackage,
   DshPluginConfigDocument,
@@ -269,7 +269,7 @@ export function DshPluginsPanel({ state }: { state: DshPluginsState }) {
             <Button
               size="small"
               variant="secondary"
-              leadingIcon={RiAddLine}
+              leadingIcon={IconAddLine}
               disabled={!installSource.trim() || running || !list.pnpmAvailable}
               onClick={() => setConfirm({ action: 'install', source: installSource.trim() })}
             >
@@ -322,7 +322,7 @@ export function DshPluginsPanel({ state }: { state: DshPluginsState }) {
         <Input
           aria-label={t('dshPlugins.search')}
           size="small"
-          leadingIcon={RiSearchLine}
+          leadingIcon={IconSearchLine}
           placeholder={t('dshPlugins.search')}
           value={query}
           onChange={setQuery}
@@ -371,7 +371,7 @@ function PackageRow({ pkg, state, busy, onRemove }: { pkg: DshPackage; state: Ds
       {pkg.builtin ? <Chip variant="caption" color="neutral">{t('dshPlugins.builtin')}</Chip> : null}
       {!pkg.builtin && !pkg.bundle ? <Chip variant="caption" color="orange">{t('dshPlugins.notBundle')}</Chip> : null}
       {pkg.builtin ? <span className="size-7" aria-hidden /> : (
-        <IconAction icon={RiDeleteBin6Line} size="sm" tooltip={t('dshPlugins.removeAction')} aria-label={t('dshPlugins.removeOf', { name: pkg.name })} disabled={busy} onClick={onRemove} />
+        <IconAction icon={IconDeleteBin6Line} size="sm" tooltip={t('dshPlugins.removeAction')} aria-label={t('dshPlugins.removeOf', { name: pkg.name })} disabled={busy} onClick={onRemove} />
       )}
       <Switch
         size="sm"
@@ -399,7 +399,7 @@ function RowItem({ row, state, busy }: { row: DshPluginRow; state: DshPluginsSta
         <span title={row.state.expression}><Chip variant="caption" color="neutral">{t('dshPlugins.conditional')}</Chip></span>
       ) : null}
       {row.configurable && isDshPluginConfigId(row.id) ? (
-        <IconAction icon={RiSettings3Line} size="sm" tooltip={t('dshPlugins.settings')} aria-label={t('dshPlugins.settingsOf', { name: label })}
+        <IconAction icon={IconSettings3Line} size="sm" tooltip={t('dshPlugins.settings')} aria-label={t('dshPlugins.settingsOf', { name: label })}
           onClick={() => void state.openPage(row.id as DshPluginConfigId)} />
       ) : null}
       <Switch

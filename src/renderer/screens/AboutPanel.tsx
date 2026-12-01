@@ -1,4 +1,4 @@
-import { RiFileCopyLine, RiGithubLine, RiServerLine } from '@remixicon/react';
+import { IconFileCopyLine, IconGithubLine, IconServerLine } from '@/components/foundations/icons/icons';
 import { Chip } from '@/components/base/badges/chip';
 import { Button } from '@/components/base/buttons/button';
 import { IconAction } from '@/components/ui/icon-action';
@@ -26,7 +26,7 @@ function InfoRow({ label, value, copyable = false }: { label: string; value: str
         <span className="truncate" title={value}>{value}</span>
         {copyable ? (
           <IconAction
-            icon={RiFileCopyLine}
+            icon={IconFileCopyLine}
             size="sm"
             className="-my-1.5"
             aria-label={t('about.copyAria', { label })}
@@ -62,7 +62,7 @@ export function AboutPanel({ session }: Props) {
 
       <section className="flex flex-col gap-2">
         <div className="flex items-center gap-1.5 px-3">
-          <RiServerLine aria-hidden className="size-4 text-foreground-icon-secondary" />
+          <IconServerLine aria-hidden className="size-4 text-foreground-icon-secondary" />
           <h3 className="text-body-2-medium text-text-secondary">{t('about.runtime')}</h3>
           <Chip className="ms-auto" variant="caption" color={connected ? 'lime' : 'rose'}>
             {connectionStateLabel(session.connectionState)}
@@ -81,7 +81,7 @@ export function AboutPanel({ session }: Props) {
 
       <div className="flex min-h-[52px] items-center gap-2.5 rounded-2xl bg-background-secondary-default py-2.5 ps-3 pe-2.5">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-stat-card-icon-background">
-          <RiGithubLine aria-hidden className="size-5 text-foreground-icon-primary" />
+          <IconGithubLine aria-hidden className="size-5 text-foreground-icon-primary" />
         </span>
         <div className="min-w-0 flex-1">
           <h3 className="text-body-regular text-text-primary">{t('about.projectUrl')}</h3>
@@ -90,7 +90,7 @@ export function AboutPanel({ session }: Props) {
         <Button
           size="small"
           variant="secondary"
-          leadingIcon={RiFileCopyLine}
+          leadingIcon={IconFileCopyLine}
           onClick={() => void navigator.clipboard.writeText(PROJECT_URL).then(() => toast.success(t('about.projectUrlCopied')))}
         >
           {t('common.copy')}

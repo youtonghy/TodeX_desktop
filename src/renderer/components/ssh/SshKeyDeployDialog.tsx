@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { RiServerLine } from '@remixicon/react';
+import { IconServerLine } from '@/components/foundations/icons/icons';
 import { isNotFoundError, type SshHost, type SshKey, type SshKeyDeployResult, type SshPasswordLoginReason } from '@todex/protocol/ssh';
 import { useT, type MessageKey } from '../../i18n';
 import { saveSshPassword } from '../../lib/sshPasswordStore';
@@ -156,7 +156,7 @@ export function SshKeyDeployDialog({ api, backendId, sshKey, hosts, askPassword,
     >
       {unsupported ? <Alert status="warning" title={t('ssh.keys.deploy.unsupported')} /> : null}
       {rows.length === 0 ? (
-        <EmptyState size="sm" icon={RiServerLine} title={t('ssh.keys.deploy.noHosts')} />
+        <EmptyState size="sm" icon={IconServerLine} title={t('ssh.keys.deploy.noHosts')} />
       ) : (
         <ul className="flex flex-col divide-y divide-separator-border rounded-xl border border-border-button-default" aria-label={t('ssh.keys.deploy.hosts')}>
           {rows.map(({ host, kind }) => (

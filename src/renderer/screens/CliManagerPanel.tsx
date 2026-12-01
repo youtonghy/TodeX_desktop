@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Focusable } from 'react-aria-components';
-import { RiArrowDownSLine, RiDownload2Line, RiDownloadCloud2Line, RiFileList3Line, RiPuzzle2Line, RiRefreshLine, RiServerLine, RiSettings3Line, RiTerminalBoxLine } from '@remixicon/react';
+import { IconArrowDownSLine, IconDownload2Line, IconDownloadCloud2Line, IconFileList3Line, IconPuzzle2Line, IconRefreshLine, IconServerLine, IconSettings3Line, IconTerminalBoxLine } from '@/components/foundations/icons/icons';
 import { Chip, type ChipProps } from '@/components/base/badges/chip';
 import { Button } from '@/components/base/buttons/button';
 import { Divider } from '@/components/base/divider/divider';
@@ -235,7 +235,7 @@ export function CliManagerPanel({ session, page = null, onPageChange = () => {} 
             <Button
               size="small"
               variant="secondary"
-              leadingIcon={running ? SpinnerIcon : RiDownloadCloud2Line}
+              leadingIcon={running ? SpinnerIcon : IconDownloadCloud2Line}
               aria-busy={running || undefined}
               disabled={isBusy(cli.id)}
               onClick={() => { if (cli.kind === 'managed') void startOperation(cli.id, 'upgrade'); }}
@@ -247,7 +247,7 @@ export function CliManagerPanel({ session, page = null, onPageChange = () => {} 
           )}
           {hasPage ? (
             <div className="flex shrink-0 items-center gap-0.5">
-              <IconAction icon={RiSettings3Line} size="sm" aria-label={t('cliSettings.title', { name: cli.name })} tooltip={t('cliSettings.open')} onClick={() => onPageChange(cli.id)} />
+              <IconAction icon={IconSettings3Line} size="sm" aria-label={t('cliSettings.title', { name: cli.name })} tooltip={t('cliSettings.open')} onClick={() => onPageChange(cli.id)} />
             </div>
           ) : null}
         </div>
@@ -274,7 +274,7 @@ export function CliManagerPanel({ session, page = null, onPageChange = () => {} 
     <div className="flex flex-col gap-4">
       <div className="flex min-w-0 items-center gap-3">
         <div className="flex size-10 shrink-0 items-center justify-center rounded-2lg bg-badge-new-background text-badge-new-text">
-          <RiServerLine aria-hidden className="size-5" />
+          <IconServerLine aria-hidden className="size-5" />
         </div>
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-headline-semibold text-text-primary">{activeBackend?.name || t('cli.currentBackend')}</h2>
@@ -284,13 +284,13 @@ export function CliManagerPanel({ session, page = null, onPageChange = () => {} 
           </p>
         </div>
         <BackendSelect profiles={session.backendConnections} linkStates={session.backendLinkStatus} selectedId={backend.backendId} onChange={backend.setBackendId} />
-        <Button size="small" variant="secondary" leadingIcon={RiFileList3Line} onClick={() => setPresetsOpen(true)}>{t('instructionPresets.open')}</Button>
-        <IconAction icon={RiRefreshLine} size="md" aria-label={t('cli.refreshAria')} disabled={loading} onClick={() => void refresh({ force: true })} />
+        <Button size="small" variant="secondary" leadingIcon={IconFileList3Line} onClick={() => setPresetsOpen(true)}>{t('instructionPresets.open')}</Button>
+        <IconAction icon={IconRefreshLine} size="md" aria-label={t('cli.refreshAria')} disabled={loading} onClick={() => void refresh({ force: true })} />
       </div>
 
       {sharedAvailable ? (
         <SettingsCard className="overflow-hidden ps-0">
-          <SettingsEntry icon={RiPuzzle2Line} title={t('cliPage.shared')} description={t('cliPage.sharedHint')} onPress={() => onPageChange('shared')} />
+          <SettingsEntry icon={IconPuzzle2Line} title={t('cliPage.shared')} description={t('cliPage.sharedHint')} onPress={() => onPageChange('shared')} />
         </SettingsCard>
       ) : null}
 
@@ -300,7 +300,7 @@ export function CliManagerPanel({ session, page = null, onPageChange = () => {} 
         <>
           {updatable.length > 1 ? (
             <div className="flex justify-end">
-              <Button size="small" variant="secondary" leadingIcon={RiDownloadCloud2Line} onClick={updateAll}>
+              <Button size="small" variant="secondary" leadingIcon={IconDownloadCloud2Line} onClick={updateAll}>
                 {t('cli.upgradeAll', { count: updatable.length })}
               </Button>
             </div>
@@ -308,7 +308,7 @@ export function CliManagerPanel({ session, page = null, onPageChange = () => {} 
           {installed.length ? (
             <Card variant="secondary" className="gap-0 py-1">{installed.map(renderInstalled)}</Card>
           ) : clis.length ? (
-            <EmptyState size="sm" icon={RiTerminalBoxLine} title={t('cli.noneInstalled')} />
+            <EmptyState size="sm" icon={IconTerminalBoxLine} title={t('cli.noneInstalled')} />
           ) : null}
           {available.length ? (
             <section className="flex flex-col gap-2">
@@ -325,7 +325,7 @@ export function CliManagerPanel({ session, page = null, onPageChange = () => {} 
                 <span className="text-body-semibold text-text-primary">{t('cli.installMore')}</span>
                 <Chip variant="caption" color="neutral">{available.length}</Chip>
                 <span className="min-w-0 flex-1 truncate text-caption-1-regular text-text-secondary">{t('cli.installMoreHint')}</span>
-                <RiArrowDownSLine aria-hidden className={cx('size-5 shrink-0 text-foreground-icon-secondary transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]', showAvailable && 'rotate-180')} />
+                <IconArrowDownSLine aria-hidden className={cx('size-5 shrink-0 text-foreground-icon-secondary transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]', showAvailable && 'rotate-180')} />
               </button>
               {showAvailable ? (
                 <Card id="cli-install-more" variant="secondary" className="gap-0 py-1">
@@ -355,7 +355,7 @@ export function CliManagerPanel({ session, page = null, onPageChange = () => {} 
                                   tabIndex={0}
                                   className="inline-flex rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
                                 >
-                                  <Button size="small" variant="secondary" leadingIcon={RiDownload2Line} disabled className="pointer-events-none">
+                                  <Button size="small" variant="secondary" leadingIcon={IconDownload2Line} disabled className="pointer-events-none">
                                     {t('cli.install')}
                                   </Button>
                                 </span>
@@ -366,7 +366,7 @@ export function CliManagerPanel({ session, page = null, onPageChange = () => {} 
                             <Button
                               size="small"
                               variant="secondary"
-                              leadingIcon={running ? SpinnerIcon : RiDownload2Line}
+                              leadingIcon={running ? SpinnerIcon : IconDownload2Line}
                               aria-busy={running || undefined}
                               disabled={isBusy(cli.id)}
                               onClick={() => void startOperation(cli.id, 'install')}

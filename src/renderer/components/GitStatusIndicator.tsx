@@ -1,4 +1,4 @@
-import { RiGitBranchLine, RiStackLine } from '@remixicon/react';
+import { IconGitBranchLine, IconStackLine } from '@/components/foundations/icons/icons';
 import { Focusable } from 'react-aria-components';
 import { Tooltip, TooltipTrigger } from '@/components/base/tooltip/tooltip';
 import { Spinner } from '@/components/ui/spinner';
@@ -43,11 +43,11 @@ export function GitStatusDisplay({ state, onOpenGit, wrap = true }: { state: Ret
           aria-label={summary}
           onClick={error ? refresh : onOpenGit}
         >
-          {loading ? <Spinner size="xs" /> : <RiGitBranchLine className="size-3.5 shrink-0 text-foreground-icon-secondary" />}
+          {loading ? <Spinner size="xs" /> : <IconGitBranchLine className="size-3.5 shrink-0 text-foreground-icon-secondary" />}
           {data?.initialized ? <span className={cx('flex min-w-0 items-center gap-x-3 gap-y-1', wrap ? 'flex-wrap' : 'flex-nowrap whitespace-nowrap')}>
             {multiRepo ? <span className="max-w-28 shrink-0 truncate text-text-secondary">{selectedName}</span> : null}
             <span className="max-w-40 truncate text-caption-1-medium">{branch}</span>
-            {data.worktreeKind ? <span className="flex shrink-0 items-center gap-1 text-text-secondary"><RiStackLine className="size-3.5 text-foreground-icon-secondary" />{worktree}</span> : null}
+            {data.worktreeKind ? <span className="flex shrink-0 items-center gap-1 text-text-secondary"><IconStackLine className="size-3.5 text-foreground-icon-secondary" />{worktree}</span> : null}
             <span className="flex shrink-0 items-center gap-2 tabular-nums">
               <span className="text-text-secondary">{t('git.changedFiles', { count: data.changedFiles })}</span>
               <span className="text-status-lime-text">+{data.additions}{data.statsTruncated ? '…' : ''}</span>

@@ -359,22 +359,29 @@ for (const theme of ['light', 'dark'] as Theme[]) {
       await expect(page).toHaveScreenshot(`unified-sidebar-${theme}.png`, { mask: volatile(page) });
     });
 
-    // The color icon style: filled, tinted nav and workspace glyphs and
-    // brand-colored agent marks (monochrome line icons are the default). The
+    // Settings > Appearance > Icon style redraws every icon in the app: the
+    // original Remix set (the default) or HugeIcons' line, solid and duotone
+    // styles. Sidebar nav and workspace glyphs stay tinted in all four. Agent
     // marks' motion is infinite, so screenshots show its resting frame.
-    test('color sidebar icons', async ({ page, openDemo }) => {
+    test('icon styles', async ({ page, openDemo }) => {
       await openDemo(theme);
-      await page.getByRole('button', { name: '设置', exact: true }).click();
-      await settingsSection(page, '外观').click();
-      await page.getByRole('radio', { name: '彩色' }).click();
-      // Colored icons offer a static or animated choice.
+      const openAppearance = async () => {
+        await page.getByRole('button', { name: '设置', exact: true }).click();
+        await settingsSection(page, '外观').click();
+      };
+      await openAppearance();
+      await expect(page.getByRole('radio', { name: 'Remix', exact: true })).toBeChecked();
       await expect(page.getByRole('radio', { name: '动态' })).toBeChecked();
       await settle(page);
-      await expect(page).toHaveScreenshot(`color-sidebar-icons-settings-${theme}.png`, { mask: volatile(page) });
-      await page.getByRole('button', { name: '关闭', exact: true }).click();
-      await page.mouse.move(900, 300);
-      await settle(page);
-      await expect(page).toHaveScreenshot(`color-sidebar-icons-${theme}.png`, { mask: volatile(page) });
+      await expect(page).toHaveScreenshot(`icon-style-settings-${theme}.png`, { mask: volatile(page) });
+      for (const [label, style] of [['线条', 'stroke'], ['实心', 'solid'], ['双色', 'bulk']] as const) {
+        await page.getByRole('radio', { name: label, exact: true }).click();
+        await page.getByRole('button', { name: '关闭', exact: true }).click();
+        await page.mouse.move(900, 300);
+        await settle(page);
+        await expect(page).toHaveScreenshot(`icon-style-${style}-${theme}.png`, { mask: volatile(page) });
+        await openAppearance();
+      }
     });
 
     // Settings > Appearance > Accent color re-tints every interactive surface

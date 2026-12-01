@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { RiRefreshLine } from '@remixicon/react';
+import { IconRefreshLine } from '@/components/foundations/icons/icons';
 import { Button } from '@/components/base/buttons/button';
 import { useT } from '../../i18n';
 import { CodeBlock } from '../ui/code-block';
@@ -32,7 +32,7 @@ export function ContainerLogsDialog({ name, onClose }: { name: string | null; on
       title={t('container.logsTitle', { name: name ?? '' })}
       size="3xl"
       bodyClassName="flex flex-col gap-3"
-      footer={<Button variant="secondary" leadingIcon={RiRefreshLine} onClick={() => setNonce((value) => value + 1)}>{t('container.logsRefresh')}</Button>}
+      footer={<Button variant="secondary" leadingIcon={IconRefreshLine} onClick={() => setNonce((value) => value + 1)}>{t('container.logsRefresh')}</Button>}
     >
       {error ? <p role="alert" className="text-body-2-regular text-text-error-primary">{error}</p> : null}
       {text === null && !error ? <div className="flex justify-center py-6"><Spinner aria-label={t('container.logs')} /></div> : null}

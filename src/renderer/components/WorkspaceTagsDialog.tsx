@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { RiAddLine, RiCloseLine } from '@remixicon/react';
+import { IconAddLine, IconCloseLine } from '@/components/foundations/icons/icons';
 import { Chip } from '@/components/base/badges/chip';
 import { Button } from '@/components/base/buttons/button';
 import { Input } from '@/components/base/input/input';
@@ -87,7 +87,7 @@ export function WorkspaceTagsDialog({ title, initialTags, knownTags, onSubmit, o
                     className={cx('inline-flex size-4 cursor-pointer items-center justify-center rounded-sm text-foreground-icon-tertiary transition-colors duration-150 ease hover:text-foreground-icon-primary', FOCUS_RING)}
                     onClick={() => remove(tag)}
                   >
-                    <RiCloseLine aria-hidden className="size-3.5" />
+                    <IconCloseLine aria-hidden className="size-3.5" />
                   </button>
                 </Chip>
               </li>
@@ -108,7 +108,7 @@ export function WorkspaceTagsDialog({ title, initialTags, knownTags, onSubmit, o
                   className={cx('inline-flex cursor-pointer items-center gap-1 rounded-md border border-dashed border-border-button-default px-1.5 py-0.5 text-caption-1-medium text-text-secondary transition-colors duration-150 ease hover:border-border-button-hover hover:text-text-primary', FOCUS_RING)}
                   onClick={() => add(tag)}
                 >
-                  <RiAddLine aria-hidden className="size-3" />
+                  <IconAddLine aria-hidden className="size-3" />
                   <bdi>{tag}</bdi>
                 </button>
               ))}

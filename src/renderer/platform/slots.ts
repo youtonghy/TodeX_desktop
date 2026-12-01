@@ -1,7 +1,7 @@
 // Desktop pieces of the shared screens (see ./types.ts PlatformSlots):
 // local backend and containers, updates and the Workbench browser tab.
 import { useEffect, useRef } from 'react';
-import { RiBox3Line, RiHardDrive3Line } from '@remixicon/react';
+import { IconBox3Line, IconHardDrive3Line } from '@/components/foundations/icons/icons';
 import { toast } from '@/components/ui/toast-store';
 import { BrowserPane } from '../components/BrowserPane';
 import { ContainerSettings } from '../components/settings/ContainerSettings';
@@ -52,8 +52,8 @@ function useSessionEffects(session: TodeXSession): void {
   useIpcDaemonConflicts(session);
 }
 
-const LOCAL_BACKEND_SECTION: PlatformSettingsSection = { id: 'local-backend', labelKey: 'localBackend.title', icon: RiHardDrive3Line, Component: LocalBackendSettings };
-const CONTAINER_SECTION: PlatformSettingsSection = { id: 'container', labelKey: 'container.title', icon: RiBox3Line, Component: ContainerSettings };
+const LOCAL_BACKEND_SECTION: PlatformSettingsSection = { id: 'local-backend', labelKey: 'localBackend.title', icon: IconHardDrive3Line, Component: LocalBackendSettings };
+const CONTAINER_SECTION: PlatformSettingsSection = { id: 'container', labelKey: 'container.title', icon: IconBox3Line, Component: ContainerSettings };
 
 export const slots: PlatformSlots = {
   useSessionEffects,

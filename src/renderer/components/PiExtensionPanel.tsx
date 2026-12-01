@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from 'react';
-import { RiArrowDownSLine } from '@remixicon/react';
+import { IconArrowDownSLine } from '@/components/foundations/icons/icons';
 import type { ConversationRuntime } from '@todex/protocol/conversationRuntime';
 import { Button } from '@/components/base/buttons/button';
 import { Card } from '@/components/ui/card';
@@ -46,7 +46,7 @@ function Disclosure({ label, defaultOpen = false, className, children }: {
         className="flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg py-1.5 text-start text-caption-1-regular text-text-secondary outline-none transition-colors hover:text-text-primary focus-visible:ring-2 focus-visible:ring-border-focus-ring"
       >
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">{label}</span>
-        <RiArrowDownSLine aria-hidden className={cx('size-3.5 shrink-0 transition-transform', open && 'rotate-180')} />
+        <IconArrowDownSLine aria-hidden className={cx('size-3.5 shrink-0 transition-transform', open && 'rotate-180')} />
       </button>
       <div id={regionId} hidden={!open}>{open ? children : null}</div>
     </div>

@@ -11,7 +11,7 @@ import { ScheduleConversationDialog } from '../components/ScheduleConversationDi
 import { RadialMenu, useRadialMenuTrigger, type RadialMenuItem } from '@/components/ui/radial-menu';
 import { useFeatureModes } from '../session/featureToggles';
 import { NoticeToast } from '../components/NoticeToast';
-import { RiArrowDownDoubleLine, RiArrowGoBackLine, RiArrowUpLine, RiAttachment2, RiBarChartBoxLine, RiChat3Line, RiCloseLine, RiCodeSSlashLine, RiCpuLine, RiEditLine, RiGitBranchLine, RiGitMergeLine, RiListCheck2, RiListCheck3, RiRouteLine, RiShieldCheckLine, RiShieldLine, RiSparkling2Line, RiSpeedUpLine, RiSpyLine, RiStopFill, RiTimerLine, RiUploadCloud2Line } from '@remixicon/react';
+import { IconArrowDownDoubleLine, IconArrowGoBackLine, IconArrowUpLine, IconAttachment2, IconBarChartBoxLine, IconChat3Line, IconCloseLine, IconCodeSSlashLine, IconCpuLine, IconEditLine, IconGitBranchLine, IconGitMergeLine, IconListCheck2, IconListCheck3, IconRouteLine, IconShieldCheckLine, IconShieldLine, IconSparkling2Line, IconSpeedUpLine, IconSpyLine, IconStopFill, IconTimerLine, IconUploadCloud2Line } from '@/components/foundations/icons/icons';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import type { ComponentProps, Dispatch, KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, SetStateAction } from 'react';
 import { Focusable } from 'react-aria-components';
@@ -530,7 +530,7 @@ function BackgroundTasksStatus({ tasks, items }: { tasks: readonly BackgroundTas
     return found;
   }, [tasks, items]);
   return (
-    <ProcessDisclosure running icon={RiTimerLine} title={t('chat.waitingBackground', { count: tasks.length })}>
+    <ProcessDisclosure running icon={IconTimerLine} title={t('chat.waitingBackground', { count: tasks.length })}>
       <ProcessSteps>
         {tasks.map((task, index) => {
           const launcher = task.toolUseId ? launchers.get(task.toolUseId) : undefined;
@@ -579,11 +579,11 @@ function permissionModeLabel(mode: PermissionMode): string {
 
 function permissionModeIcon(mode: PermissionMode): ReactNode {
   switch (mode) {
-    case 'ask': return <RiGitMergeLine aria-hidden className={cx(OPTION_ICON, '-scale-y-100')} />;
-    case 'accept-edits': return <RiEditLine aria-hidden className={OPTION_ICON} />;
-    case 'auto': return <RiSpeedUpLine aria-hidden className={OPTION_ICON} />;
-    case 'full-access': return <RiShieldCheckLine aria-hidden className={OPTION_ICON} />;
-    default: return <RiShieldLine aria-hidden className={OPTION_ICON} />;
+    case 'ask': return <IconGitMergeLine aria-hidden className={cx(OPTION_ICON, '-scale-y-100')} />;
+    case 'accept-edits': return <IconEditLine aria-hidden className={OPTION_ICON} />;
+    case 'auto': return <IconSpeedUpLine aria-hidden className={OPTION_ICON} />;
+    case 'full-access': return <IconShieldCheckLine aria-hidden className={OPTION_ICON} />;
+    default: return <IconShieldLine aria-hidden className={OPTION_ICON} />;
   }
 }
 
@@ -794,7 +794,7 @@ function AgentMessageActions({
       {/* Private conversations cannot be forked (the backend refuses). */}
       {readOnly || isPrivateConversation(conversation) ? null : (
         <FeedbackButton
-          icon={RiGitBranchLine}
+          icon={IconGitBranchLine}
           label={latest ? t('chat.forkConversation') : t('chat.forkThrough')}
           tooltip={canFork ? undefined : latest ? t('chat.forkUnsupported') : t('chat.forkThroughUnsupported')}
           disabled={!canFork}
@@ -815,7 +815,7 @@ function AgentMessageActions({
       />
       {checkpointed && !readOnly && !isPrivateConversation(conversation) ? (
         <>
-          <FeedbackButton icon={RiArrowGoBackLine} label={t('chat.rollbackHere')} onPress={() => setConfirmRollback(true)} />
+          <FeedbackButton icon={IconArrowGoBackLine} label={t('chat.rollbackHere')} onPress={() => setConfirmRollback(true)} />
           <RollbackDialog
             isOpen={confirmRollback}
             onOpenChange={setConfirmRollback}
@@ -826,7 +826,7 @@ function AgentMessageActions({
           />
         </>
       ) : null}
-      <FeedbackButton icon={RiBarChartBoxLine} label={t('chat.replyStats')} tooltip={<TurnUsageSummary records={records} />} />
+      <FeedbackButton icon={IconBarChartBoxLine} label={t('chat.replyStats')} tooltip={<TurnUsageSummary records={records} />} />
     </div>
   );
 }
@@ -976,7 +976,7 @@ const ChatTimelineItem = memo(function ChatTimelineItem({
         <ProcessDisclosure
           // The agent at work animates the header; a finished run, or one
           // waiting on the user's approval, rests on the list glyph.
-          icon={isStreamingGroup && groupPendingCount === 0 ? AgentThinkingIndicator : RiListCheck3}
+          icon={isStreamingGroup && groupPendingCount === 0 ? AgentThinkingIndicator : IconListCheck3}
           title={progressGroupLabel(item.entries, isStreamingGroup, groupPendingCount)}
           running={isStreamingGroup}
           meta={foldedElapsed}
@@ -1632,7 +1632,7 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
   if (!conversation || !workspace) {
     return (
       <EmptyState
-        icon={RiChat3Line}
+        icon={IconChat3Line}
         title={t('chat.pickConversation')}
         description={t('chat.pickConversationHint')}
         className="h-full px-8"
@@ -2210,7 +2210,7 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
     ...(features.scheduledConversations !== 'off' && !isPrivate ? [{
       id: 'schedule',
       label: t('schedule.send'),
-      icon: RiTimerLine,
+      icon: IconTimerLine,
       description: t('sendWheel.scheduleHint'),
       disabledReason: !providerSupportsScheduledConversations(session.v2Providers, currentProvider) ? t('sess.scheduleNeedsUpgrade')
         : activeConversationSchedule(conversation) ? t('sendWheel.alreadyScheduled') : undefined,
@@ -2219,7 +2219,7 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
     ...(!isPrivate ? [{
       id: 'private',
       label: t('sendWheel.private'),
-      icon: RiSpyLine,
+      icon: IconSpyLine,
       description: t('sendWheel.privateHint'),
       disabledReason: session.privateSendUnavailable(conversation.id) || undefined,
       selected: sendMode?.kind === 'private',
@@ -2232,7 +2232,7 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
   const effortClass = displayedEffortLevel ? EFFORT_TEXT[displayedEffortLevel] : undefined;
   const modelTrigger = (
     <>
-      <RiCpuLine aria-hidden className={cx(COMPOSER_CONTROL_ICON, effortClass ?? (displayedReasoningEffort ? 'text-text-accent' : undefined))} />
+      <IconCpuLine aria-hidden className={cx(COMPOSER_CONTROL_ICON, effortClass ?? (displayedReasoningEffort ? 'text-text-accent' : undefined))} />
       <span className="composer-control__text">{currentModelDescriptor?.displayName || modelDisplayLabel(currentModel, session.modelCatalog)}</span>
       {displayedReasoningEffort ? (
         <span className={cx('composer-control__effort text-caption-1-semibold', effortClass ?? 'text-text-accent')}>
@@ -2376,7 +2376,7 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
           <Button
             size="small"
             variant="secondary"
-            leadingIcon={RiArrowDownDoubleLine}
+            leadingIcon={IconArrowDownDoubleLine}
             className="absolute end-4 bottom-3 z-20 shadow-dropdown"
             onClick={() => scrollToLatest('smooth')}
           >
@@ -2460,7 +2460,7 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
                   key={skill.resourceId || `${skill.name}:${skill.path}`}
                   size="xs"
                   variant="secondary"
-                  trailingIcon={RiCloseLine}
+                  trailingIcon={IconCloseLine}
                   onClick={() => session.setConversationSelectedSkills(conversation.id, (current) =>
                     current.filter((item) => (item.resourceId || item.name) !== (skill.resourceId || skill.name)))}
                 >
@@ -2481,7 +2481,7 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
             <Alert
               className="mb-2"
               status="neutral"
-              icon={RiSpyLine}
+              icon={IconSpyLine}
               description={session.backendLinkStatus[conversation.backendConnectionId ?? session.activeBackendConnectionId]?.serverVersion?.privateConversationStorage === 'disk'
                 ? `${t('private.notice')} ${t('private.noticeDisk')}`
                 : t('private.notice')}
@@ -2657,7 +2657,7 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
                             'disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-composer-panel-add-background',
                           )}
                         >
-                          <RiAttachment2 aria-hidden className="size-5 text-foreground-icon-primary" />
+                          <IconAttachment2 aria-hidden className="size-5 text-foreground-icon-primary" />
                         </button>
                       </Focusable>
                       <Tooltip placement="top">
@@ -2732,7 +2732,7 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
                     <ComposerSelect
                       label={t('chat.selectPermission')}
                       hint={permissionHint}
-                      icon={<RiShieldLine aria-hidden className={COMPOSER_CONTROL_ICON} />}
+                      icon={<IconShieldLine aria-hidden className={COMPOSER_CONTROL_ICON} />}
                       text={currentPermission ? permissionModeLabel(currentPermission) : canChoosePermission ? t('chat.permissionSelect') : t('chat.permissionUnavailable')}
                       textTitle={permissionHint}
                       selectedKey={currentPermission}
@@ -2748,16 +2748,16 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
                     {permissionConfig?.supportsPlan ? <ComposerSelect
                       label={t('chat.selectWorkMode')}
                       hint={t('chat.workModeApply')}
-                      icon={<RiListCheck2 aria-hidden className={COMPOSER_CONTROL_ICON} />}
+                      icon={<IconListCheck2 aria-hidden className={COMPOSER_CONTROL_ICON} />}
                       text={smartPhase === 'execute' ? t('chat.modeSmartExecuting') : smartPhase ? t('chat.modeSmartPlanning')
                         : conversation.mode === 'plan' ? t('chat.modePlan') : t('chat.modeImplement')}
                       textTitle={t('chat.workModeApply')}
                       selectedKey={smartPhase ? 'smart' : conversation.mode === 'plan' ? 'plan' : 'implement'}
                       isDisabled={readOnly || thinking || executionUnknown}
                       options={[
-                        { id: 'implement', label: t('chat.modeImplement'), icon: <RiCodeSSlashLine aria-hidden className={OPTION_ICON} /> },
-                        { id: 'plan', label: t('chat.modePlan'), icon: <RiRouteLine aria-hidden className={cx(OPTION_ICON, '-scale-y-100')} /> },
-                        ...(smartAvailable ? [{ id: 'smart', label: t('chat.modeSmart'), icon: <RiSparkling2Line aria-hidden className={OPTION_ICON} /> }] : []),
+                        { id: 'implement', label: t('chat.modeImplement'), icon: <IconCodeSSlashLine aria-hidden className={OPTION_ICON} /> },
+                        { id: 'plan', label: t('chat.modePlan'), icon: <IconRouteLine aria-hidden className={cx(OPTION_ICON, '-scale-y-100')} /> },
+                        ...(smartAvailable ? [{ id: 'smart', label: t('chat.modeSmart'), icon: <IconSparkling2Line aria-hidden className={OPTION_ICON} /> }] : []),
                       ]}
                       onChange={(key) => {
                         // Smart, even when already chosen, starts over with a plan.
@@ -2784,7 +2784,7 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
                       <TooltipTrigger delay={200}>
                         <Focusable>
                           <ComposerRoundButton aria-label={t('chat.stop')} onClick={() => session.stopThinking(conversation.id)}>
-                            <RiStopFill aria-hidden className="size-4" />
+                            <IconStopFill aria-hidden className="size-4" />
                           </ComposerRoundButton>
                         </Focusable>
                         <Tooltip placement="top">{t('chat.stop')}</Tooltip>
@@ -2795,7 +2795,7 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
                           <ComposerRoundButton aria-label={t('chat.stopBackground')}
                             disabled={session.stoppingBackgroundTasks[conversation.id] === true}
                             onClick={() => { void session.stopBackgroundTasks(conversation.id); }}>
-                            <RiStopFill aria-hidden className="size-4" />
+                            <IconStopFill aria-hidden className="size-4" />
                           </ComposerRoundButton>
                         </Focusable>
                         <Tooltip placement="top">{t('chat.stopBackground')}</Tooltip>
@@ -2811,7 +2811,7 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
                             onClick={() => session.setComposerSendMode(conversation.id, null)}
                             className="flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-accent-500 bg-background-primary-default ps-2.5 pe-3 text-text-accent outline-none transition-colors duration-150 ease-out hover:bg-background-primary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
                           >
-                            {sendMode.kind === 'schedule' ? <RiTimerLine aria-hidden className="size-4" /> : <RiSpyLine aria-hidden className="size-4" />}
+                            {sendMode.kind === 'schedule' ? <IconTimerLine aria-hidden className="size-4" /> : <IconSpyLine aria-hidden className="size-4" />}
                             <span className="text-body-2-medium">
                               {sendMode.kind === 'schedule' ? formatScheduleChip(sendMode.at) : t('sendWheel.private')}
                             </span>
@@ -2831,7 +2831,7 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
                           {...(canOpenSendWheel ? sendWheelTrigger : {})}
                           onClick={() => { if (canSend) submitComposer(); }}
                         >
-                          <RiArrowUpLine aria-hidden className="size-5" />
+                          <IconArrowUpLine aria-hidden className="size-5" />
                         </ComposerSendButton>
                       </Focusable>
                       <Tooltip placement="top">{canOpenSendWheel ? t('sendWheel.hint') : t('workbench.send')}</Tooltip>
@@ -2890,7 +2890,7 @@ function AttachmentDropOverlay() {
       )}
     >
       <span className="flex size-10 items-center justify-center rounded-full bg-file-upload-icon-background p-2.5">
-        <RiUploadCloud2Line aria-hidden className="size-6 shrink-0 text-file-upload-icon-foreground" />
+        <IconUploadCloud2Line aria-hidden className="size-6 shrink-0 text-file-upload-icon-foreground" />
       </span>
       <div className="flex flex-col items-center gap-1 px-6 text-center">
         <p className="text-body-medium text-text-primary">{t('chat.dropFilesTitle')}</p>

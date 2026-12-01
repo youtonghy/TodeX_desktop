@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { ICON_STYLES, type IconStyle } from '@/components/foundations/icons/icon-style';
 
 /** `split`: separate workspace and conversation sections. `unified`: one
  * workspace tree, each workspace unfolding into its own conversations. */
 export type SidebarLayout = 'split' | 'unified';
 
-/** `mono`: line icons in the interface's gray. `color`: filled icons tinted
- * per item, with each agent's brand colors. */
-export type SidebarIconStyle = 'mono' | 'color';
+/** App-wide icon style: `remix` is the original Remix set, `stroke`, `solid`
+ * and `bulk` are HugeIcons' rounded styles. Sidebar glyphs are always tinted. */
+export type { IconStyle };
 
-/** Colored icons only: `animated` plays each agent mark's motion while it
- * works; `static` keeps them still. */
+/** `animated` plays each agent mark's motion while it works; `static` keeps
+ * them still. */
 export type SidebarIconMotion = 'animated' | 'static';
 
 /** How long lists page: `pages` shows one page of rows at a time with
@@ -17,7 +18,9 @@ export type SidebarIconMotion = 'animated' | 'static';
 export type SidebarPaging = 'pages' | 'more';
 
 const LAYOUT_KEY = 'todex.sidebar.layout.v1';
-const ICON_STYLE_KEY = 'todex.sidebar.iconStyle.v1';
+// Replaces 'todex.sidebar.iconStyle.v1' (mono | color), which is no longer
+// read: the default, remix, is the look the former colored sidebar had.
+const ICON_STYLE_KEY = 'todex.iconStyle.v1';
 const ICON_MOTION_KEY = 'todex.sidebar.iconMotion.v1';
 const PAGING_KEY = 'todex.sidebar.paging.v1';
 const EXPANDED_KEY = 'todex.sidebar.workspaceExpanded.v1';
@@ -60,7 +63,7 @@ function localChoice<T extends string>(key: string, fallback: T, values: readonl
 }
 
 const layoutChoice = localChoice<SidebarLayout>(LAYOUT_KEY, 'split', ['split', 'unified']);
-const iconStyleChoice = localChoice<SidebarIconStyle>(ICON_STYLE_KEY, 'mono', ['mono', 'color']);
+const iconStyleChoice = localChoice<IconStyle>(ICON_STYLE_KEY, 'remix', ICON_STYLES);
 const iconMotionChoice = localChoice<SidebarIconMotion>(ICON_MOTION_KEY, 'animated', ['animated', 'static']);
 const pagingChoice = localChoice<SidebarPaging>(PAGING_KEY, 'pages', ['pages', 'more']);
 
@@ -71,16 +74,16 @@ export function useSidebarLayout(): SidebarLayout {
   return layoutChoice.use();
 }
 
-export const setSidebarIconStyle = iconStyleChoice.set;
+export const setAppIconStyle = iconStyleChoice.set;
 
-/** Per-device sidebar icon style; never synced to the backend. */
-export function useSidebarIconStyle(): SidebarIconStyle {
+/** Per-device app icon style; never synced to the backend. */
+export function useAppIconStyle(): IconStyle {
   return iconStyleChoice.use();
 }
 
 export const setSidebarIconMotion = iconMotionChoice.set;
 
-/** Per-device motion for colored sidebar icons; never synced. */
+/** Per-device motion for the sidebar's agent marks; never synced. */
 export function useSidebarIconMotion(): SidebarIconMotion {
   return iconMotionChoice.use();
 }

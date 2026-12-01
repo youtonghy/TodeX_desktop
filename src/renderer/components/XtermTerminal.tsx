@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { RiArrowDownSLine, RiArrowUpSLine, RiCloseLine, RiSearchLine } from '@remixicon/react';
+import { IconArrowDownSLine, IconArrowUpSLine, IconCloseLine, IconSearchLine } from '@/components/foundations/icons/icons';
 import { ClipboardAddon, type ClipboardSelectionType, type IClipboardProvider } from '@xterm/addon-clipboard';
 import { FitAddon } from '@xterm/addon-fit';
 import { ProgressAddon } from '@xterm/addon-progress';
@@ -697,7 +697,7 @@ export function XtermTerminal({ stream, isActive, isDisabled = false, ...handler
             value={findQuery}
             onChange={setFindQuery}
             placeholder={t('xterm.find')}
-            leadingIcon={RiSearchLine}
+            leadingIcon={IconSearchLine}
             className="w-56 min-w-0 shrink"
             onKeyDown={(event) => {
               if (event.key === 'Enter') runSearch(findQuery, event.shiftKey ? 'previous' : 'next');
@@ -707,9 +707,9 @@ export function XtermTerminal({ stream, isActive, isDisabled = false, ...handler
           <span className={cx('min-w-12 shrink-0 px-1 text-center text-caption-1-regular', findResult?.count === 0 && findQuery ? 'text-text-error-primary' : 'text-text-tertiary')}>
             {findQuery && findResult ? (findResult.count === 0 ? t('xterm.noMatches') : `${findResult.index + 1}/${findResult.count}`) : ''}
           </span>
-          <IconAction size="sm" icon={RiArrowUpSLine} aria-label={t('xterm.findPrevious')} tooltip onClick={() => runSearch(findQuery, 'previous')} />
-          <IconAction size="sm" icon={RiArrowDownSLine} aria-label={t('xterm.findNext')} tooltip onClick={() => runSearch(findQuery, 'next')} />
-          <IconAction size="sm" icon={RiCloseLine} aria-label={t('xterm.closeFind')} tooltip onClick={closeFind} />
+          <IconAction size="sm" icon={IconArrowUpSLine} aria-label={t('xterm.findPrevious')} tooltip onClick={() => runSearch(findQuery, 'previous')} />
+          <IconAction size="sm" icon={IconArrowDownSLine} aria-label={t('xterm.findNext')} tooltip onClick={() => runSearch(findQuery, 'next')} />
+          <IconAction size="sm" icon={IconCloseLine} aria-label={t('xterm.closeFind')} tooltip onClick={closeFind} />
         </div>
       ) : null}
       <ContextMenu position={menuPosition} onClose={() => setMenuPosition(null)}>

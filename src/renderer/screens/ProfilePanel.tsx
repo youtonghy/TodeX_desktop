@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { RiBarChartBoxLine } from '@remixicon/react';
+import { IconBarChartBoxLine } from '@/components/foundations/icons/icons';
 import { usageTotalTokens } from '@todex/protocol/conversationRuntime';
 import { AgentsChartCard } from '@/components/application/ai-profile/agents-chart-card';
 import { AiProfileCard } from '@/components/application/ai-profile/ai-profile-card';
@@ -416,7 +416,7 @@ export function ProfilePanel({ session }: Props) {
           </div>
         ) : (
           <section className="flex w-full flex-col rounded-[20px] bg-background-secondary-default px-2.5 py-3">
-            <EmptyState className="min-h-40" size="sm" icon={RiBarChartBoxLine} title={t('usage.emptyTitle')} description={t('usage.emptyHint')} />
+            <EmptyState className="min-h-40" size="sm" icon={IconBarChartBoxLine} title={t('usage.emptyTitle')} description={t('usage.emptyHint')} />
           </section>
         )}
 

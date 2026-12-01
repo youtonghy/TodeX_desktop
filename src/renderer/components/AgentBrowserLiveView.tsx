@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { RiArrowDownSLine, RiArrowUpSLine, RiGlobalLine, RiStopCircleLine } from '@remixicon/react';
+import { IconArrowDownSLine, IconArrowUpSLine, IconGlobalLine, IconStopCircleLine } from '@/components/foundations/icons/icons';
 import { Chip } from '@/components/base/badges/chip';
 import { Button } from '@/components/base/buttons/button';
 import { IconAction } from '@/components/ui/icon-action';
@@ -169,19 +169,19 @@ export function AgentBrowserLiveView({ session, conversationId, isActive = true,
     return (
       <div className="mb-3 overflow-hidden rounded-2xl border border-chart-8 bg-background-primary-default">
         <div className="flex items-center gap-2 px-3 py-2">
-          <RiGlobalLine className="size-4 shrink-0 text-foreground-icon-secondary" />
+          <IconGlobalLine className="size-4 shrink-0 text-foreground-icon-secondary" />
           <div className="min-w-0 flex-1">
             <p className="truncate text-caption-1-medium text-text-primary">{page?.title || page?.url || t('agentBrowser.title')}</p>
             {latest ? <p className="truncate text-caption-1-regular text-text-tertiary">{latest.summary}{page?.url ? ` · ${page.url}` : ''}</p> : null}
           </div>
           {live ? <Chip variant="caption" color="yellow">{t('agentBrowser.live')}</Chip> : null}
           <IconAction
-            icon={folded ? RiArrowUpSLine : RiArrowDownSLine}
+            icon={folded ? IconArrowUpSLine : IconArrowDownSLine}
             size="sm"
             aria-label={folded ? t('computerLive.expand') : t('computerLive.collapse')}
             onClick={() => setFolded(value => !value)}
           />
-          <Button size="small" variant="danger" leadingIcon={RiStopCircleLine} disabled={stopping} onClick={() => { void stop(); }}>
+          <Button size="small" variant="danger" leadingIcon={IconStopCircleLine} disabled={stopping} onClick={() => { void stop(); }}>
             {t('agentBrowser.stop')}
           </Button>
         </div>
@@ -192,7 +192,7 @@ export function AgentBrowserLiveView({ session, conversationId, isActive = true,
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center gap-2 border-b border-separator-border px-3 py-2">
-        <RiGlobalLine className="size-4 shrink-0 text-foreground-icon-secondary" />
+        <IconGlobalLine className="size-4 shrink-0 text-foreground-icon-secondary" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-body-medium text-text-primary">{page?.title || page?.url || t('agentBrowser.title')}</p>
           <p className="truncate text-caption-1-regular text-text-tertiary">
@@ -200,7 +200,7 @@ export function AgentBrowserLiveView({ session, conversationId, isActive = true,
           </p>
         </div>
         {live ? <Chip variant="caption" color="yellow">{t('agentBrowser.live')}</Chip> : null}
-        <Button size="small" variant="danger" leadingIcon={RiStopCircleLine} disabled={!open || stopping} onClick={() => { void stop(); }}>
+        <Button size="small" variant="danger" leadingIcon={IconStopCircleLine} disabled={!open || stopping} onClick={() => { void stop(); }}>
           {t('agentBrowser.stop')}
         </Button>
       </div>

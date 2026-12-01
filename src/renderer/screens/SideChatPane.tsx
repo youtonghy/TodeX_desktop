@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import { Autocomplete, Button as AriaButton, SearchField, useFilter } from 'react-aria-components';
-import { RiAddLine, RiArrowDownSLine, RiChat3Line, RiCloseLine, RiLinkM, RiLinkUnlinkM, RiSearchLine } from '@remixicon/react';
+import { IconAddLine, IconArrowDownSLine, IconChat3Line, IconCloseLine, IconLinkM, IconLinkUnlinkM, IconSearchLine } from '@/components/foundations/icons/icons';
 import { Button } from '@/components/base/buttons/button';
 import { InputBase } from '@/components/base/input/input';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -74,20 +74,20 @@ export function SideChatPane({ session, conversationId, visible, onPick, onNew, 
       </div>
       <div className="min-h-0 flex-1">
         {!available ? (
-          <EmptyState icon={RiChat3Line} title={t('sideChat.missingTitle')} description={t('sideChat.missingBody')} className="h-full px-6">
-            <Button size="small" leadingIcon={RiAddLine} onClick={onNew}>{t('sideChat.newChat')}</Button>
-            <Button size="small" variant="secondary" leadingIcon={RiCloseLine} onClick={onClose}>{t('sideChat.closeTab')}</Button>
+          <EmptyState icon={IconChat3Line} title={t('sideChat.missingTitle')} description={t('sideChat.missingBody')} className="h-full px-6">
+            <Button size="small" leadingIcon={IconAddLine} onClick={onNew}>{t('sideChat.newChat')}</Button>
+            <Button size="small" variant="secondary" leadingIcon={IconCloseLine} onClick={onClose}>{t('sideChat.closeTab')}</Button>
           </EmptyState>
         ) : inMainView ? (
-          <EmptyState icon={RiChat3Line} title={t('sideChat.inMainTitle')} description={t('sideChat.inMainBody')} className="h-full px-6">
-            <Button size="small" leadingIcon={RiAddLine} onClick={onNew}>{t('sideChat.newChat')}</Button>
+          <EmptyState icon={IconChat3Line} title={t('sideChat.inMainTitle')} description={t('sideChat.inMainBody')} className="h-full px-6">
+            <Button size="small" leadingIcon={IconAddLine} onClick={onNew}>{t('sideChat.newChat')}</Button>
           </EmptyState>
         ) : (
           <ErrorBoundary
             label="side-chat"
             resetKey={available.id}
             fallback={(error) => (
-              <EmptyState icon={RiChat3Line} title={t('app.panelFailed')} description={error instanceof Error ? error.message : String(error)} className="h-full px-6" />
+              <EmptyState icon={IconChat3Line} title={t('app.panelFailed')} description={error instanceof Error ? error.message : String(error)} className="h-full px-6" />
             )}
           >
             <ChatPanel session={session} conversationId={available.id} variant="side" />
@@ -134,12 +134,12 @@ function ConversationPicker({ session, current, onPick, onNew }: {
         )}
       >
         <span className="truncate">{title}</span>
-        <RiArrowDownSLine aria-hidden className="size-4 shrink-0 text-foreground-icon-secondary" />
+        <IconArrowDownSLine aria-hidden className="size-4 shrink-0 text-foreground-icon-secondary" />
       </AriaButton>
       <MenuPopover placement="bottom start" className="flex w-72 max-w-[min(18rem,calc(100vw-32px))] flex-col">
         <Autocomplete filter={contains}>
           <SearchField aria-label={t('sideChat.search')} autoFocus className="mb-1 shrink-0">
-            <InputBase leadingIcon={RiSearchLine} placeholder={t('sideChat.search')} className="[&::-webkit-search-cancel-button]:appearance-none" />
+            <InputBase leadingIcon={IconSearchLine} placeholder={t('sideChat.search')} className="[&::-webkit-search-cancel-button]:appearance-none" />
           </SearchField>
           <Menu
             aria-label={t('sideChat.pickConversation')}
@@ -150,12 +150,12 @@ function ConversationPicker({ session, current, onPick, onNew }: {
             }}
             renderEmptyState={() => <p className="px-2 py-6 text-center text-body-regular text-text-tertiary">{t('sideChat.noMatch')}</p>}
           >
-            <MenuItem id={NEW_CHAT_KEY} icon={RiAddLine} textValue={t('sideChat.newChat')}>{t('sideChat.newChat')}</MenuItem>
+            <MenuItem id={NEW_CHAT_KEY} icon={IconAddLine} textValue={t('sideChat.newChat')}>{t('sideChat.newChat')}</MenuItem>
             {candidates.map((item) => {
               const label = item.title?.trim() || t('chat.newConversation');
               const preview = (item.preview ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
               return (
-                <MenuItem key={item.id} id={item.id} icon={RiChat3Line} textValue={label} description={preview || undefined}>
+                <MenuItem key={item.id} id={item.id} icon={IconChat3Line} textValue={label} description={preview || undefined}>
                   {label}
                 </MenuItem>
               );
@@ -180,7 +180,7 @@ function LiveLinkControl({ session, conversation }: { session: TodeXSession; con
 
   if (!link) {
     return linkable ? (
-      <IconAction icon={RiLinkM} aria-label={t('sideChat.link')} tooltip tooltipPlacement="bottom" onClick={() => linkTo(linkable.id)} />
+      <IconAction icon={IconLinkM} aria-label={t('sideChat.link')} tooltip tooltipPlacement="bottom" onClick={() => linkTo(linkable.id)} />
     ) : null;
   }
   const source = session.conversations.find((item) => item.id === link.sourceConversationId);
@@ -194,7 +194,7 @@ function LiveLinkControl({ session, conversation }: { session: TodeXSession; con
           'outline-none transition-colors duration-150 ease hover:bg-background-tertiary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring',
         )}
       >
-        <RiLinkM aria-hidden className="size-3.5 shrink-0 text-accent-500" />
+        <IconLinkM aria-hidden className="size-3.5 shrink-0 text-accent-500" />
         <span className="truncate">{sourceTitle}</span>
       </AriaButton>
       <MenuPopover placement="bottom end" className="w-64">
@@ -207,9 +207,9 @@ function LiveLinkControl({ session, conversation }: { session: TodeXSession; con
           }}
         >
           {linkable && linkable.id !== link.sourceConversationId ? (
-            <MenuItem id="relink" icon={RiLinkM} textValue={t('sideChat.relink')}>{t('sideChat.relink')}</MenuItem>
+            <MenuItem id="relink" icon={IconLinkM} textValue={t('sideChat.relink')}>{t('sideChat.relink')}</MenuItem>
           ) : null}
-          <MenuItem id="unlink" icon={RiLinkUnlinkM} textValue={t('sideChat.unlink')}>{t('sideChat.unlink')}</MenuItem>
+          <MenuItem id="unlink" icon={IconLinkUnlinkM} textValue={t('sideChat.unlink')}>{t('sideChat.unlink')}</MenuItem>
         </Menu>
       </MenuPopover>
     </MenuTrigger>

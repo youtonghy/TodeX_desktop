@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { RiAddLine, RiArrowDownSLine, RiDeleteBinLine, RiEditLine, RiFlashlightLine, RiGitlabLine, RiRefreshLine } from '@remixicon/react';
+import { IconAddLine, IconArrowDownSLine, IconDeleteBinLine, IconEditLine, IconFlashlightLine, IconGitlabLine, IconRefreshLine } from '@/components/foundations/icons/icons';
 import type { CatalogScope, McpCatalog, McpServerCatalogDescriptor, McpServerConfig, ProviderDescriptor, ProviderKind, SkillCatalog, SkillCatalogDescriptor } from '@todex/protocol/v2';
 import { providerDisplayName } from '@todex/protocol/v2';
 import { Chip } from '@/components/base/badges/chip';
@@ -175,11 +175,11 @@ export function CapabilitiesPanel({
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {createTarget ? (
-            <Button size="small" variant="secondary" leadingIcon={RiAddLine} onClick={openCreate}>
+            <Button size="small" variant="secondary" leadingIcon={IconAddLine} onClick={openCreate}>
               {viewMode === 'skills' ? t('cap.newSkill') : t('cap.newMcp')}
             </Button>
           ) : null}
-          <IconAction icon={RiRefreshLine} size="sm" aria-label={t('workbench.refresh')} onClick={refresh} />
+          <IconAction icon={IconRefreshLine} size="sm" aria-label={t('workbench.refresh')} onClick={refresh} />
         </div>
       </div>
       {lockedProvider ? null : <PillTabList className="mb-3 flex-wrap">
@@ -391,7 +391,7 @@ function SkillRow({
     >
       <div className="flex gap-3">
         <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-badge-new-background">
-          <RiFlashlightLine aria-hidden className="size-4 text-badge-new-text" />
+          <IconFlashlightLine aria-hidden className="size-4 text-badge-new-text" />
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2">
@@ -403,7 +403,7 @@ function SkillRow({
               <span className={selected ? 'text-caption-1-medium text-text-accent' : 'text-caption-1-regular text-text-secondary'}>
                 {selected ? t('cap.attached') : status}
               </span>
-              <RiArrowDownSLine
+              <IconArrowDownSLine
                 aria-hidden
                 className={cx(
                   'size-4 text-foreground-icon-tertiary transition-transform duration-200 ease-out motion-reduce:transition-none',
@@ -445,8 +445,8 @@ function SkillRow({
                   <div className="flex items-center gap-2">
                     {editable ? (
                       <>
-                        <Button size="small" variant="secondary" leadingIcon={RiDeleteBinLine} onClick={onDelete}>{t('common.delete')}</Button>
-                        <Button size="small" variant="secondary" leadingIcon={RiEditLine} onClick={onEdit} disabled={!preview && item.valid}>{t('cap.edit')}</Button>
+                        <Button size="small" variant="secondary" leadingIcon={IconDeleteBinLine} onClick={onDelete}>{t('common.delete')}</Button>
+                        <Button size="small" variant="secondary" leadingIcon={IconEditLine} onClick={onEdit} disabled={!preview && item.valid}>{t('cap.edit')}</Button>
                       </>
                     ) : null}
                     {canSelect ? (
@@ -524,14 +524,14 @@ function McpRow({
     >
       <div className="flex gap-3">
         <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-status-lime-background">
-          <RiGitlabLine aria-hidden className="size-4 text-status-lime-text" />
+          <IconGitlabLine aria-hidden className="size-4 text-status-lime-text" />
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2">
             <p className="truncate text-body-semibold text-text-primary">{item.name}</p>
             <div className="flex shrink-0 items-center gap-2">
               <span className="text-caption-1-regular text-text-secondary">{status}</span>
-              <RiArrowDownSLine
+              <IconArrowDownSLine
                 aria-hidden
                 className={cx(
                   'size-4 text-foreground-icon-tertiary transition-transform duration-200 ease-out motion-reduce:transition-none',
@@ -563,8 +563,8 @@ function McpRow({
                     <p className="mt-3 text-caption-1-regular text-text-secondary">{t('cap.mcpNativeManaged')}</p>
                   ) : editable ? (
                     <div className="mt-3 flex justify-end gap-2">
-                      <Button size="small" variant="secondary" leadingIcon={RiDeleteBinLine} onClick={onDelete}>{t('common.delete')}</Button>
-                      <Button size="small" variant="secondary" leadingIcon={RiEditLine} onClick={() => onEdit(config)}>{t('cap.edit')}</Button>
+                      <Button size="small" variant="secondary" leadingIcon={IconDeleteBinLine} onClick={onDelete}>{t('common.delete')}</Button>
+                      <Button size="small" variant="secondary" leadingIcon={IconEditLine} onClick={() => onEdit(config)}>{t('cap.edit')}</Button>
                     </div>
                   ) : null}
                 </>

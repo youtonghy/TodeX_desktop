@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { RiAddLine, RiArrowDownLine, RiArrowUpLine, RiCloseLine, RiDeleteBin6Line } from '@remixicon/react';
+import { IconAddLine, IconArrowDownLine, IconArrowUpLine, IconCloseLine, IconDeleteBin6Line } from '@/components/foundations/icons/icons';
 import { Button } from '@/components/base/buttons/button';
 import { Input } from '@/components/base/input/input';
 import { Select, SelectItem } from '@/components/base/select/select';
@@ -165,7 +165,7 @@ function SecretControl({ label, placeholder, value, onChange }: {
         onChange={(next) => onChange(next ? next : stored ? placeholder : undefined)}
       />
       {value !== undefined ? (
-        <IconAction icon={RiCloseLine} size="sm" tooltip={t('cliSettings.secretClear')} aria-label={t('cliSettings.secretClear')} onClick={() => onChange(undefined)} />
+        <IconAction icon={IconCloseLine} size="sm" tooltip={t('cliSettings.secretClear')} aria-label={t('cliSettings.secretClear')} onClick={() => onChange(undefined)} />
       ) : null}
     </>
   );
@@ -354,16 +354,16 @@ function RulesField({ label, description, field, actionLabel, value, onChange }:
               >
                 {field.actions.map((action) => <SelectItem key={action} id={action} textValue={actionLabel(action)}>{actionLabel(action)}</SelectItem>)}
               </Select>
-              <IconAction icon={RiArrowUpLine} size="md" aria-label={t('cliSettings.ruleMoveUp')} disabled={index === 0} onClick={() => move(index, -1)} />
-              <IconAction icon={RiArrowDownLine} size="md" aria-label={t('cliSettings.ruleMoveDown')} disabled={index === rows.length - 1} onClick={() => move(index, 1)} />
-              <IconAction icon={RiDeleteBin6Line} size="md" aria-label={t('cliSettings.ruleRemove')} onClick={() => commit(rows.filter((item) => item.key !== row.key))} />
+              <IconAction icon={IconArrowUpLine} size="md" aria-label={t('cliSettings.ruleMoveUp')} disabled={index === 0} onClick={() => move(index, -1)} />
+              <IconAction icon={IconArrowDownLine} size="md" aria-label={t('cliSettings.ruleMoveDown')} disabled={index === rows.length - 1} onClick={() => move(index, 1)} />
+              <IconAction icon={IconDeleteBin6Line} size="md" aria-label={t('cliSettings.ruleRemove')} onClick={() => commit(rows.filter((item) => item.key !== row.key))} />
             </div>
             {reason ? <p className="ps-1 text-caption-1-regular text-text-tertiary">{t('cliSettings.ruleReason', { reason })}</p> : null}
           </div>
         );
       })}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button size="small" variant="ghost" leadingIcon={RiAddLine} onClick={() => commit([...rows, { key: nextRuleKey++, pattern: '', action: field.actions[0] }])}>
+        <Button size="small" variant="ghost" leadingIcon={IconAddLine} onClick={() => commit([...rows, { key: nextRuleKey++, pattern: '', action: field.actions[0] }])}>
           {t('cliSettings.ruleAdd')}
         </Button>
         {rows.length > 1 ? <span className="text-caption-1-regular text-text-tertiary">{t('cliSettings.ruleOrderHint')}</span> : null}

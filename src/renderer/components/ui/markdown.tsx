@@ -3,7 +3,7 @@ import { marked } from 'marked';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
-import { RiImageLine } from '@remixicon/react';
+import { IconImageLine } from '@/components/foundations/icons/icons';
 import { Button } from '@/components/base/buttons/button';
 import { CodeBlock } from './code-block';
 import { useT } from '@/i18n';
@@ -67,7 +67,7 @@ function MarkdownImage({ src, alt, title }: { src?: unknown; alt?: string; title
   }
   if (!host) return alt ? <span>{alt}</span> : null;
   return (
-    <Button size="xs" variant="secondary" leadingIcon={RiImageLine} title={url} onClick={() => setLoad(true)}>
+    <Button size="xs" variant="secondary" leadingIcon={IconImageLine} title={url} onClick={() => setLoad(true)}>
       {alt ? t('markdown.loadImageAlt', { host, alt }) : t('markdown.loadImage', { host })}
     </Button>
   );

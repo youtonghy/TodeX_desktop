@@ -1,5 +1,5 @@
 import type { ComponentType, ReactNode } from 'react';
-import { RiCheckLine, RiFileCopyLine } from '@remixicon/react';
+import { IconCheckLine, IconFileCopyLine } from '@/components/foundations/icons/icons';
 import { Focusable } from 'react-aria-components';
 import { Tooltip, TooltipTrigger } from '@/components/base/tooltip/tooltip';
 import { cx } from '@/utils/cx';
@@ -67,8 +67,8 @@ export function CopyGlyph({ copied }: { copied: boolean }) {
   const glyph = 'absolute size-4 text-foreground-icon-secondary transition-all duration-200 ease-out group-hover:text-foreground-icon-primary';
   return (
     <span className="relative inline-flex size-4 shrink-0 items-center justify-center">
-      <RiFileCopyLine aria-hidden className={cx(glyph, copied ? 'scale-75 opacity-0 blur-[2px]' : 'scale-100 opacity-100 blur-0')} />
-      <RiCheckLine aria-hidden className={cx(glyph, copied ? 'scale-100 opacity-100 blur-0' : 'scale-75 opacity-0 blur-[2px]')} />
+      <IconFileCopyLine aria-hidden className={cx(glyph, copied ? 'scale-75 opacity-0 blur-[2px]' : 'scale-100 opacity-100 blur-0')} />
+      <IconCheckLine aria-hidden className={cx(glyph, copied ? 'scale-100 opacity-100 blur-0' : 'scale-75 opacity-0 blur-[2px]')} />
     </span>
   );
 }

@@ -9,20 +9,20 @@ import {
 } from 'react';
 import type { ComponentType } from 'react';
 import {
-  RiApps2Line,
-  RiDoubleQuotesL,
-  RiErrorWarningLine,
-  RiFileTextLine,
-  RiFolderLine,
-  RiImageLine,
-  RiLoader4Line,
-  RiPlugLine,
-  RiRobot2Line,
-  RiServerLine,
-  RiSparklingLine,
-  RiTerminalBoxLine,
-  RiText,
-} from '@remixicon/react';
+  IconApps2Line,
+  IconDoubleQuotesL,
+  IconErrorWarningLine,
+  IconFileTextLine,
+  IconFolderLine,
+  IconImageLine,
+  IconLoader4Line,
+  IconPlugLine,
+  IconRobot2Line,
+  IconServerLine,
+  IconSparklingLine,
+  IconTerminalBoxLine,
+  IconText,
+} from '@/components/foundations/icons/icons';
 import {
   TokenInput,
   type Token,
@@ -48,20 +48,20 @@ export type ComposerTokenState = 'uploading' | 'failed';
 export type { TokenInputMatch as ComposerMatch };
 
 const ATTACHMENT_ICON: Record<TokenKind, IconComponent> = {
-  reference: RiDoubleQuotesL,
-  file: RiFileTextLine,
-  text: RiText,
-  image: RiImageLine,
+  reference: IconDoubleQuotesL,
+  file: IconFileTextLine,
+  text: IconText,
+  image: IconImageLine,
 };
 
 const REFERENCE_ICON: Record<string, IconComponent> = {
-  file: RiFileTextLine,
-  folder: RiFolderLine,
-  ssh: RiServerLine,
-  app: RiApps2Line,
-  agent: RiRobot2Line,
-  skill: RiSparklingLine,
-  mcp: RiPlugLine,
+  file: IconFileTextLine,
+  folder: IconFolderLine,
+  ssh: IconServerLine,
+  app: IconApps2Line,
+  agent: IconRobot2Line,
+  skill: IconSparklingLine,
+  mcp: IconPlugLine,
 };
 
 /* Attachment chips keep `composer-ref` as the hook tests and click handling
@@ -202,7 +202,7 @@ export const ReferenceComposer = forwardRef<ReferenceComposerHandle, {
       const kind = data.attachmentKind;
       const name = data.attachmentName;
       const entry = tokenStates?.[token.value];
-      const Icon = entry?.state === 'uploading' ? RiLoader4Line : entry?.state === 'failed' ? RiErrorWarningLine : ATTACHMENT_ICON[kind];
+      const Icon = entry?.state === 'uploading' ? IconLoader4Line : entry?.state === 'failed' ? IconErrorWarningLine : ATTACHMENT_ICON[kind];
       return (
         <span
           className="inline-flex min-w-0 cursor-pointer items-center gap-1"
@@ -230,9 +230,9 @@ export const ReferenceComposer = forwardRef<ReferenceComposerHandle, {
         </span>
       );
     }
-    const Icon = token.type === 'command' ? RiTerminalBoxLine
-      : token.type === 'capability' ? RiPlugLine
-        : REFERENCE_ICON[data.referenceType ?? 'file'] ?? RiFileTextLine;
+    const Icon = token.type === 'command' ? IconTerminalBoxLine
+      : token.type === 'capability' ? IconPlugLine
+        : REFERENCE_ICON[data.referenceType ?? 'file'] ?? IconFileTextLine;
     return (
       <span className="inline-flex min-w-0 items-center gap-1" title={token.value}>
         <Icon aria-hidden className="size-3.5 shrink-0 opacity-80" />

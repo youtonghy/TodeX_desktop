@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { RiCameraLine, RiEyeLine, RiEyeOffLine, RiShieldCheckLine } from '@remixicon/react';
+import { IconCameraLine, IconEyeLine, IconEyeOffLine, IconShieldCheckLine } from '@/components/foundations/icons/icons';
 import { Chip } from '@/components/base/badges/chip';
 import { Button } from '@/components/base/buttons/button';
 import { Select, SelectItem } from '@/components/base/select/select';
@@ -43,7 +43,7 @@ export function CameraSettings({ api, settings, saving, onSave }: {
   return (
     <div className="flex flex-col gap-6">
       <SettingsCard>
-        <SettingsRow icon={RiCameraLine} label={t('cameraSettings.enable', { host: status.host })} description={t('cameraSettings.enableHint')}>
+        <SettingsRow icon={IconCameraLine} label={t('cameraSettings.enable', { host: status.host })} description={t('cameraSettings.enableHint')}>
           <Switch
             size="sm"
             aria-label={t('cameraSettings.enable', { host: status.host })}
@@ -57,7 +57,7 @@ export function CameraSettings({ api, settings, saving, onSave }: {
 
       {status.supported ? (
         <SettingsCard>
-          <SettingsRow icon={RiShieldCheckLine} label={t('cameraSettings.permission')} description={t('cameraSettings.permissionHint', { host: status.host })}>
+          <SettingsRow icon={IconShieldCheckLine} label={t('cameraSettings.permission')} description={t('cameraSettings.permissionHint', { host: status.host })}>
             {granted ? (
               <Chip variant="caption" color="lime">{t('computerSettings.granted')}</Chip>
             ) : status.permission === 'notDetermined' ? (
@@ -91,7 +91,7 @@ export function CameraSettings({ api, settings, saving, onSave }: {
                   {device.allowed && status.defaultDevice === device.id ? <Chip variant="caption" color="neutral">{t('cameraSettings.default')}</Chip> : null}
                   {device.connected && granted ? (
                     <IconAction
-                      icon={previewing === device.id ? RiEyeOffLine : RiEyeLine}
+                      icon={previewing === device.id ? IconEyeOffLine : IconEyeLine}
                       size="sm"
                       aria-label={t(previewing === device.id ? 'cameraSettings.hidePreview' : 'cameraSettings.preview')}
                       onClick={() => setPreviewing(current => current === device.id ? null : device.id)}

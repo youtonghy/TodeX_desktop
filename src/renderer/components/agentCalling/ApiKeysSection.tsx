@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { RiAddLine, RiDeleteBinLine, RiEdit2Line, RiKey2Line } from '@remixicon/react';
+import { IconAddLine, IconDeleteBinLine, IconEdit2Line, IconKey2Line } from '@/components/foundations/icons/icons';
 import type { ApiKeyCreated, ApiKeyStatus, ApiKeySummary, ProviderDescriptor, V2ApiClient } from '@todex/protocol/v2';
 import { providerDisplayName } from '@todex/protocol/v2';
 import { Chip, type ChipProps } from '@/components/base/badges/chip';
@@ -75,11 +75,11 @@ export function ApiKeysSection({ api, keys, providers, defaultWorkspace, onKeysC
     <SettingsGroup
       label={t('agentCalling.keysTitle')}
       description={t('agentCalling.keysHint')}
-      action={<Button size="small" variant="secondary" leadingIcon={RiAddLine} onClick={() => setDialog({ kind: 'create' })} disabled={keys === undefined}>{t('agentCalling.keyCreate')}</Button>}
+      action={<Button size="small" variant="secondary" leadingIcon={IconAddLine} onClick={() => setDialog({ kind: 'create' })} disabled={keys === undefined}>{t('agentCalling.keyCreate')}</Button>}
     >
       {keys && !keys.length ? (
         <SettingsCard className="ps-0">
-          <EmptyState size="sm" icon={RiKey2Line} title={t('agentCalling.keysEmpty')} description={t('agentCalling.keysEmptyHint')} />
+          <EmptyState size="sm" icon={IconKey2Line} title={t('agentCalling.keysEmpty')} description={t('agentCalling.keysEmptyHint')} />
         </SettingsCard>
       ) : (
         <div className="overflow-hidden rounded-2xl border border-border-button-default">
@@ -125,8 +125,8 @@ export function ApiKeysSection({ api, keys, providers, defaultWorkspace, onKeysC
                   <TableCell>
                     {key.status === 'revoked' ? null : (
                       <div className="flex items-center justify-end gap-0.5">
-                        <IconAction size="sm" icon={RiEdit2Line} tooltip aria-label={t('agentCalling.keyEdit', { name: key.name })} onClick={() => setDialog({ kind: 'edit', key })} />
-                        <IconAction size="sm" icon={RiDeleteBinLine} tooltip aria-label={t('agentCalling.keyRevoke', { name: key.name })} onClick={() => setDialog({ kind: 'revoke', key })} />
+                        <IconAction size="sm" icon={IconEdit2Line} tooltip aria-label={t('agentCalling.keyEdit', { name: key.name })} onClick={() => setDialog({ kind: 'edit', key })} />
+                        <IconAction size="sm" icon={IconDeleteBinLine} tooltip aria-label={t('agentCalling.keyRevoke', { name: key.name })} onClick={() => setDialog({ kind: 'revoke', key })} />
                       </div>
                     )}
                   </TableCell>

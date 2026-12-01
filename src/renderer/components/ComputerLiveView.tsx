@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { RiArrowDownSLine, RiArrowUpSLine, RiComputerLine, RiStopCircleLine } from '@remixicon/react';
+import { IconArrowDownSLine, IconArrowUpSLine, IconComputerLine, IconStopCircleLine } from '@/components/foundations/icons/icons';
 import { Chip } from '@/components/base/badges/chip';
 import { Button } from '@/components/base/buttons/button';
 import { IconAction } from '@/components/ui/icon-action';
@@ -137,13 +137,13 @@ export function ComputerLiveView({ session, conversationId, state, variant = 'ca
     return (
       <div className="flex h-full min-h-0 flex-col">
         <div className="flex items-center gap-2 border-b border-separator-border px-3 py-2">
-          <RiComputerLine className="size-4 shrink-0 text-foreground-icon-secondary" />
+          <IconComputerLine className="size-4 shrink-0 text-foreground-icon-secondary" />
           <div className="min-w-0 flex-1">
             <p className="truncate text-body-medium text-text-primary">{active ? t('computerLive.title', { device }) : t('computerSettings.title')}</p>
             {latest ? <p className="truncate text-caption-1-regular text-text-tertiary">{latest.summary}{latest.app ? ` · ${latest.app}` : ''}</p> : null}
           </div>
           {frame ? <Chip variant="caption" color="yellow">{t('computerLive.live')}</Chip> : null}
-          <Button size="small" variant="danger" leadingIcon={RiStopCircleLine} disabled={!active || stopping} onClick={() => { void stop(); }}>
+          <Button size="small" variant="danger" leadingIcon={IconStopCircleLine} disabled={!active || stopping} onClick={() => { void stop(); }}>
             {t('computerLive.stop')}
           </Button>
         </div>
@@ -164,7 +164,7 @@ export function ComputerLiveView({ session, conversationId, state, variant = 'ca
   if (awaiting) {
     return (
       <div className="mb-3 flex items-center gap-2 rounded-2xl border border-chart-8 bg-status-yellow-background px-3 py-2">
-        <RiComputerLine className="size-4 shrink-0 text-status-yellow-text" />
+        <IconComputerLine className="size-4 shrink-0 text-status-yellow-text" />
         <p className="text-caption-1-regular text-text-primary">{t('computerLive.awaitingHost', { device })}</p>
       </div>
     );
@@ -174,19 +174,19 @@ export function ComputerLiveView({ session, conversationId, state, variant = 'ca
   return (
     <div className="mb-3 overflow-hidden rounded-2xl border border-chart-8 bg-background-primary-default">
       <div className="flex items-center gap-2 px-3 py-2">
-        <RiComputerLine className="size-4 shrink-0 text-status-yellow-text" />
+        <IconComputerLine className="size-4 shrink-0 text-status-yellow-text" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-caption-1-medium text-text-primary">{t('computerLive.title', { device })}</p>
           {latest ? <p className="truncate text-caption-1-regular text-text-tertiary">{latest.summary}{latest.app ? ` · ${latest.app}` : ''}</p> : null}
         </div>
         {frame ? <Chip variant="caption" color="yellow">{t('computerLive.live')}</Chip> : null}
         <IconAction
-          icon={collapsed ? RiArrowUpSLine : RiArrowDownSLine}
+          icon={collapsed ? IconArrowUpSLine : IconArrowDownSLine}
           size="sm"
           aria-label={collapsed ? t('computerLive.expand') : t('computerLive.collapse')}
           onClick={() => setFolded(value => !value)}
         />
-        <Button size="small" variant="danger" leadingIcon={RiStopCircleLine} disabled={stopping} onClick={() => { void stop(); }}>
+        <Button size="small" variant="danger" leadingIcon={IconStopCircleLine} disabled={stopping} onClick={() => { void stop(); }}>
           {t('computerLive.stop')}
         </Button>
       </div>

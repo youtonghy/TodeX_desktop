@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  RiAddLine, RiArrowLeftRightLine, RiDeleteBinLine, RiEdit2Line, RiFileCopyLine, RiGlobalLine, RiPlayLine, RiStopLine,
-} from '@remixicon/react';
+  IconAddLine, IconArrowLeftRightLine, IconDeleteBinLine, IconEdit2Line, IconFileCopyLine, IconGlobalLine, IconPlayLine, IconStopLine,
+} from '@/components/foundations/icons/icons';
 import {
   SSH_FORWARD_DEFAULT_BIND_ADDRESS, formatSshHostPort, isNotFoundError,
   type SshForward, type SshForwardStatus, type SshHost, type SshIpAssignment, type SshIpPool,
@@ -213,7 +213,7 @@ export function SshForwardsTab({ api, backendId, hosts, askPassword, rememberPas
   if (unsupported) {
     return (
       <div className="flex min-h-48 items-center justify-center">
-        <EmptyState icon={RiArrowLeftRightLine} title={t('ssh.forwards.unsupportedTitle')} description={t('ssh.forwards.unsupportedHint')} />
+        <EmptyState icon={IconArrowLeftRightLine} title={t('ssh.forwards.unsupportedTitle')} description={t('ssh.forwards.unsupportedHint')} />
       </div>
     );
   }
@@ -230,10 +230,10 @@ export function SshForwardsTab({ api, backendId, hosts, askPassword, rememberPas
             <h3 className="text-body-semibold text-text-primary">{t('ssh.forwards.title')}</h3>
             <p className="text-caption-1-regular text-text-tertiary">{t('ssh.forwards.intro')}</p>
           </div>
-          <Button size="small" leadingIcon={RiAddLine} disabled={!hosts.length} onClick={() => setForwardDialog({})}>{t('ssh.forwards.add')}</Button>
+          <Button size="small" leadingIcon={IconAddLine} disabled={!hosts.length} onClick={() => setForwardDialog({})}>{t('ssh.forwards.add')}</Button>
         </div>
         {!forwards?.length ? (
-          <EmptyState size="sm" icon={RiArrowLeftRightLine} title={t('ssh.forwards.emptyTitle')} description={t('ssh.forwards.emptyHint')} />
+          <EmptyState size="sm" icon={IconArrowLeftRightLine} title={t('ssh.forwards.emptyTitle')} description={t('ssh.forwards.emptyHint')} />
         ) : (
           <div className={GROUP}>
             {forwards.map((forward) => {
@@ -246,7 +246,7 @@ export function SshForwardsTab({ api, backendId, hosts, askPassword, rememberPas
               return (
                 <div key={forward.id} className={ROW}>
                   <div className="flex min-w-0 items-center gap-3">
-                    <RiArrowLeftRightLine aria-hidden className="size-5 shrink-0 text-foreground-icon-secondary" />
+                    <IconArrowLeftRightLine aria-hidden className="size-5 shrink-0 text-foreground-icon-secondary" />
                     <div className="min-w-0 flex-1">
                       <div className="flex min-w-0 flex-wrap items-center gap-2">
                         {forward.label ? (
@@ -276,7 +276,7 @@ export function SshForwardsTab({ api, backendId, hosts, askPassword, rememberPas
                     <div className="flex shrink-0 items-center gap-0.5">
                       {forward.status === 'running' && forward.kind !== 'remote' ? (
                         <IconAction
-                          icon={RiFileCopyLine}
+                          icon={IconFileCopyLine}
                           size="sm"
                           aria-label={t('ssh.forwards.copyAddress')}
                           tooltip
@@ -284,11 +284,11 @@ export function SshForwardsTab({ api, backendId, hosts, askPassword, rememberPas
                         />
                       ) : null}
                       {forward.status === 'running' && forward.kind === 'local' && onOpenBrowser ? (
-                        <IconAction icon={RiGlobalLine} size="sm" aria-label={t('ssh.forwards.openBrowser')} tooltip onClick={() => onOpenBrowser(`http://${address}/`)} />
+                        <IconAction icon={IconGlobalLine} size="sm" aria-label={t('ssh.forwards.openBrowser')} tooltip onClick={() => onOpenBrowser(`http://${address}/`)} />
                       ) : null}
                       {active ? (
                         <IconAction
-                          icon={busy[forward.id] ? SpinnerIcon : RiStopLine}
+                          icon={busy[forward.id] ? SpinnerIcon : IconStopLine}
                           size="sm"
                           aria-label={t('ssh.forwards.stop')}
                           tooltip
@@ -297,7 +297,7 @@ export function SshForwardsTab({ api, backendId, hosts, askPassword, rememberPas
                         />
                       ) : (
                         <IconAction
-                          icon={pending ? SpinnerIcon : RiPlayLine}
+                          icon={pending ? SpinnerIcon : IconPlayLine}
                           size="sm"
                           aria-label={t('ssh.forwards.start')}
                           tooltip
@@ -306,14 +306,14 @@ export function SshForwardsTab({ api, backendId, hosts, askPassword, rememberPas
                         />
                       )}
                       <IconAction
-                        icon={RiEdit2Line}
+                        icon={IconEdit2Line}
                         size="sm"
                         aria-label={active ? t('ssh.forwards.editStopFirst') : t('ssh.edit')}
                         tooltip
                         disabled={active}
                         onClick={() => setForwardDialog({ forward })}
                       />
-                      <IconAction icon={RiDeleteBinLine} size="sm" aria-label={t('common.delete')} tooltip onClick={() => setPendingDelete({ kind: 'forward', forward })} />
+                      <IconAction icon={IconDeleteBinLine} size="sm" aria-label={t('common.delete')} tooltip onClick={() => setPendingDelete({ kind: 'forward', forward })} />
                     </div>
                   </div>
                   {forward.status === 'failed' ? (
@@ -330,7 +330,7 @@ export function SshForwardsTab({ api, backendId, hosts, askPassword, rememberPas
       </section>
 
       {poolUnsupported ? (
-        <EmptyState size="sm" icon={RiArrowLeftRightLine} title={t('ssh.forwards.unsupportedTitle')} description={t('ssh.forwards.unsupportedHint')} />
+        <EmptyState size="sm" icon={IconArrowLeftRightLine} title={t('ssh.forwards.unsupportedTitle')} description={t('ssh.forwards.unsupportedHint')} />
       ) : pool ? (
         <SshIpPoolSection
           api={api}

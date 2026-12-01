@@ -1,5 +1,5 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { RiArrowDownLine, RiDeleteBinLine, RiDownload2Line, RiFileCopyLine, RiShieldCheckLine, RiShieldKeyholeLine, RiUpload2Line } from '@remixicon/react';
+import { IconArrowDownLine, IconDeleteBinLine, IconDownload2Line, IconFileCopyLine, IconShieldCheckLine, IconShieldKeyholeLine, IconUpload2Line } from '@/components/foundations/icons/icons';
 import {
   isSshFailureKind,
   isSshLoginPending,
@@ -129,7 +129,7 @@ function SshExecRedactionsLine({ redactions }: { redactions: AgentOutputRedactio
     .join(t('sshExec.redactionSeparator'));
   return (
     <p data-ssh-redactions={total} className="mx-3.5 mt-1 flex items-start gap-1.5 text-caption-1-regular text-text-secondary">
-      <RiShieldKeyholeLine aria-hidden className="mt-px size-3.5 shrink-0 text-foreground-icon-tertiary" />
+      <IconShieldKeyholeLine aria-hidden className="mt-px size-3.5 shrink-0 text-foreground-icon-tertiary" />
       <span className="min-w-0">{t('sshExec.redactions', { count: total, details })}</span>
     </p>
   );
@@ -144,7 +144,7 @@ function SshExecTransferBlock({ run, transfer }: { run: SshExecRun; transfer: Ss
   const remote = { place: run.host, path: transfer.remotePath };
   const rows: Array<[MessageKey, { place: string; path: string }]> = [['sshExec.transfer.from', upload ? local : remote], ['sshExec.transfer.to', upload ? remote : local]];
   const done = run.status === 'completed' && transfer.sizeBytes !== undefined;
-  const Icon = upload ? RiUpload2Line : RiDownload2Line;
+  const Icon = upload ? IconUpload2Line : IconDownload2Line;
   return (
     <div data-ssh-transfer={transfer.direction} className="mx-3 mt-2 rounded-xl bg-background-secondary-default px-2.5 py-2">
       <div className="flex items-start gap-2">
@@ -166,7 +166,7 @@ function SshExecTransferBlock({ run, transfer }: { run: SshExecRun; transfer: Ss
           <span className="tabular-nums">{transfer.sizeBytes === 0 ? '0 B' : formatBytes(transfer.sizeBytes)}</span>
           {transfer.sha256 ? <code className="font-mono text-text-tertiary" title={transfer.sha256}>sha256 {transfer.sha256.slice(0, 12)}…</code> : null}
           <span className="flex items-center gap-1">
-            <RiShieldCheckLine aria-hidden className="size-3.5 shrink-0 text-foreground-icon-tertiary" />
+            <IconShieldCheckLine aria-hidden className="size-3.5 shrink-0 text-foreground-icon-tertiary" />
             {t(transfer.remoteSha256 ? 'sshExec.transfer.verifiedHash' : 'sshExec.transfer.verifiedSize', { host: run.host })}
           </span>
           {transfer.replaced ? <span>{t('sshExec.transfer.replaced')}</span> : null}
@@ -359,7 +359,7 @@ export function SshExecPane({ conversationId, runs, isActive }: { conversationId
         <span className="min-w-0 truncate text-caption-1-regular text-text-secondary">{t('sshExec.summary', { count: shown.length, failed: failedCount })}</span>
         <span className="flex-1" />
         <IconAction
-          icon={RiFileCopyLine}
+          icon={IconFileCopyLine}
           size="sm"
           aria-label={t('sshExec.copyAll')}
           tooltip
@@ -367,7 +367,7 @@ export function SshExecPane({ conversationId, runs, isActive }: { conversationId
           onClick={() => copyText(sshExecTranscript(filtered), t('sshExec.allCopied'))}
         />
         <IconAction
-          icon={RiDeleteBinLine}
+          icon={IconDeleteBinLine}
           size="sm"
           aria-label={t('sshExec.clearView')}
           tooltip
@@ -421,7 +421,7 @@ export function SshExecPane({ conversationId, runs, isActive }: { conversationId
         {behind ? (
           <Button
             size="small"
-            leadingIcon={RiArrowDownLine}
+            leadingIcon={IconArrowDownLine}
             className="absolute bottom-3 left-1/2 z-20 -translate-x-1/2 rounded-full px-3 shadow-dropdown"
             onClick={scrollToBottom}
           >

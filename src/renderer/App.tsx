@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { RiAddLine, RiFolderAddLine, RiExpandLeftLine, RiExpandRightLine, RiGithubLine, RiLayoutLeftLine, RiLayoutRightLine } from '@remixicon/react';
+import { IconAddLine, IconFolderAddLine, IconExpandLeftLine, IconExpandRightLine, IconGithubLine, IconLayoutLeftLine, IconLayoutRightLine } from '@/components/foundations/icons/icons';
 import { motion, useReducedMotion } from 'motion/react';
 import { Dialog, Modal as AriaModal, ModalOverlay } from 'react-aria-components';
 import { Input } from '@/components/base/input/input';
@@ -528,10 +528,10 @@ export function App() {
   const header = (
     <header className={cx('window-drag flex min-h-13 shrink-0 items-center gap-2 px-3 py-2', clearLights && 'ps-[84px]')}>
       {isMobile ? (
-        <IconAction icon={RiLayoutLeftLine} aria-label={t('app.openSidebar')} aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen(true)} />
+        <IconAction icon={IconLayoutLeftLine} aria-label={t('app.openSidebar')} aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen(true)} />
       ) : (
         <span className="relative inline-flex shrink-0">
-          <IconAction icon={RiLayoutLeftLine} aria-label={sidebarOpen ? t('app.collapseSidebar') : t('app.expandSidebar')} onClick={() => persistSidebarOpen(!sidebarOpen)} />
+          <IconAction icon={IconLayoutLeftLine} aria-label={sidebarOpen ? t('app.collapseSidebar') : t('app.expandSidebar')} onClick={() => persistSidebarOpen(!sidebarOpen)} />
           <ShortcutHint id="toggleSidebar" className={headerHint} />
         </span>
       )}
@@ -543,15 +543,15 @@ export function App() {
       <div className="flex shrink-0 items-center gap-1">
         {!sshActive && !pageActive ? (
           <span className="relative inline-flex shrink-0">
-            <IconAction icon={RiGithubLine} aria-label={t('app.githubActions')} onClick={() => setGitOpen(true)} />
+            <IconAction icon={IconGithubLine} aria-label={t('app.githubActions')} onClick={() => setGitOpen(true)} />
             <ShortcutHint id="gitActions" className={headerHint} />
           </span>
         ) : null}
         {asideShown && !compactLayout ? (
-          <IconAction icon={RiExpandLeftLine} aria-label={t('app.collapseChat')} tooltip onClick={() => toggleChatCollapsed(true)} />
+          <IconAction icon={IconExpandLeftLine} aria-label={t('app.collapseChat')} tooltip onClick={() => toggleChatCollapsed(true)} />
         ) : null}
         {pageActive ? null : <span className="relative inline-flex shrink-0">
-          <IconAction icon={RiLayoutRightLine} aria-label={asideOpen ? t('app.closeAside') : t('app.openAside')} aria-expanded={asideOpen} onClick={() => persistAsideOpen(!asideOpen)} />
+          <IconAction icon={IconLayoutRightLine} aria-label={asideOpen ? t('app.closeAside') : t('app.openAside')} aria-expanded={asideOpen} onClick={() => persistAsideOpen(!asideOpen)} />
           <ShortcutHint id="toggleAside" className={headerHint} />
         </span>}
       </div>
@@ -615,8 +615,8 @@ export function App() {
   // Stands in for the header + conversation while the right panel takes the width.
   const chatRail = (
     <div className="window-drag flex h-full flex-col items-center gap-1 rounded-3xl bg-background-secondary-default py-2">
-      <IconAction icon={RiLayoutLeftLine} aria-label={sidebarOpen ? t('app.collapseSidebar') : t('app.expandSidebar')} onClick={() => persistSidebarOpen(!sidebarOpen)} />
-      <IconAction icon={RiExpandRightLine} aria-label={t('app.expandChat')} tooltip tooltipPlacement="right" onClick={() => toggleChatCollapsed(false)} />
+      <IconAction icon={IconLayoutLeftLine} aria-label={sidebarOpen ? t('app.collapseSidebar') : t('app.expandSidebar')} onClick={() => persistSidebarOpen(!sidebarOpen)} />
+      <IconAction icon={IconExpandRightLine} aria-label={t('app.expandChat')} tooltip tooltipPlacement="right" onClick={() => toggleChatCollapsed(false)} />
     </div>
   );
 
@@ -903,13 +903,13 @@ function CreateWorkspaceModal({
       footer={mode === 'container' ? containerFlow.footer : (
         <>
           {workspace ? null : (
-            <Button variant="secondary" className="me-auto" leadingIcon={RiFolderAddLine} onClick={() => setNewFolderName('')}>
+            <Button variant="secondary" className="me-auto" leadingIcon={IconFolderAddLine} onClick={() => setNewFolderName('')}>
               {t('app.workspaceNewFolder')}
             </Button>
           )}
           <Button variant="secondary" onClick={() => onOpenChange(false)}>{t('common.cancel')}</Button>
           <Button
-            leadingIcon={workspace ? undefined : RiAddLine}
+            leadingIcon={workspace ? undefined : IconAddLine}
             onClick={async () => {
               let validatedPath = path;
               // Every backend keeps its own connection: validate against the chosen one.

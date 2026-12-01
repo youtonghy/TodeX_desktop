@@ -1,4 +1,4 @@
-import { RiDownload2Line, RiExternalLinkLine, RiRefreshLine, RiRestartLine } from '@remixicon/react';
+import { IconDownload2Line, IconExternalLinkLine, IconRefreshLine, IconRestartLine } from '@/components/foundations/icons/icons';
 import { Button } from '@/components/base/buttons/button';
 import { LinkButton } from '@/components/base/buttons/link-button';
 import { Switch } from '@/components/base/switch/switch';
@@ -49,15 +49,15 @@ export function UpdateSettings() {
   // A failed download retries the download; anything else checks again.
   let action;
   if (status === 'available') {
-    action = <Button size="small" leadingIcon={RiDownload2Line} onClick={() => void updates.download()}>{t('updates.download')}</Button>;
+    action = <Button size="small" leadingIcon={IconDownload2Line} onClick={() => void updates.download()}>{t('updates.download')}</Button>;
   } else if (status === 'downloaded') {
-    action = <Button size="small" leadingIcon={RiRestartLine} onClick={() => updates.install()}>{t('updates.restart')}</Button>;
+    action = <Button size="small" leadingIcon={IconRestartLine} onClick={() => updates.install()}>{t('updates.restart')}</Button>;
   } else if (status === 'checking' || status === 'downloading') {
     action = <Button size="small" variant="secondary" leadingIcon={SpinnerIcon} disabled>{status === 'checking' ? t('updates.check') : t('updates.download')}</Button>;
   } else if (status === 'error') {
-    action = <Button size="small" variant="secondary" leadingIcon={RiRefreshLine} onClick={() => void (version ? updates.download() : updates.check())}>{t('updates.retry')}</Button>;
+    action = <Button size="small" variant="secondary" leadingIcon={IconRefreshLine} onClick={() => void (version ? updates.download() : updates.check())}>{t('updates.retry')}</Button>;
   } else {
-    action = <Button size="small" variant="secondary" leadingIcon={RiRefreshLine} disabled={unsupported} onClick={() => void updates.check()}>{t('updates.check')}</Button>;
+    action = <Button size="small" variant="secondary" leadingIcon={IconRefreshLine} disabled={unsupported} onClick={() => void updates.check()}>{t('updates.check')}</Button>;
   }
 
   return (
@@ -65,7 +65,7 @@ export function UpdateSettings() {
       <SettingsCard>
         <SettingsRow label={title} description={description}>
           {version && status !== 'error' ? (
-            <LinkButton size="small" variant="secondary" href={`${RELEASES_URL}/tag/v${version}`} target="_blank" rel="noopener noreferrer" trailingIcon={RiExternalLinkLine}>
+            <LinkButton size="small" variant="secondary" href={`${RELEASES_URL}/tag/v${version}`} target="_blank" rel="noopener noreferrer" trailingIcon={IconExternalLinkLine}>
               {t('updates.releaseNotes')}
             </LinkButton>
           ) : null}

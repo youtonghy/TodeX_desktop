@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { RiComputerLine, RiDeleteBinLine, RiGroupLine, RiServerLine, RiSettings3Line } from '@remixicon/react';
+import { IconComputerLine, IconDeleteBinLine, IconGroupLine, IconServerLine, IconSettings3Line } from '@/components/foundations/icons/icons';
 import { Chip } from '@/components/base/badges/chip';
 import { Button } from '@/components/base/buttons/button';
 import { Input } from '@/components/base/input/input';
@@ -89,7 +89,7 @@ export function MeshGroupSettings({ session }: { session: TodeXSession }) {
             {mesh.joinRequests.map((request) => (
               <SettingsRow
                 key={request.requestId}
-                icon={RiComputerLine}
+                icon={IconComputerLine}
                 label={request.deviceName}
                 description={t('mesh.pendingDetail', { group: request.groupName, peer: request.peerAddress || '—' })}
               >
@@ -106,7 +106,7 @@ export function MeshGroupSettings({ session }: { session: TodeXSession }) {
 
       {mesh.groups.length === 0 ? (
         <SettingsCard>
-          <EmptyState icon={RiGroupLine} title={t('mesh.emptyTitle')} description={t('mesh.emptyHint')}>
+          <EmptyState icon={IconGroupLine} title={t('mesh.emptyTitle')} description={t('mesh.emptyHint')}>
             {actions}
           </EmptyState>
         </SettingsCard>
@@ -116,7 +116,7 @@ export function MeshGroupSettings({ session }: { session: TodeXSession }) {
         <SettingsGroup key={group.groupId} label={group.name} description={t('mesh.leavingHint')} action={index === 0 ? actions : undefined}>
           <SettingsCard>
             {group.leaving.pendingNodes.map((node) => (
-              <SettingsRow key={node.id} icon={RiServerLine} label={node.name} description={t('mesh.leavingNode')}>
+              <SettingsRow key={node.id} icon={IconServerLine} label={node.name} description={t('mesh.leavingNode')}>
                 <Chip variant="caption" color={STATE_COLORS[node.state]}>{connectionStateLabel(node.state)}</Chip>
               </SettingsRow>
             ))}
@@ -143,7 +143,7 @@ export function MeshGroupSettings({ session }: { session: TodeXSession }) {
             {group.members.map((member) => (
               <SettingsRow
                 key={member.id}
-                icon={member.kind === 'node' ? RiServerLine : RiComputerLine}
+                icon={member.kind === 'node' ? IconServerLine : IconComputerLine}
                 label={(
                   <span className="flex items-center gap-2">
                     <span className="truncate">{member.name}</span>
@@ -163,7 +163,7 @@ export function MeshGroupSettings({ session }: { session: TodeXSession }) {
                     {member.profileId && (member.state === 'error' || member.state === 'closed') ? (
                       <Button size="small" variant="secondary" onClick={() => mesh.retryNode(member.profileId!)}>{t('mesh.retry')}</Button>
                     ) : null}
-                    <IconAction icon={RiSettings3Line} size="sm" aria-label={t('mesh.nodeSettings', { name: member.name })} onClick={() => setDialog({ kind: 'node', group, member })} />
+                    <IconAction icon={IconSettings3Line} size="sm" aria-label={t('mesh.nodeSettings', { name: member.name })} onClick={() => setDialog({ kind: 'node', group, member })} />
                   </>
                 ) : (
                   <Chip variant="caption" color={member.online ? 'lime' : 'neutral'}>
@@ -171,7 +171,7 @@ export function MeshGroupSettings({ session }: { session: TodeXSession }) {
                   </Chip>
                 )}
                 {member.self ? null : (
-                  <IconAction icon={RiDeleteBinLine} size="sm" aria-label={t('mesh.removeMember', { name: member.name })} onClick={() => setDialog({ kind: 'remove', group, member })} />
+                  <IconAction icon={IconDeleteBinLine} size="sm" aria-label={t('mesh.removeMember', { name: member.name })} onClick={() => setDialog({ kind: 'remove', group, member })} />
                 )}
               </SettingsRow>
             ))}
@@ -392,7 +392,7 @@ function NodeDialog({ member, busy, error, onClose, onSave }: {
           <SettingsCard>
             {addresses.map((address) => (
               <SettingsRow key={address} label={<span className="font-mono text-body-2-regular">{address}</span>}>
-                <IconAction icon={RiDeleteBinLine} size="sm" aria-label={t('mesh.removeAddress', { address })} onClick={() => setAddresses(addresses.filter((item) => item !== address))} />
+                <IconAction icon={IconDeleteBinLine} size="sm" aria-label={t('mesh.removeAddress', { address })} onClick={() => setAddresses(addresses.filter((item) => item !== address))} />
               </SettingsRow>
             ))}
             <SettingsRow label={<Input aria-label={t('mesh.newAddress')} name="mesh-address" size="small" placeholder="https://nas.example.net:7345" value={draft} onChange={setDraft} />}>

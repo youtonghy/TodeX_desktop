@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { RiTimerLine } from '@remixicon/react';
+import { IconTimerLine } from '@/components/foundations/icons/icons';
 import { Focusable } from 'react-aria-components';
 import type { ConversationSchedule } from '@todex/protocol/v2';
 import { Button } from '@/components/base/buttons/button';
@@ -25,7 +25,7 @@ export function ConversationScheduleIcon({ schedule, className }: { schedule: Co
     <TooltipTrigger delay={300}>
       <Focusable>
         <span role="img" tabIndex={-1} aria-label={label} className={cx('inline-flex rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring', className)}>
-          <RiTimerLine className={cx('size-3.5', schedule.interrupted ? 'text-text-error-primary' : 'text-text-accent')} aria-hidden="true" />
+          <IconTimerLine className={cx('size-3.5', schedule.interrupted ? 'text-text-error-primary' : 'text-text-accent')} aria-hidden="true" />
         </span>
       </Focusable>
       <Tooltip placement="top" className="max-w-xs">{label}</Tooltip>
@@ -52,7 +52,7 @@ export function ConversationScheduleBar({ schedule, heldCount, onSendNow, onResc
     <>
       <Alert
         status={schedule.interrupted ? 'danger' : 'info'}
-        icon={RiTimerLine}
+        icon={IconTimerLine}
         className={className}
         title={schedule.interrupted ? t('schedule.interrupted') : t('schedule.banner', { at: formatResetInstant(at) })}
         description={schedule.interrupted ? undefined : `${timeLeft(at - now)} · ${t('schedule.held', { count: heldCount })}`}

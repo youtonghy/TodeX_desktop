@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { RiAddLine, RiDeleteBin6Line } from '@remixicon/react';
+import { IconAddLine, IconDeleteBin6Line } from '@/components/foundations/icons/icons';
 import type { InstructionPreset, V2ApiClient } from '@todex/protocol/v2';
 import { isConflictError } from '@todex/protocol/connectionError';
 import { Button } from '@/components/base/buttons/button';
@@ -136,7 +136,7 @@ function PresetsEditor({ api, onClose }: { api: () => V2ApiClient; onClose: () =
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       <div className="flex min-h-0 flex-1 gap-4">
         <div className="flex w-52 shrink-0 flex-col gap-2">
-          <Button size="small" variant="secondary" leadingIcon={RiAddLine} disabled={busy} onClick={() => select(NEW)}>
+          <Button size="small" variant="secondary" leadingIcon={IconAddLine} disabled={busy} onClick={() => select(NEW)}>
             {t('instructionPresets.new')}
           </Button>
           <ScrollArea surface="full" className="flex-1" contentClassName="flex flex-col gap-1">
@@ -205,7 +205,7 @@ function PresetsEditor({ api, onClose }: { api: () => V2ApiClient; onClose: () =
       </div>
       <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 border-t border-separator-border pt-4 pb-6">
         {current && !confirmDelete ? (
-          <Button variant="ghost" leadingIcon={RiDeleteBin6Line} className="me-auto" disabled={busy} onClick={() => setConfirmDelete(true)}>
+          <Button variant="ghost" leadingIcon={IconDeleteBin6Line} className="me-auto" disabled={busy} onClick={() => setConfirmDelete(true)}>
             {t('common.delete')}
           </Button>
         ) : null}

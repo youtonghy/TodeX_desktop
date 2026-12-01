@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { RiArrowDownSLine, RiArrowLeftRightLine, RiRefreshLine } from '@remixicon/react';
+import { IconArrowDownSLine, IconArrowLeftRightLine, IconRefreshLine } from '@/components/foundations/icons/icons';
 import {
   CONFIG_SYNC_CATEGORIES,
   isConfigSyncSelectable,
@@ -200,7 +200,7 @@ function SyncRow({ t, sync, row, names, locked }: {
         </span>
         <Cell t={t} row={row} item={row.target} />
         <IconAction
-          icon={RiArrowDownSLine}
+          icon={IconArrowDownSLine}
           size="sm"
           aria-label={open ? t('configSync.hideValue') : t('configSync.showValue')}
           aria-expanded={open}
@@ -258,7 +258,7 @@ function CategorySection({ t, sync, category, rows, names, locked }: {
           className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md text-start outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
           onClick={() => setOpen(value => !value)}
         >
-          <RiArrowDownSLine aria-hidden className={cx('size-4 shrink-0 text-foreground-icon-tertiary transition-transform duration-150', !open && '-rotate-90 rtl:rotate-90')} />
+          <IconArrowDownSLine aria-hidden className={cx('size-4 shrink-0 text-foreground-icon-tertiary transition-transform duration-150', !open && '-rotate-90 rtl:rotate-90')} />
           <SettingsSectionLabel as="h4" className="w-auto">{label}</SettingsSectionLabel>
           <span className="truncate text-body-2-regular text-text-tertiary">
             {t('configSync.categoryCount', { selected: ticked, total: rows.length })}
@@ -334,7 +334,7 @@ export function ConfigSyncSettings({ session, onBack, preset }: {
             />
             <div className="flex justify-center @lg:pt-7">
               <IconAction
-                icon={RiArrowLeftRightLine}
+                icon={IconArrowLeftRightLine}
                 aria-label={t('configSync.swap')}
                 tooltip
                 disabled={locked}
@@ -359,7 +359,7 @@ export function ConfigSyncSettings({ session, onBack, preset }: {
           <div className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center justify-between gap-2 px-3">
               <span className="text-body-2-regular text-text-secondary">{t('configSync.summary', counts)}</span>
-              <Button size="small" variant="ghost" leadingIcon={RiRefreshLine} disabled={locked || loading} onClick={sync.refresh}>
+              <Button size="small" variant="ghost" leadingIcon={IconRefreshLine} disabled={locked || loading} onClick={sync.refresh}>
                 {t('configSync.refresh')}
               </Button>
             </div>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RiAddLine, RiDeleteBin6Line, RiSettings3Line } from '@remixicon/react';
+import { IconAddLine, IconDeleteBin6Line, IconSettings3Line } from '@/components/foundations/icons/icons';
 import type {
   PiBuiltinExtensionId,
   PiPackage,
@@ -306,7 +306,7 @@ export function PiPluginsPanel({ state }: { state: PiPluginsState }) {
             <Button
               size="small"
               variant="secondary"
-              leadingIcon={RiAddLine}
+              leadingIcon={IconAddLine}
               disabled={!installSource.trim() || running}
               onClick={() => setConfirm({ action: 'install', source: installSource.trim() })}
             >
@@ -355,10 +355,10 @@ function PackageRow({ pkg, state, busy, onRemove }: { pkg: PiPackage; state: PiP
       {!pkg.installedPath ? <Chip variant="caption" color="orange">{t('piPlugins.notInstalled')}</Chip> : null}
       <Chip variant="caption" color={RPC_CHIP[rpc]}>{t(key(`piPlugins.rpc.${rpc}`))}</Chip>
       {config ? (
-        <IconAction icon={RiSettings3Line} size="sm" tooltip={t('piPlugins.settings')} aria-label={t('piPlugins.settingsOf', { name })}
+        <IconAction icon={IconSettings3Line} size="sm" tooltip={t('piPlugins.settings')} aria-label={t('piPlugins.settingsOf', { name })}
           onClick={() => void state.openPage(config, name, summary)} />
       ) : <span className="size-7" aria-hidden />}
-      <IconAction icon={RiDeleteBin6Line} size="sm" tooltip={t('piPlugins.removeAction')} aria-label={t('piPlugins.removeOf', { name })} disabled={busy} onClick={onRemove} />
+      <IconAction icon={IconDeleteBin6Line} size="sm" tooltip={t('piPlugins.removeAction')} aria-label={t('piPlugins.removeOf', { name })} disabled={busy} onClick={onRemove} />
       <Switch
         size="sm"
         aria-label={t('piPlugins.enable', { name })}

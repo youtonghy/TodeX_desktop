@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RiCameraLine, RiComputerLine, RiGlobalLine } from '@remixicon/react';
+import { IconCameraLine, IconComputerLine, IconGlobalLine } from '@/components/foundations/icons/icons';
 import { Chip } from '@/components/base/badges/chip';
 import { Button } from '@/components/base/buttons/button';
 import { Switch } from '@/components/base/switch/switch';
@@ -197,7 +197,7 @@ function BackendDesktopSettings({ session, backend, page, onPageChange }: {
       <SettingsCard className="overflow-hidden ps-0">
         <SettingsEntry
           data-agent-desktop-page="browser"
-          icon={RiGlobalLine}
+          icon={IconGlobalLine}
           title={t('agentBrowser.title')}
           description={t('agentDesktop.browserEntry')}
           trailing={enabled && browser ? <SummaryChip summary={browser} /> : undefined}
@@ -206,7 +206,7 @@ function BackendDesktopSettings({ session, backend, page, onPageChange }: {
         />
         <SettingsEntry
           data-agent-desktop-page="computer"
-          icon={RiComputerLine}
+          icon={IconComputerLine}
           title={t('computerSettings.title')}
           description={t('agentDesktop.computerEntry')}
           trailing={enabled && computer ? <SummaryChip summary={computer} /> : undefined}
@@ -215,7 +215,7 @@ function BackendDesktopSettings({ session, backend, page, onPageChange }: {
         />
         <SettingsEntry
           data-agent-desktop-page="camera"
-          icon={RiCameraLine}
+          icon={IconCameraLine}
           title={t('cameraSettings.title')}
           description={t('agentDesktop.cameraEntry')}
           trailing={enabled && camera ? <SummaryChip summary={camera} /> : undefined}

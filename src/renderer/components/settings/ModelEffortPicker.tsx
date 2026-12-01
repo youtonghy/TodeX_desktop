@@ -1,4 +1,4 @@
-import { RiCpuLine } from '@remixicon/react';
+import { IconCpuLine } from '@/components/foundations/icons/icons';
 import {
   Button as AriaButton,
   Dialog as AriaDialog,
@@ -72,7 +72,7 @@ export function ModelEffortPicker({ label, value, models, modelCatalog, isDisabl
   return (
     <AriaDialogTrigger>
       <AriaButton aria-label={label} isDisabled={isDisabled} className={MODEL_TRIGGER}>
-        <RiCpuLine aria-hidden className={cx('size-4 shrink-0', effortLevel ? EFFORT_TEXT[effortLevel] : 'text-foreground-icon-secondary')} />
+        <IconCpuLine aria-hidden className={cx('size-4 shrink-0', effortLevel ? EFFORT_TEXT[effortLevel] : 'text-foreground-icon-secondary')} />
         <span className={cx('min-w-0 truncate', modelUnset && 'text-text-secondary')}>
           {modelUnset ? unset?.model : descriptor?.displayName || modelDisplayLabel(model, modelCatalog)}
         </span>

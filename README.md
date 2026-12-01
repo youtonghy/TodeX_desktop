@@ -180,6 +180,8 @@ The app needs a [TodeX_protocol](https://github.com/youtonghy/TodeX_protocol) ch
 
 BoardUI, the licensed component library behind the interface, is not part of this repository. Its source, with the TodeX changes, lives in the private `youtonghy/TodeX_boardui` repository; the renderer still imports it as `@/components/base/…`, `@/components/application/…`, `@/components/foundations/…`, `@/utils/…` and `@/hooks/…`, and `electron.vite.config.ts` and `tsconfig.web.json` resolve those into `../TodeX_boardui/src`. CI checks it out with a fine-grained personal access token that can read it (the `BOARDUI_REPO_TOKEN` secret).
 
+The icons come in four styles the user picks in Settings > Appearance: the original Remix set and three HugeIcons Pro styles. Both come from BoardUI (`components/foundations/icons`), which carries the HugeIcons drawings it needs, so building needs no HugeIcons registry access.
+
 ```bash
 pnpm install
 pnpm run dev            # run the app in development mode

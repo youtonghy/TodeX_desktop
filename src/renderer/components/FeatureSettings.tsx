@@ -1,4 +1,4 @@
-import { RiCalendarTodoLine, RiTerminalLine, RiTimerLine } from '@remixicon/react';
+import { IconCalendarTodoLine, IconTerminalLine, IconTimerLine } from '@/components/foundations/icons/icons';
 import { SegmentedControl, SegmentedControlItem } from '@/components/base/segmented-control/segmented-control';
 import { Switch } from '@/components/base/switch/switch';
 import { SettingsCard, SettingsGroup, SettingsRow } from './settings/SettingsRows';
@@ -6,10 +6,10 @@ import { setFeatureMode, useFeatureModes, type FeatureId, type FeatureMode } fro
 import { useT, type MessageKey } from '../i18n';
 
 /** `toggle` features live in the composer, not the sidebar: they are only on or off. */
-const FEATURES: Array<{ id: FeatureId; label: MessageKey; hint: MessageKey; icon: typeof RiTimerLine; toggle?: boolean }> = [
-  { id: 'scheduledConversations', label: 'schedule.feature', hint: 'settings.featureScheduleHint', icon: RiTimerLine, toggle: true },
-  { id: 'terminal', label: 'sidebar.terminal', hint: 'settings.featureTerminalHint', icon: RiTerminalLine },
-  { id: 'kanban', label: 'sidebar.kanban', hint: 'settings.featureKanbanHint', icon: RiCalendarTodoLine },
+const FEATURES: Array<{ id: FeatureId; label: MessageKey; hint: MessageKey; icon: typeof IconTimerLine; toggle?: boolean }> = [
+  { id: 'scheduledConversations', label: 'schedule.feature', hint: 'settings.featureScheduleHint', icon: IconTimerLine, toggle: true },
+  { id: 'terminal', label: 'sidebar.terminal', hint: 'settings.featureTerminalHint', icon: IconTerminalLine },
+  { id: 'kanban', label: 'sidebar.kanban', hint: 'settings.featureKanbanHint', icon: IconCalendarTodoLine },
 ];
 
 /** Shows each optional sidebar feature, folds it under "More", or turns it off. */

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { RiAddLine } from '@remixicon/react';
+import { IconAddLine } from '@/components/foundations/icons/icons';
 import type { CliInstructionsDocument, CliSettingsProvider, InstructionPreset, InstructionPresetSync, V2ApiClient } from '@todex/protocol/v2';
 import { isConflictError } from '@todex/protocol/connectionError';
 import { Button } from '@/components/base/buttons/button';
@@ -204,7 +204,7 @@ export function CliInstructionsPanel({ state }: { state: CliInstructionsState })
           ))}
         </Select>
         {!doc.presetId && newName === null ? (
-          <Button size="small" variant="ghost" leadingIcon={RiAddLine} disabled={busy} onClick={() => setNewName('')}>
+          <Button size="small" variant="ghost" leadingIcon={IconAddLine} disabled={busy} onClick={() => setNewName('')}>
             {t('cliInstructions.saveAsPreset')}
           </Button>
         ) : null}

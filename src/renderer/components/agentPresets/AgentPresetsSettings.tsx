@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RiAddLine, RiDeleteBinLine, RiEdit2Line, RiUserStarLine } from '@remixicon/react';
+import { IconAddLine, IconDeleteBinLine, IconEdit2Line, IconUserStarLine } from '@/components/foundations/icons/icons';
 import type { AgentCallingSettings, AgentPreset, AgentPresetInput, ProviderDescriptor, V2ApiClient } from '@todex/protocol/v2';
 import { AGENT_PRESET_LIMITS, agentPresetsStoreAvatars, providerDisplayName } from '@todex/protocol/v2';
 import { ConnectionError } from '@todex/protocol/connectionError';
@@ -217,7 +217,7 @@ export function AgentPresetsSection({ api, providers, workspace, modelCatalog, o
         label={t('agentPresets.listTitle')}
         description={full ? t('agentPresets.limitReached', { max: AGENT_PRESET_LIMITS.maxPresets }) : undefined}
         action={(
-          <Button size="small" variant="secondary" leadingIcon={RiAddLine} onClick={() => setDialog({ kind: 'create' })} disabled={presets === undefined || full}>
+          <Button size="small" variant="secondary" leadingIcon={IconAddLine} onClick={() => setDialog({ kind: 'create' })} disabled={presets === undefined || full}>
             {t('agentPresets.create')}
           </Button>
         )}
@@ -229,7 +229,7 @@ export function AgentPresetsSection({ api, providers, workspace, modelCatalog, o
         ) : null}
         {presets && !presets.length ? (
           <SettingsCard className="ps-0">
-            <EmptyState size="sm" icon={RiUserStarLine} title={t('agentPresets.emptyTitle')} description={t('agentPresets.emptyHint')} />
+            <EmptyState size="sm" icon={IconUserStarLine} title={t('agentPresets.emptyTitle')} description={t('agentPresets.emptyHint')} />
           </SettingsCard>
         ) : (
           <div className="overflow-hidden rounded-2xl border border-border-button-default">
@@ -284,8 +284,8 @@ export function AgentPresetsSection({ api, providers, workspace, modelCatalog, o
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center justify-end gap-0.5">
-                          <IconAction size="sm" icon={RiEdit2Line} tooltip aria-label={t('agentPresets.edit', { name: preset.name })} onClick={() => setDialog({ kind: 'edit', preset })} />
-                          <IconAction size="sm" icon={RiDeleteBinLine} tooltip aria-label={t('agentPresets.delete', { name: preset.name })} onClick={() => setDialog({ kind: 'delete', preset })} />
+                          <IconAction size="sm" icon={IconEdit2Line} tooltip aria-label={t('agentPresets.edit', { name: preset.name })} onClick={() => setDialog({ kind: 'edit', preset })} />
+                          <IconAction size="sm" icon={IconDeleteBinLine} tooltip aria-label={t('agentPresets.delete', { name: preset.name })} onClick={() => setDialog({ kind: 'delete', preset })} />
                         </div>
                       </TableCell>
                     </TableRow>

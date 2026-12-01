@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { RiCheckLine, RiCloseLine, RiFolderOpenLine } from '@remixicon/react';
+import { IconCheckLine, IconCloseLine, IconFolderOpenLine } from '@/components/foundations/icons/icons';
 import { Chip } from '@/components/base/badges/chip';
 import { Button } from '@/components/base/buttons/button';
 import { Checkbox } from '@/components/base/checkbox/checkbox';
@@ -224,9 +224,9 @@ export function useContainerWorkspaceFlow({ session, enabled, name, setName, dev
           <SettingsCard>
             {stages.map((item, index) => (
               <SettingsRow key={item.id} label={item.label}>
-                {index < reached ? <RiCheckLine className="size-4 text-foreground-icon-secondary" aria-label={t('container.flow.stageDone')} />
+                {index < reached ? <IconCheckLine className="size-4 text-foreground-icon-secondary" aria-label={t('container.flow.stageDone')} />
                   : index === reached && !error ? <Spinner aria-label={item.label} />
-                    : index === reached && error ? <RiCloseLine className="size-4 text-text-error-primary" aria-label={t('container.flow.stageFailed')} /> : null}
+                    : index === reached && error ? <IconCloseLine className="size-4 text-text-error-primary" aria-label={t('container.flow.stageFailed')} /> : null}
               </SettingsRow>
             ))}
             {progressLine && !error ? <SettingsNote><span className="block truncate font-mono text-caption-1-regular">{progressLine}</span></SettingsNote> : null}
@@ -265,7 +265,7 @@ export function useContainerWorkspaceFlow({ session, enabled, name, setName, dev
           <span className="text-body-2-medium text-text-primary">{t('container.flow.folder')}</span>
           <div className="flex items-center gap-2">
             <SettingsValueField mono muted={!folder} title={folder} className="min-w-0 flex-1">{folder || t('container.flow.folderNone')}</SettingsValueField>
-            <Button variant="secondary" leadingIcon={RiFolderOpenLine} onClick={() => void pickFolder()}>{t('container.flow.pickFolder')}</Button>
+            <Button variant="secondary" leadingIcon={IconFolderOpenLine} onClick={() => void pickFolder()}>{t('container.flow.pickFolder')}</Button>
           </div>
           <span className="text-body-2-regular text-text-tertiary">{t('container.flow.folderHint')}</span>
         </div>

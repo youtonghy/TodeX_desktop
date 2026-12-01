@@ -4,10 +4,10 @@ import { CommitTrail, type TrailCommit } from '@/components/application/commit-t
 import { Spinner } from '@/components/ui/spinner';
 import { cx } from '@/utils/cx';
 import {
-  RiArrowDownLine, RiArrowDownSLine, RiArrowRightSLine, RiArrowUpLine, RiArrowUpSLine, RiCheckLine,
-  RiExternalLinkLine, RiFileEditLine, RiFolderAddLine, RiGitBranchLine, RiGitCommitLine, RiGitPullRequestLine,
-  RiLockLine, RiStackLine,
-} from '@remixicon/react';
+  IconArrowDownLine, IconArrowDownSLine, IconArrowRightSLine, IconArrowUpLine, IconArrowUpSLine, IconCheckLine,
+  IconExternalLinkLine, IconFileEditLine, IconFolderAddLine, IconGitBranchLine, IconGitCommitLine, IconGitPullRequestLine,
+  IconLockLine, IconStackLine,
+} from '@/components/foundations/icons/icons';
 import { externalHttpUrl, type GitLogCommit, type GitPullRequest, type GitRepositoryFile, type GitStatusSummary } from '../lib/gitWorkspace';
 import { type GitOverview } from '../session/useGitOverview';
 import { GIT_LOG_PAGE_SIZE, nextCommitReveal, shouldPrefetchCommits } from '../session/gitLogPaging';
@@ -62,7 +62,7 @@ function Section({ icon, title, action, children }: { icon: ReactNode; title: st
 
 function JumpButton({ label, onPress }: { label: string; onPress: () => void }) {
   return <button type="button" className={cx(QUIET_ACTION, 'text-text-secondary hover:text-text-primary')} onClick={onPress}>
-    {label}<RiArrowRightSLine aria-hidden className="size-3.5" />
+    {label}<IconArrowRightSLine aria-hidden className="size-3.5" />
   </button>;
 }
 
@@ -115,12 +115,12 @@ function RemoteChips({ status }: { status: GitStatusSummary }) {
   if (status.ahead === undefined) return null;
   const chips: ReactNode[] = [];
   if (status.upstream) {
-    if (status.ahead) chips.push(<Tag key="ahead" color="yellow"><RiArrowUpLine aria-hidden className="size-3" />{t('git.aheadOfUpstream', { count: status.ahead })}</Tag>);
-    if (status.behind) chips.push(<Tag key="behind" color="blue"><RiArrowDownLine aria-hidden className="size-3" />{t('git.behindUpstream', { count: status.behind })}</Tag>);
-    if (!status.ahead && !status.behind) chips.push(<Tag key="synced" color="lime"><RiCheckLine aria-hidden className="size-3" />{t('git.syncedWith', { upstream: status.upstream })}</Tag>);
+    if (status.ahead) chips.push(<Tag key="ahead" color="yellow"><IconArrowUpLine aria-hidden className="size-3" />{t('git.aheadOfUpstream', { count: status.ahead })}</Tag>);
+    if (status.behind) chips.push(<Tag key="behind" color="blue"><IconArrowDownLine aria-hidden className="size-3" />{t('git.behindUpstream', { count: status.behind })}</Tag>);
+    if (!status.ahead && !status.behind) chips.push(<Tag key="synced" color="lime"><IconCheckLine aria-hidden className="size-3" />{t('git.syncedWith', { upstream: status.upstream })}</Tag>);
   } else if (status.ahead !== null) {
     chips.push(<Tag key="none">{t('git.noUpstream')}</Tag>);
-    if (status.ahead > 0) chips.push(<Tag key="unpushed" color="yellow"><RiArrowUpLine aria-hidden className="size-3" />{t('git.notOnRemote', { count: status.ahead })}</Tag>);
+    if (status.ahead > 0) chips.push(<Tag key="unpushed" color="yellow"><IconArrowUpLine aria-hidden className="size-3" />{t('git.notOnRemote', { count: status.ahead })}</Tag>);
   } else if (status.branch !== null) {
     chips.push(<Tag key="noremote">{t('git.noRemote')}</Tag>);
   }
@@ -187,11 +187,11 @@ function CommitHistory({ overview, branch }: { overview: GitOverview; branch: st
     {commits.error ? <SectionError error={commits.error} /> : null}
     {reveal || visibleCount > 1 ? <div className="flex items-center gap-1">
       {reveal ? <button type="button" className={cx(QUIET_ACTION, 'text-text-accent')} disabled={loadingMore} aria-busy={loadingMore || undefined} onClick={() => void more()}>
-        {loadingMore ? <Spinner size="sm" className="text-current" /> : <RiArrowDownSLine aria-hidden className="size-4" />}
+        {loadingMore ? <Spinner size="sm" className="text-current" /> : <IconArrowDownSLine aria-hidden className="size-4" />}
         {reveal.count === undefined ? t('git.showEarlierCommitsUncounted') : t('git.showEarlierCommits', { count: reveal.count })}
       </button> : null}
       {visibleCount > 1 ? <button type="button" className={cx(QUIET_ACTION, 'text-text-secondary hover:text-text-primary')} onClick={() => setShown(1)}>
-        <RiArrowUpSLine aria-hidden className="size-4" />{t('git.collapse')}
+        <IconArrowUpSLine aria-hidden className="size-4" />{t('git.collapse')}
       </button> : null}
     </div> : null}
   </div>;
@@ -218,10 +218,10 @@ function PullRequestCard({ pr }: { pr: GitPullRequest }) {
       url ? 'cursor-pointer hover:border-border-button-hover' : 'cursor-default',
     )}>
     <span className="flex min-w-0 items-center gap-1.5 text-body-medium">
-      <RiGitPullRequestLine aria-hidden className={cx('size-4 shrink-0', iconColor)} />
+      <IconGitPullRequestLine aria-hidden className={cx('size-4 shrink-0', iconColor)} />
       <span className="shrink-0 font-mono">#{pr.number}</span>
       <span className="min-w-0 flex-1 truncate">{pr.title}</span>
-      {url ? <span className="flex shrink-0 items-center gap-1 text-caption-1-regular text-text-secondary"><RiExternalLinkLine aria-hidden className="size-3.5" />{t('git.openInBrowser')}</span> : null}
+      {url ? <span className="flex shrink-0 items-center gap-1 text-caption-1-regular text-text-secondary"><IconExternalLinkLine aria-hidden className="size-3.5" />{t('git.openInBrowser')}</span> : null}
     </span>
     <span className="block truncate font-mono text-caption-1-regular text-text-secondary">{pr.headRef} → {pr.baseRef}</span>
     <span className="flex flex-wrap gap-1.5">
@@ -244,7 +244,7 @@ export function GitStatusOverview({ overview, files, filesTruncated, onJump }: P
   }
   if (!status.initialized) {
     return <div className="flex flex-col items-center gap-2 px-6 py-12 text-center text-body-regular text-text-secondary">
-      <RiFolderAddLine aria-hidden className="size-8 text-foreground-icon-tertiary" />
+      <IconFolderAddLine aria-hidden className="size-8 text-foreground-icon-tertiary" />
       <p className="text-body-semibold text-text-primary">{t('git.notRepoTitle')}</p>
       <p>{t('git.notRepoHint')}</p>
     </div>;
@@ -256,23 +256,23 @@ export function GitStatusOverview({ overview, files, filesTruncated, onJump }: P
   const remoteBranches = snapshot?.branches.filter(branch => branch.remote).length ?? 0;
   const worktrees = snapshot?.worktrees ?? [];
   return <div>
-    <Section icon={<RiFileEditLine className="size-3.5" />} title={t('git.sectionChanges')}
+    <Section icon={<IconFileEditLine className="size-3.5" />} title={t('git.sectionChanges')}
       action={<JumpButton label={t('git.jumpCommitActions')} onPress={() => onJump('repository')} />}>
       <ChangesSection status={status} files={files} filesTruncated={filesTruncated} />
     </Section>
-    <Section icon={<RiGitCommitLine className="size-3.5" />} title={t('git.sectionCommits')}
+    <Section icon={<IconGitCommitLine className="size-3.5" />} title={t('git.sectionCommits')}
       action={<JumpButton label={t('git.jumpPushActions')} onPress={() => onJump('repository')} />}>
       <RemoteChips status={status} />
       <CommitHistory overview={overview} branch={status.branch} />
     </Section>
-    <Section icon={<RiGitPullRequestLine className="size-3.5" />} title={t('git.sectionPullRequest')}
+    <Section icon={<IconGitPullRequestLine className="size-3.5" />} title={t('git.sectionPullRequest')}
       action={<JumpButton label={pr ? t('git.jumpPrActions') : t('git.createPrTitle')} onPress={() => onJump('pull-requests')} />}>
       {pr ? <PullRequestCard pr={pr} />
         : overview.pullRequest.error ? <SectionError error={overview.pullRequest.error} />
         : prSnapshot ? <p className="text-caption-1-regular text-text-tertiary">{prSnapshot.branch ? t('git.noPrOnBranch', { branch: prSnapshot.branch }) : t('git.noPrDetached')}</p>
         : <Spinner size="sm" />}
     </Section>
-    <Section icon={<RiGitBranchLine className="size-3.5" />} title={t('git.sectionBranches')}
+    <Section icon={<IconGitBranchLine className="size-3.5" />} title={t('git.sectionBranches')}
       action={<JumpButton label={t('git.jumpBranchActions')} onPress={() => onJump('branches')} />}>
       <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
         <span className="font-mono text-body-semibold text-text-primary">{status.branch || t('git.noCommitDetached')}</span>
@@ -285,14 +285,14 @@ export function GitStatusOverview({ overview, files, filesTruncated, onJump }: P
         : !snapshot ? <Spinner size="sm" />
         : worktrees.length > 1 ? <ul className="space-y-0.5">
           {worktrees.map(tree => <li key={tree.path} className={cx('flex items-start gap-2 rounded-lg px-2 py-1.5', tree.current && 'bg-pill-tab-blue-selected-background')}>
-            <RiStackLine aria-hidden className="mt-0.5 size-3.5 shrink-0 text-foreground-icon-secondary" />
+            <IconStackLine aria-hidden className="mt-0.5 size-3.5 shrink-0 text-foreground-icon-secondary" />
             <div className="min-w-0 flex-1 space-y-0.5">
               <div className="flex flex-wrap items-center gap-1">
                 <span className="me-1 truncate font-mono text-caption-1-regular text-text-primary">{tree.branch || t('git.detachedHead')}</span>
                 {tree.main ? <Tag>{t('git.mainWorktree')}</Tag> : null}
                 {tree.current ? <Tag color="blue">{t('git.currentBranch')}</Tag> : null}
                 {tree.dirty ? <Tag color="yellow">{t('git.dirtyChanges')}</Tag> : null}
-                {tree.locked ? <Tag><RiLockLine aria-hidden className="size-3" />{t('git.locked')}</Tag> : null}
+                {tree.locked ? <Tag><IconLockLine aria-hidden className="size-3" />{t('git.locked')}</Tag> : null}
                 {!tree.accessible ? <Tag color="rose">{t('git.worktreeInaccessible')}</Tag> : null}
               </div>
               <p className="truncate font-mono text-caption-1-regular text-text-tertiary" title={tree.path}>{tree.path}</p>

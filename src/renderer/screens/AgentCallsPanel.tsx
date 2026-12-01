@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
-import { RiTeamLine } from '@remixicon/react';
+import { IconTeamLine } from '@/components/foundations/icons/icons';
 import { isActiveAgentCallStatus, type AgentCallSession, type AgentCallStatus } from '@todex/protocol/agentCalling';
 import { providerDisplayName, type AgentPreset } from '@todex/protocol/v2';
 import { AgentAvatar } from '@/components/application/agent-avatar/agent-avatar';
@@ -109,7 +109,7 @@ export function AgentCallsPanel({ session, conversationId, onOpenConversation }:
     <div className="flex h-full min-h-0 flex-col gap-4 p-5">
       <div className="flex items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 text-title-3-semibold text-text-primary">
-          <RiTeamLine aria-hidden className="size-5 text-foreground-icon-secondary" />
+          <IconTeamLine aria-hidden className="size-5 text-foreground-icon-secondary" />
           {t('agentCalls.title')}
         </h2>
         {calls.length ? <Badge>{calls.length}</Badge> : null}

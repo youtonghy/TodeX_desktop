@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react';
-import { RiArrowDownSLine, RiCheckLine } from '@remixicon/react';
+import { IconArrowDownSLine, IconCheckLine } from '@/components/foundations/icons/icons';
 import {
   Button as AriaButton,
   Dialog as AriaDialog,
@@ -39,7 +39,7 @@ export const COMPOSER_POPOVER = cx(
 );
 
 export function ComposerControlIndicator() {
-  return <RiArrowDownSLine aria-hidden className="composer-control__indicator text-foreground-icon-tertiary" />;
+  return <IconArrowDownSLine aria-hidden className="composer-control__indicator text-foreground-icon-tertiary" />;
 }
 
 export interface ComposerSelectOption {
@@ -114,7 +114,7 @@ export function ComposerSelect({
                     <span className={cx('min-w-0 flex-1 truncate text-body-medium', isSelected ? 'text-text-primary' : 'text-text-secondary')}>
                       {option.label}
                     </span>
-                    {isSelected ? <RiCheckLine aria-hidden className="size-4 shrink-0 text-foreground-icon-primary" /> : null}
+                    {isSelected ? <IconCheckLine aria-hidden className="size-4 shrink-0 text-foreground-icon-primary" /> : null}
                   </>
                 )}
               </AriaListBoxItem>

@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentPropsWithRef, type ReactNode } from 'react';
-import { RiArrowLeftSLine, RiArrowRightSLine, RiCheckLine, RiCloseLine, RiEditLine, RiExternalLinkLine, RiFileList3Line, RiShieldFlashLine, RiTerminalBoxLine } from '@remixicon/react';
+import { IconArrowLeftSLine, IconArrowRightSLine, IconCheckLine, IconCloseLine, IconEditLine, IconExternalLinkLine, IconFileList3Line, IconShieldFlashLine, IconTerminalBoxLine } from '@/components/foundations/icons/icons';
 import { Form } from 'react-aria-components';
 import { AnimatePresence, motion, useReducedMotion, type Variants } from 'motion/react';
 import { usageTotalTokens, type ConversationRuntime } from '@todex/protocol/conversationRuntime';
@@ -336,7 +336,7 @@ function PermissionResponseForm({ request, form, onSelect }: { request: PendingR
     onSelect(submit, answer.data);
   }}>
     {form.mode === 'url' && form.url ? <div className="flex flex-col items-start gap-1">
-      <LinkButton href={form.url} target="_blank" rel="noopener noreferrer" trailingIcon={RiExternalLinkLine}>{t('runStatus.openVerify')}</LinkButton>
+      <LinkButton href={form.url} target="_blank" rel="noopener noreferrer" trailingIcon={IconExternalLinkLine}>{t('runStatus.openVerify')}</LinkButton>
       {/* The agent picks this address: show where it leads before it opens. */}
       <bdi dir="ltr" className="text-caption-1-regular text-text-tertiary">{new URL(form.url).host}</bdi>
       <p className="text-body-2-regular text-text-secondary">{t('runStatus.verifyHint')}</p>
@@ -551,7 +551,7 @@ function UserInputQuestions({ request, form, onSelect }: { request: PendingReque
                 : cx('hover:bg-pill-tab-blue-hover-background', answered[position] ? 'text-text-primary' : 'text-text-secondary'),
             )}>
             {answered[position]
-              ? <RiCheckLine aria-hidden="true" className="size-4 shrink-0 text-status-lime-text" />
+              ? <IconCheckLine aria-hidden="true" className="size-4 shrink-0 text-status-lime-text" />
               : <span aria-hidden="true" className={cx('size-1.5 shrink-0 rounded-full bg-current', !current && 'opacity-50')} />}
             {headerOf(item, position)}
           </button>;
@@ -593,10 +593,10 @@ function UserInputQuestions({ request, form, onSelect }: { request: PendingReque
           onClick={() => onSelect(option)}>{rejectLabel(option)}</button>)}
       </div>
       <div className="ms-auto flex gap-2">
-        {fields.length > 1 ? <Button size="small" variant="secondary" disabled={index === 0} leadingIcon={RiArrowLeftSLine} onClick={() => goTo(index - 1)}>
+        {fields.length > 1 ? <Button size="small" variant="secondary" disabled={index === 0} leadingIcon={IconArrowLeftSLine} onClick={() => goTo(index - 1)}>
           {t('runStatus.prevQuestion')}
         </Button> : null}
-        {!last ? <Button size="small" disabled={!answered[index]} trailingIcon={RiArrowRightSLine} onClick={advance}>{t('runStatus.nextQuestion')}</Button>
+        {!last ? <Button size="small" disabled={!answered[index]} trailingIcon={IconArrowRightSLine} onClick={advance}>{t('runStatus.nextQuestion')}</Button>
           : submit ? <Button size="small" disabled={!answered.every(Boolean)} onClick={advance}>{t('runStatus.submitAnswer')}</Button> : null}
       </div>
     </div>
@@ -627,7 +627,7 @@ export function ConversationPermissionActions({ request, deviceSecret, onSelect 
       size="small"
       // Allow / reject carry their glyph so they read at a glance; other kinds keep the accent.
       variant={reject ? 'danger' : 'primary'}
-      leadingIcon={allow ? RiCheckLine : reject ? RiCloseLine : undefined}
+      leadingIcon={allow ? IconCheckLine : reject ? IconCloseLine : undefined}
       onClick={() => onSelect(option)}
     >
       {permissionOptionLabel(option, t)}
@@ -681,13 +681,13 @@ function PlanReviewActions({ request, onSelect }: {
       />
       <div className="flex flex-wrap justify-end gap-2">
         <Button size="small" variant="secondary" onClick={() => setRevising(false)}>{t('common.cancel')}</Button>
-        <Button size="small" leadingIcon={RiEditLine} onClick={sendChanges}>{t('runStatus.planSendChanges')}</Button>
+        <Button size="small" leadingIcon={IconEditLine} onClick={sendChanges}>{t('runStatus.planSendChanges')}</Button>
       </div>
     </div>;
   }
   return <div className="flex flex-wrap gap-2">
-    {approve !== undefined ? <Button size="small" leadingIcon={RiCheckLine} onClick={() => onSelect(approve)}>{t('runStatus.planApprove')}</Button> : null}
-    {reject !== undefined ? <Button size="small" variant="secondary" leadingIcon={RiEditLine}
+    {approve !== undefined ? <Button size="small" leadingIcon={IconCheckLine} onClick={() => onSelect(approve)}>{t('runStatus.planApprove')}</Button> : null}
+    {reject !== undefined ? <Button size="small" variant="secondary" leadingIcon={IconEditLine}
       onClick={() => { if (acceptsNote) setRevising(true); else onSelect(reject); }}>{t('runStatus.planRequestChanges')}</Button> : null}
   </div>;
 }
@@ -732,7 +732,7 @@ export function PermissionRequestCard({ request, fallbackTitle, deviceSecret, pl
   if (isPlanReview(request)) {
     return <div className="mb-3 flex flex-col gap-2 rounded-2xl border border-border-button-default bg-background-primary-default p-3 shadow-xs">
       <div className="flex items-start gap-2">
-        <RiFileList3Line className="mt-0.5 size-4 shrink-0 text-foreground-icon-secondary" aria-hidden />
+        <IconFileList3Line className="mt-0.5 size-4 shrink-0 text-foreground-icon-secondary" aria-hidden />
         <div className="min-w-0 flex-1">
           <p className="text-body-medium text-text-primary">{t('runStatus.planReviewTitle')}</p>
           <p className="mt-0.5 text-body-2-regular text-text-secondary">{planHint ?? t('runStatus.planReviewHint')}</p>
@@ -743,7 +743,7 @@ export function PermissionRequestCard({ request, fallbackTitle, deviceSecret, pl
   }
   return <div className="mb-3 flex flex-col gap-2 rounded-2xl border border-border-button-default bg-background-primary-default p-3 shadow-xs">
     <div className="flex items-start gap-2">
-      {summary.command ? <RiTerminalBoxLine className="mt-0.5 size-4 shrink-0 text-foreground-icon-secondary" aria-hidden /> : null}
+      {summary.command ? <IconTerminalBoxLine className="mt-0.5 size-4 shrink-0 text-foreground-icon-secondary" aria-hidden /> : null}
       <div className="min-w-0 flex-1">
         <p className="text-body-medium text-text-primary">{heading}</p>
         {summary.description ? <p className="mt-0.5 text-body-2-regular text-text-secondary">{summary.description}</p> : null}
@@ -751,7 +751,7 @@ export function PermissionRequestCard({ request, fallbackTitle, deviceSecret, pl
       {summary.tool && summary.command ? <code className="shrink-0 rounded-md bg-background-tertiary-default px-1.5 py-0.5 font-mono text-caption-2-medium text-text-secondary">{summary.tool}</code> : null}
     </div>
     {summary.reason ? <div className="flex items-start gap-1.5 rounded-lg bg-status-yellow-background px-2 py-1.5 text-caption-1-regular text-text-primary">
-      <RiShieldFlashLine className="mt-px size-3.5 shrink-0 text-status-yellow-text" aria-hidden />
+      <IconShieldFlashLine className="mt-px size-3.5 shrink-0 text-status-yellow-text" aria-hidden />
       <p className="min-w-0 wrap-anywhere">
         {summary.safetyCheck ? <span className="text-caption-1-semibold text-status-yellow-text">{t('runStatus.safetyCheck')} · </span> : null}
         {summary.reason}

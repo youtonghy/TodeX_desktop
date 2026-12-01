@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { RiAddLine, RiArrowUpCircleLine, RiDeleteBin6Line } from '@remixicon/react';
+import { IconAddLine, IconArrowUpCircleLine, IconDeleteBin6Line } from '@/components/foundations/icons/icons';
 import type { OmpPlugin, OmpPluginList, OmpPluginOperation, V2ApiClient } from '@todex/protocol/v2';
 import { Button } from '@/components/base/buttons/button';
 import { Chip } from '@/components/base/badges/chip';
@@ -135,7 +135,7 @@ export function OmpPluginsTab({ api }: { api: () => V2ApiClient }) {
                   </Chip>
                 ) : null}
                 <IconAction
-                  icon={RiArrowUpCircleLine}
+                  icon={IconArrowUpCircleLine}
                   size="sm"
                   tooltip={t('ompPlugins.upgradeAction')}
                   aria-label={t('ompPlugins.upgradeOf', { name: plugin.name })}
@@ -143,7 +143,7 @@ export function OmpPluginsTab({ api }: { api: () => V2ApiClient }) {
                   onClick={() => void start('upgrade', plugin.name)}
                 />
                 <IconAction
-                  icon={RiDeleteBin6Line}
+                  icon={IconDeleteBin6Line}
                   size="sm"
                   tooltip={t('ompPlugins.uninstallAction')}
                   aria-label={t('ompPlugins.uninstallOf', { name: plugin.name })}
@@ -193,7 +193,7 @@ export function OmpPluginsTab({ api }: { api: () => V2ApiClient }) {
             <Button
               size="small"
               variant="secondary"
-              leadingIcon={RiAddLine}
+              leadingIcon={IconAddLine}
               disabled={!installSpec.trim() || running}
               onClick={() => setConfirm({ action: 'install', spec: installSpec.trim() })}
             >

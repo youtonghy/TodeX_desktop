@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { RiArrowDownSLine, RiArrowUpSLine, RiCameraLine, RiCheckLine, RiCloseLine, RiStopCircleLine } from '@remixicon/react';
+import { IconArrowDownSLine, IconArrowUpSLine, IconCameraLine, IconCheckLine, IconCloseLine, IconStopCircleLine } from '@/components/foundations/icons/icons';
 import { Chip } from '@/components/base/badges/chip';
 import { Button } from '@/components/base/buttons/button';
 import { SegmentedControl, SegmentedControlItem } from '@/components/base/segmented-control/segmented-control';
@@ -205,7 +205,7 @@ export function CameraRequestCard({ session, conversationId, request, details, o
   return (
     <div className="mb-3 flex flex-col gap-3 rounded-2xl border border-border-button-default bg-background-primary-default p-3 shadow-xs">
       <div className="flex items-start gap-2">
-        <RiCameraLine className="mt-0.5 size-4 shrink-0 text-foreground-icon-secondary" aria-hidden />
+        <IconCameraLine className="mt-0.5 size-4 shrink-0 text-foreground-icon-secondary" aria-hidden />
         <div className="min-w-0 flex-1">
           <p className="text-body-medium text-text-primary">{agentToolRequestTitle(request, t) ?? request.title}</p>
           <p className="mt-0.5 text-body-2-regular text-text-secondary">
@@ -241,7 +241,7 @@ export function CameraRequestCard({ session, conversationId, request, details, o
               key={typeof option === 'boolean' ? String(option) : option.optionId}
               size="small"
               variant={allow ? 'primary' : 'danger'}
-              leadingIcon={allow ? RiCheckLine : RiCloseLine}
+              leadingIcon={allow ? IconCheckLine : IconCloseLine}
               onClick={() => onSelect(option, allow ? choice : undefined)}
             >
               {label}
@@ -291,7 +291,7 @@ export function CameraLiveView({ session, conversationId, state }: {
   return (
     <div className="mb-3 overflow-hidden rounded-2xl border border-chart-8 bg-background-primary-default">
       <div className="flex items-center gap-2 px-3 py-2">
-        <RiCameraLine className="size-4 shrink-0 text-status-yellow-text" aria-hidden />
+        <IconCameraLine className="size-4 shrink-0 text-status-yellow-text" aria-hidden />
         <div className="min-w-0 flex-1">
           <p className="truncate text-caption-1-medium text-text-primary">{t('cameraLive.title', { name })}</p>
           <p className="truncate text-caption-1-regular text-text-tertiary">
@@ -305,12 +305,12 @@ export function CameraLiveView({ session, conversationId, state }: {
         </div>
         {frame ? <Chip variant="caption" color="yellow">{t('computerLive.live')}</Chip> : null}
         <IconAction
-          icon={folded ? RiArrowUpSLine : RiArrowDownSLine}
+          icon={folded ? IconArrowUpSLine : IconArrowDownSLine}
           size="sm"
           aria-label={folded ? t('computerLive.expand') : t('computerLive.collapse')}
           onClick={() => setFolded(value => !value)}
         />
-        <Button size="small" variant="danger" leadingIcon={RiStopCircleLine} disabled={stopping} onClick={() => { void stop(); }}>
+        <Button size="small" variant="danger" leadingIcon={IconStopCircleLine} disabled={stopping} onClick={() => { void stop(); }}>
           {t('computerLive.stop')}
         </Button>
       </div>

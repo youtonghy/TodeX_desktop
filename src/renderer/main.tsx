@@ -2,6 +2,7 @@ import { StrictMode, useCallback, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { applyAccent, readStoredAccent } from '@/components/application/theme/accent';
 import { DirectionProvider } from '@/components/foundations/direction/direction';
+import { IconStyleProvider } from '@/components/foundations/icons/icon-style';
 import { TemplateCopyProvider } from '@/components/foundations/template-copy/template-copy';
 import { App } from './App';
 import { WindowControlBar } from './components/WindowControlBar';
@@ -10,6 +11,7 @@ import { installIpcWebSocket } from './lib/ipcWebSocket';
 import { installRendererDebugLogging } from './lib/debugLogger';
 import { getLocale, subscribeLocale, t } from './i18n';
 import { applyAppearance } from './lib/appearance';
+import { useAppIconStyle } from './session/sidebarLayout';
 import '@fontsource-variable/inter';
 import './styles/global.css';
 
@@ -25,7 +27,8 @@ const TEMPLATE_COPY = {
 } as const;
 
 /** Keeps BoardUI's text direction, React Aria locale, portalled menus and
- * built-in copy in step with the in-app language. */
+ * built-in copy in step with the in-app language, and every icon in the
+ * chosen icon style. */
 function Root() {
   const locale = useSyncExternalStore(subscribeLocale, getLocale);
   // Re-created per locale so translated copy re-renders on a language switch.
@@ -33,17 +36,20 @@ function Root() {
     const key = TEMPLATE_COPY[text as keyof typeof TEMPLATE_COPY];
     return key ? t(key) : text;
   }, [locale]);
+  const iconStyle = useAppIconStyle();
   return (
     <DirectionProvider locale={locale}>
-      <TemplateCopyProvider translate={translate}>
-        {window.todexDesktop.app.windowChrome === 'custom' ? (
-          // Frameless Linux window: the app draws its own title bar above.
-          <div className="flex h-full flex-col bg-background-full">
-            <WindowControlBar />
-            <div className="min-h-0 flex-1"><App /></div>
-          </div>
-        ) : <App />}
-      </TemplateCopyProvider>
+      <IconStyleProvider value={iconStyle}>
+        <TemplateCopyProvider translate={translate}>
+          {window.todexDesktop.app.windowChrome === 'custom' ? (
+            // Frameless Linux window: the app draws its own title bar above.
+            <div className="flex h-full flex-col bg-background-full">
+              <WindowControlBar />
+              <div className="min-h-0 flex-1"><App /></div>
+            </div>
+          ) : <App />}
+        </TemplateCopyProvider>
+      </IconStyleProvider>
     </DirectionProvider>
   );
 }

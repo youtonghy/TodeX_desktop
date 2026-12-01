@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
-import { RiKey2Line } from '@remixicon/react';
+import { IconKey2Line } from '@/components/foundations/icons/icons';
 import type { FtpProtocol, FtpSite, FtpSiteInput, ManagedHost, SshAuthMethod, SshHostImportResult, SshKey } from '@todex/protocol/ssh';
 import { Field } from '../Field';
 import { useT } from '../../i18n';
@@ -178,7 +178,7 @@ export function SshHostFormDialog({ api, backendId, host, keys, onClose, onSaved
                 'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 data-[disabled]:hover:bg-transparent data-[disabled]:hover:text-text-secondary',
               )}
             >
-              <RiKey2Line aria-hidden className="size-4 text-foreground-icon-secondary" />{t('ssh.hostForm.pickKey')}
+              <IconKey2Line aria-hidden className="size-4 text-foreground-icon-secondary" />{t('ssh.hostForm.pickKey')}
             </AriaButton>
             <MenuPopover placement="bottom end">
               <Menu aria-label={t('ssh.hostForm.pickKey')} onAction={(key) => setIdentityFile(String(key))}>

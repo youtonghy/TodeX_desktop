@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { RiMoreLine } from '@remixicon/react';
+import { IconMoreLine } from '@/components/foundations/icons/icons';
 import { Heading } from 'react-aria-components';
 import { providerDisplayName } from '@todex/protocol/v2';
 import { Chip } from '@/components/base/badges/chip';
@@ -56,7 +56,7 @@ export function ConversationHeaderDetails({ session, title, gitOpen, onOpenGit }
           open && 'bg-background-secondary-hover text-foreground-icon-primary',
         )}
       >
-        <RiMoreLine aria-hidden className="size-[18px]" />
+        <IconMoreLine aria-hidden className="size-[18px]" />
       </DropdownTrigger>
       <DropdownPopover aria-label={t('header.details')} placement="bottom start" className="w-[min(24rem,calc(100vw-2rem))]" dialogClassName="gap-3 p-1.5">
         <Heading slot="title" className="break-words text-body-semibold text-text-primary">{title}</Heading>

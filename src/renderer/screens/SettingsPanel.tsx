@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
-import { RiApps2Line, RiCodeBoxLine, RiComputerLine, RiGroupLine, RiHistoryLine, RiInformationLine, RiNotification3Line, RiPaletteLine, RiServerLine, RiSettings3Line, RiSparkling2Line, RiTeamLine, RiTerminalBoxLine, RiUserStarLine } from '@remixicon/react';
+import { IconApps2Line, IconCodeBoxLine, IconComputerLine, IconGroupLine, IconHistoryLine, IconInformationLine, IconNotification3Line, IconPaletteLine, IconServerLine, IconSettings3Line, IconSparkling2Line, IconTeamLine, IconTerminalBoxLine, IconUserStarLine } from '@/components/foundations/icons/icons';
 import { Button } from '@/components/base/buttons/button';
 import { Select, SelectItem } from '@/components/base/select/select';
 import { Switch } from '@/components/base/switch/switch';
@@ -109,26 +109,26 @@ export function SettingsPanel({ session, historyRecoverySetup = false, repairPai
 
   const groups: SettingsNavGroup<SettingsSection>[] = [
     { id: 'app', label: t('settings.groupApp'), items: [
-      { id: 'general', label: t('settings.general'), icon: RiSettings3Line },
-      { id: 'features', label: t('settings.features'), icon: RiApps2Line },
-      { id: 'appearance', label: t('settings.appearance'), icon: RiPaletteLine },
-      { id: 'notifications', label: t('settings.notifications'), icon: RiNotification3Line },
+      { id: 'general', label: t('settings.general'), icon: IconSettings3Line },
+      { id: 'features', label: t('settings.features'), icon: IconApps2Line },
+      { id: 'appearance', label: t('settings.appearance'), icon: IconPaletteLine },
+      { id: 'notifications', label: t('settings.notifications'), icon: IconNotification3Line },
     ] },
     { id: 'connections', label: t('settings.groupConnections'), items: [
-      { id: 'connection', label: t('settings.backendConnections'), icon: RiServerLine },
-      ...(platform.deployment ? [] : [{ id: 'mesh' as const, label: t('mesh.title'), icon: RiGroupLine }]),
+      { id: 'connection', label: t('settings.backendConnections'), icon: IconServerLine },
+      ...(platform.deployment ? [] : [{ id: 'mesh' as const, label: t('mesh.title'), icon: IconGroupLine }]),
       ...slots.settingsSections.map((item) => ({ id: item.id, label: t(item.labelKey), icon: item.icon })),
-      { id: 'ssh', label: t('settings.ssh'), icon: RiTerminalBoxLine },
+      { id: 'ssh', label: t('settings.ssh'), icon: IconTerminalBoxLine },
     ] },
     { id: 'agents', label: t('settings.groupAgents'), items: [
-      { id: 'cli', label: t('app.cliManager'), icon: RiCodeBoxLine },
-      { id: 'agent', label: t('agentDesktop.title'), icon: RiComputerLine },
-      { id: 'agent-calling', label: t('agentCalling.title'), icon: RiTeamLine },
-      { id: 'agent-presets', label: t('agentPresets.title'), icon: RiUserStarLine },
-      { id: 'smart-work-mode', label: t('smart.title'), icon: RiSparkling2Line },
+      { id: 'cli', label: t('app.cliManager'), icon: IconCodeBoxLine },
+      { id: 'agent', label: t('agentDesktop.title'), icon: IconComputerLine },
+      { id: 'agent-calling', label: t('agentCalling.title'), icon: IconTeamLine },
+      { id: 'agent-presets', label: t('agentPresets.title'), icon: IconUserStarLine },
+      { id: 'smart-work-mode', label: t('smart.title'), icon: IconSparkling2Line },
     ] },
     { id: 'todex', label: t('settings.groupTodex'), items: [
-      { id: 'about', label: t('app.about'), icon: RiInformationLine },
+      { id: 'about', label: t('app.about'), icon: IconInformationLine },
     ] },
   ];
   const titleOf = (id: SettingsSection) => groups.flatMap((group) => group.items).find((item) => item.id === id)?.label ?? '';
@@ -191,7 +191,7 @@ export function SettingsPanel({ session, historyRecoverySetup = false, repairPai
           </SettingsGroup>
           <SettingsGroup label={t('settings.storage')}>
             <SettingsCard className="overflow-hidden ps-0">
-              <SettingsEntry icon={RiHistoryLine} title={t('cleanup.todexTitle')} description={t('settings.todexHistoryEntry')} onPress={() => setHistoryPage(true)} />
+              <SettingsEntry icon={IconHistoryLine} title={t('cleanup.todexTitle')} description={t('settings.todexHistoryEntry')} onPress={() => setHistoryPage(true)} />
             </SettingsCard>
             {historyTailCache ? (
               <SettingsCard>

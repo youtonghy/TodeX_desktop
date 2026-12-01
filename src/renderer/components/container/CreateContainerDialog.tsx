@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { RiDeleteBinLine, RiFolderAddLine } from '@remixicon/react';
+import { IconDeleteBinLine, IconFolderAddLine } from '@/components/foundations/icons/icons';
 import { Button } from '@/components/base/buttons/button';
 import { Input } from '@/components/base/input/input';
 import { Switch } from '@/components/base/switch/switch';
@@ -82,12 +82,12 @@ export function CreateContainerDialog({ isOpen, onOpenChange, onCreated }: {
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
           <span className="text-body-2-medium text-text-primary">{t('container.create.folders')}</span>
-          <Button size="small" variant="secondary" leadingIcon={RiFolderAddLine} disabled={creating} onClick={() => void addFolder()}>{t('container.mountAdd')}</Button>
+          <Button size="small" variant="secondary" leadingIcon={IconFolderAddLine} disabled={creating} onClick={() => void addFolder()}>{t('container.mountAdd')}</Button>
         </div>
         <SettingsCard>
           {folders.length ? folders.map((folder) => (
             <SettingsRow key={folder} label={<span className="font-mono text-body-2-regular">{folder}</span>}>
-              <Button size="small" variant="secondary" iconOnly leadingIcon={RiDeleteBinLine} aria-label={t('container.mountRemove')} disabled={creating} onClick={() => setFolders((current) => current.filter((item) => item !== folder))} />
+              <Button size="small" variant="secondary" iconOnly leadingIcon={IconDeleteBinLine} aria-label={t('container.mountRemove')} disabled={creating} onClick={() => setFolders((current) => current.filter((item) => item !== folder))} />
             </SettingsRow>
           )) : <SettingsNote>{t('container.create.foldersEmpty')}</SettingsNote>}
         </SettingsCard>

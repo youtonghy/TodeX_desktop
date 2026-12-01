@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { RiCloseLine, RiFolder3Line, RiRefreshLine, RiServerLine } from '@remixicon/react';
+import { IconCloseLine, IconFolder3Line, IconRefreshLine, IconServerLine } from '@/components/foundations/icons/icons';
 import { isNotFoundError, type RemoteConnection } from '@todex/protocol/ssh';
 import type { WorkbenchItem } from '../../lib/panels';
 import type { TerminalClientState } from '../../session/helpers';
@@ -65,7 +65,7 @@ export function SshConnectionsTab({ api, scopeKey, workbenchItems, terminalById,
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-body-semibold text-text-primary">{t('ssh.connections.remoteTitle')}</h3>
           <IconAction
-            icon={loading ? SpinnerIcon : RiRefreshLine}
+            icon={loading ? SpinnerIcon : IconRefreshLine}
             size="sm"
             aria-label={t('ssh.refresh')}
             tooltip
@@ -79,7 +79,7 @@ export function SshConnectionsTab({ api, scopeKey, workbenchItems, terminalById,
           <div className={GROUP}>
             {connections.map((connection) => (
               <div key={connection.id} className={ROW}>
-                <RiFolder3Line className="size-5 shrink-0 text-foreground-icon-secondary" />
+                <IconFolder3Line className="size-5 shrink-0 text-foreground-icon-secondary" />
                 <div className="min-w-0 flex-1">
                   <div className="flex min-w-0 items-center gap-2">
                     <span className="truncate text-body-medium text-text-primary">{connection.label}</span>
@@ -90,7 +90,7 @@ export function SshConnectionsTab({ api, scopeKey, workbenchItems, terminalById,
                   </p>
                 </div>
                 <IconAction
-                  icon={RiCloseLine}
+                  icon={IconCloseLine}
                   size="sm"
                   aria-label={t('ssh.connections.close', { label: connection.label })}
                   tooltip
@@ -109,13 +109,13 @@ export function SshConnectionsTab({ api, scopeKey, workbenchItems, terminalById,
               const terminal = terminalById[terminalIdForConversation(scopeKey, item.id)];
               return (
                 <div key={item.id} className={ROW}>
-                  <RiServerLine className="size-5 shrink-0 text-foreground-icon-secondary" />
+                  <IconServerLine className="size-5 shrink-0 text-foreground-icon-secondary" />
                   <div className="min-w-0 flex-1">
                     <span className="block truncate text-body-medium text-text-primary">{item.ssh?.host}</span>
                     <p className="truncate text-body-2-regular text-text-secondary">{terminal ? terminalStatusLabel(terminal.status) : t('ssh.connections.notStarted')}</p>
                   </div>
                   <IconAction
-                    icon={RiCloseLine}
+                    icon={IconCloseLine}
                     size="sm"
                     aria-label={t('ssh.connections.close', { label: item.ssh?.host ?? '' })}
                     tooltip

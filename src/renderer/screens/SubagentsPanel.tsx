@@ -1,16 +1,16 @@
 import { useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import {
-  RiArrowDownSLine,
-  RiArrowUpSLine,
-  RiCheckLine,
-  RiExportLine,
-  RiFileCopyLine,
-  RiHashtag,
-  RiImportLine,
-  RiRobot2Line,
-  RiTimeLine,
-  RiToolsLine,
-} from '@remixicon/react';
+  IconArrowDownSLine,
+  IconArrowUpSLine,
+  IconCheckLine,
+  IconExportLine,
+  IconFileCopyLine,
+  IconHashtag,
+  IconImportLine,
+  IconRobot2Line,
+  IconTimeLine,
+  IconToolsLine,
+} from '@/components/foundations/icons/icons';
 import type { SubagentRun, SubagentStatus } from '@todex/protocol/v2';
 import { Badge } from '@/components/base/badges/badge';
 import { Chip, type ChipProps } from '@/components/base/badges/chip';
@@ -79,7 +79,7 @@ export function CopyValue({ value, label, pill = false }: { value: string; label
       window.setTimeout(() => setCopied(false), 1200);
     }).catch(() => {});
   };
-  const icon = copied ? RiCheckLine : RiFileCopyLine;
+  const icon = copied ? IconCheckLine : IconFileCopyLine;
   return pill
     ? <Button size="xs" variant="secondary" leadingIcon={icon} aria-label={label} onClick={onPress}>{label}</Button>
     : <IconAction size="xs" icon={icon} aria-label={label} onClick={onPress} />;
@@ -167,7 +167,7 @@ export function SubagentText({ label, text }: { label: string; text: string }) {
           size="xs"
           variant="secondary"
           className="self-start"
-          trailingIcon={expanded ? RiArrowUpSLine : RiArrowDownSLine}
+          trailingIcon={expanded ? IconArrowUpSLine : IconArrowDownSLine}
           aria-expanded={expanded}
           onClick={() => setExpanded((value) => !value)}
         >
@@ -205,19 +205,19 @@ function usageStats(usage: SubagentRun['usage'], t: ReturnType<typeof useT>): Us
     .map(([key, value]) => {
       const k = key.toLowerCase();
       if (/tool/.test(k)) {
-        return { key, label: t('aside.subagentUsageTools'), text: value.toLocaleString(), tone: 'warning' as const, Icon: RiToolsLine };
+        return { key, label: t('aside.subagentUsageTools'), text: value.toLocaleString(), tone: 'warning' as const, Icon: IconToolsLine };
       }
       if (/duration|elapsed|_ms$/.test(k)) {
-        return { key, label: t('aside.subagentDuration'), text: formatMs(value), tone: 'default' as const, Icon: RiTimeLine };
+        return { key, label: t('aside.subagentDuration'), text: formatMs(value), tone: 'default' as const, Icon: IconTimeLine };
       }
       if (/^(input|prompt)(_tokens?)?$/.test(k)) {
-        return { key, label: t('aside.subagentUsageInput'), text: value.toLocaleString(), tone: 'accent' as const, Icon: RiImportLine };
+        return { key, label: t('aside.subagentUsageInput'), text: value.toLocaleString(), tone: 'accent' as const, Icon: IconImportLine };
       }
       if (/^(output|completion)(_tokens?)?$/.test(k)) {
-        return { key, label: t('aside.subagentUsageOutput'), text: value.toLocaleString(), tone: 'success' as const, Icon: RiExportLine };
+        return { key, label: t('aside.subagentUsageOutput'), text: value.toLocaleString(), tone: 'success' as const, Icon: IconExportLine };
       }
       if (/^(total_)?tokens?$/.test(k)) {
-        return { key, label: t('aside.subagentUsageTokens'), text: value.toLocaleString(), tone: 'accent' as const, Icon: RiHashtag };
+        return { key, label: t('aside.subagentUsageTokens'), text: value.toLocaleString(), tone: 'accent' as const, Icon: IconHashtag };
       }
       return { key, label: key, text: value.toLocaleString(), tone: 'default' as const };
     });
@@ -310,7 +310,7 @@ export function SubagentsPanel({ session, conversationId }: Props) {
     <div className="flex h-full min-h-0 flex-col gap-4 p-5">
       <div className="flex items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 text-title-3-semibold text-text-primary">
-          <RiRobot2Line aria-hidden className="size-5 text-foreground-icon-secondary" />
+          <IconRobot2Line aria-hidden className="size-5 text-foreground-icon-secondary" />
           {t('aside.subagentsTitle')}
         </h2>
         {runs.length ? <Badge>{runs.length}</Badge> : null}

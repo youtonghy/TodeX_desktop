@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { RiArrowDownSLine, RiCheckboxCircleLine, RiErrorWarningLine, RiLoader4Line, RiTimeLine } from '@remixicon/react';
+import { IconArrowDownSLine, IconCheckboxCircleLine, IconErrorWarningLine, IconLoader4Line, IconTimeLine } from '@/components/foundations/icons/icons';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ShimmerText } from '@/components/application/agent-log/agent-log';
 import { CodeBlock } from '@/components/ui/code-block';
@@ -19,10 +19,10 @@ export type ToolCallState = 'pending' | 'running' | 'completed' | 'failed';
 const SOFT_EASE = [0.22, 1, 0.36, 1] as const;
 
 const GLYPHS = {
-  pending: { icon: RiTimeLine, className: 'text-foreground-icon-tertiary' },
-  running: { icon: RiLoader4Line, className: 'animate-spin text-foreground-icon-secondary motion-reduce:animate-none' },
-  completed: { icon: RiCheckboxCircleLine, className: 'text-foreground-icon-tertiary' },
-  failed: { icon: RiErrorWarningLine, className: 'text-foreground-icon-error' },
+  pending: { icon: IconTimeLine, className: 'text-foreground-icon-tertiary' },
+  running: { icon: IconLoader4Line, className: 'animate-spin text-foreground-icon-secondary motion-reduce:animate-none' },
+  completed: { icon: IconCheckboxCircleLine, className: 'text-foreground-icon-tertiary' },
+  failed: { icon: IconErrorWarningLine, className: 'text-foreground-icon-error' },
 } as const satisfies Record<ToolCallState, unknown>;
 
 export function ToolCallStatusGlyph({ state, className }: { state: ToolCallState; className?: string }) {
@@ -167,7 +167,7 @@ export function ToolCallCard({
         </span>
         {meta}
         {expandable ? (
-          <RiArrowDownSLine
+          <IconArrowDownSLine
             aria-hidden
             className={cx(
               'size-4 shrink-0 text-foreground-icon-tertiary transition-[transform,color] duration-300 ease group-hover:text-foreground-icon-secondary',

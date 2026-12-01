@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Focusable } from 'react-aria-components';
-import { RiAddLine, RiDeleteBinLine, RiEdit2Line, RiFileCopyLine, RiLinkM, RiLinkUnlink, RiRouterLine, RiSettings3Line } from '@remixicon/react';
+import { IconAddLine, IconDeleteBinLine, IconEdit2Line, IconFileCopyLine, IconLinkM, IconLinkUnlink, IconRouterLine, IconSettings3Line } from '@/components/foundations/icons/icons';
 import {
   SSH_IP_POOL_IDLE_MINUTES_RANGE, validateSshIpPoolCidr,
   type SshIpPoolCidrError,
@@ -211,8 +211,8 @@ export function SshIpPoolSection({ api, backendId, hosts, pool, askPassword, rem
           <p className="text-caption-1-regular text-text-tertiary">{t('ssh.ipPool.intro')}</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <Button size="small" variant="secondary" leadingIcon={RiSettings3Line} onClick={() => setSettingsOpen(true)}>{t('ssh.ipPool.settings')}</Button>
-          <Button size="small" variant="secondary" leadingIcon={RiAddLine} disabled={!pool.supported} onClick={onAssign}>{t('ssh.ipPool.assign')}</Button>
+          <Button size="small" variant="secondary" leadingIcon={IconSettings3Line} onClick={() => setSettingsOpen(true)}>{t('ssh.ipPool.settings')}</Button>
+          <Button size="small" variant="secondary" leadingIcon={IconAddLine} disabled={!pool.supported} onClick={onAssign}>{t('ssh.ipPool.assign')}</Button>
         </div>
       </div>
       {!pool.supported ? (
@@ -241,12 +241,12 @@ export function SshIpPoolSection({ api, backendId, hosts, pool, askPassword, rem
             return (
               <div key={assignment.ip} className={ROW}>
                 <div className="flex min-w-0 items-center gap-3">
-                  <RiRouterLine aria-hidden className="size-5 shrink-0 text-foreground-icon-secondary" />
+                  <IconRouterLine aria-hidden className="size-5 shrink-0 text-foreground-icon-secondary" />
                   <div className="min-w-0 flex-1">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <bdi dir="ltr" className="truncate font-mono text-body-medium text-text-primary">{assignment.ip}</bdi>
                       <IconAction
-                        icon={RiFileCopyLine}
+                        icon={IconFileCopyLine}
                         size="xs"
                         aria-label={t('ssh.ipPool.copyIp', { ip: assignment.ip })}
                         tooltip
@@ -289,7 +289,7 @@ export function SshIpPoolSection({ api, backendId, hosts, pool, askPassword, rem
                   <div className="flex shrink-0 items-center gap-0.5">
                     {connected ? (
                       <IconAction
-                        icon={pending ? SpinnerIcon : RiLinkUnlink}
+                        icon={pending ? SpinnerIcon : IconLinkUnlink}
                         size="sm"
                         aria-label={t('ssh.ipPool.disconnect')}
                         tooltip
@@ -298,7 +298,7 @@ export function SshIpPoolSection({ api, backendId, hosts, pool, askPassword, rem
                       />
                     ) : (
                       <IconAction
-                        icon={pending ? SpinnerIcon : RiLinkM}
+                        icon={pending ? SpinnerIcon : IconLinkM}
                         size="sm"
                         aria-label={t('ssh.ipPool.connect')}
                         tooltip
@@ -306,8 +306,8 @@ export function SshIpPoolSection({ api, backendId, hosts, pool, askPassword, rem
                         onClick={() => void connect(assignment)}
                       />
                     )}
-                    <IconAction icon={RiEdit2Line} size="sm" aria-label={t('ssh.ipPool.editPorts')} tooltip onClick={() => onEditAssignment(assignment)} />
-                    <IconAction icon={RiDeleteBinLine} size="sm" aria-label={t('ssh.ipPool.remove')} tooltip onClick={() => onRemoveAssignment(assignment)} />
+                    <IconAction icon={IconEdit2Line} size="sm" aria-label={t('ssh.ipPool.editPorts')} tooltip onClick={() => onEditAssignment(assignment)} />
+                    <IconAction icon={IconDeleteBinLine} size="sm" aria-label={t('ssh.ipPool.remove')} tooltip onClick={() => onRemoveAssignment(assignment)} />
                   </div>
                 </div>
                 {assignment.state === 'needsLogin' ? (

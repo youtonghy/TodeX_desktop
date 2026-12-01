@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { RiAddLine, RiDeleteBinLine, RiRefreshLine, RiStarLine } from '@remixicon/react';
+import { IconAddLine, IconDeleteBinLine, IconRefreshLine, IconStarLine } from '@/components/foundations/icons/icons';
 import { Chip } from '@/components/base/badges/chip';
 import { Button } from '@/components/base/buttons/button';
 import { Input } from '@/components/base/input/input';
@@ -147,7 +147,7 @@ export function LocalBackendSettings({ session, deviceName }: { session: TodeXSe
       <SettingsGroup
         label={t('localBackend.thisMachine')}
         description={t('localBackend.thisMachineHint')}
-        action={<Button size="small" variant="secondary" leadingIcon={RiRefreshLine} disabled={busy !== null} onClick={() => { setError(''); void refresh(); }}>{t('localBackend.refresh')}</Button>}
+        action={<Button size="small" variant="secondary" leadingIcon={IconRefreshLine} disabled={busy !== null} onClick={() => { setError(''); void refresh(); }}>{t('localBackend.refresh')}</Button>}
       >
         <SettingsCard>
           <SettingsRow label={t('localBackend.status')}>
@@ -439,16 +439,16 @@ export function InstanceAdmin({ instance, status: initialStatus, ipcConnected, c
       <SettingsGroup
         label={t('localBackend.workspaceRoots')}
         description={t('localBackend.workspaceRootsHint')}
-        action={editable ? <Button size="small" variant="secondary" leadingIcon={RiAddLine} onClick={() => void addRoot()}>{t('localBackend.addRoot')}</Button> : undefined}
+        action={editable ? <Button size="small" variant="secondary" leadingIcon={IconAddLine} onClick={() => void addRoot()}>{t('localBackend.addRoot')}</Button> : undefined}
       >
         <SettingsCard>
           {(config?.workspaceRoots ?? status.workspaceRoots).map((root, index, roots) => (
             <SettingsRow key={root} label={<span className="font-mono text-body-2-regular">{root}</span>} description={index === 0 ? t('localBackend.primaryRoot') : undefined}>
               {editable && index > 0 ? (
-                <Button size="small" variant="secondary" iconOnly leadingIcon={RiStarLine} aria-label={t('localBackend.makePrimary')} onClick={() => void saveConfig({ workspaceRoots: [root, ...roots.filter((item) => item !== root)] })} />
+                <Button size="small" variant="secondary" iconOnly leadingIcon={IconStarLine} aria-label={t('localBackend.makePrimary')} onClick={() => void saveConfig({ workspaceRoots: [root, ...roots.filter((item) => item !== root)] })} />
               ) : null}
               {editable && roots.length > 1 ? (
-                <Button size="small" variant="secondary" iconOnly leadingIcon={RiDeleteBinLine} aria-label={t('localBackend.removeRoot')} onClick={() => void saveConfig({ workspaceRoots: roots.filter((item) => item !== root) })} />
+                <Button size="small" variant="secondary" iconOnly leadingIcon={IconDeleteBinLine} aria-label={t('localBackend.removeRoot')} onClick={() => void saveConfig({ workspaceRoots: roots.filter((item) => item !== root) })} />
               ) : null}
             </SettingsRow>
           ))}

@@ -1,5 +1,5 @@
 import type { ComponentType, ElementType, ReactNode, Ref } from 'react';
-import { RiArrowLeftSLine, RiArrowRightSLine } from '@remixicon/react';
+import { IconArrowLeftSLine, IconArrowRightSLine } from '@/components/foundations/icons/icons';
 import { cx } from '@/utils/cx';
 import { useT } from '../../i18n';
 import { IconAction } from '../ui/icon-action';
@@ -162,7 +162,7 @@ export function SettingsEntry({ icon: Icon, leading, title, description, trailin
         </span>
         <span className="flex shrink-0 items-center gap-2">
           {trailing}
-          <RiArrowRightSLine className="size-4 text-foreground-icon-tertiary rtl:-scale-x-100" aria-hidden />
+          <IconArrowRightSLine className="size-4 text-foreground-icon-tertiary rtl:-scale-x-100" aria-hidden />
         </span>
       </span>
     </button>
@@ -180,7 +180,7 @@ export function SettingsSubpage({ title, description, onBack, children }: {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-start gap-2">
-        <IconAction icon={RiArrowLeftSLine} size="sm" className="-ms-1.5 shrink-0" iconClassName="size-5 rtl:-scale-x-100" aria-label={t('settings.back')} onClick={onBack} />
+        <IconAction icon={IconArrowLeftSLine} size="sm" className="-ms-1.5 shrink-0" iconClassName="size-5 rtl:-scale-x-100" aria-label={t('settings.back')} onClick={onBack} />
         <div className="min-w-0 pt-0.5">
           <h3 className="text-headline-medium text-text-primary">{title}</h3>
           {description ? <p className="mt-1 text-body-regular text-text-secondary">{description}</p> : null}

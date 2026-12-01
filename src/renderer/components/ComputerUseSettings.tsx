@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import { RiComputerLine, RiCursorLine, RiScreenshot2Line } from '@remixicon/react';
+import { IconComputerLine, IconCursorLine, IconScreenshot2Line } from '@/components/foundations/icons/icons';
 import { Chip } from '@/components/base/badges/chip';
 import { Button } from '@/components/base/buttons/button';
 import { Select, SelectItem } from '@/components/base/select/select';
@@ -32,13 +32,13 @@ export function ComputerUseSettings({ settings, saving, onEnable, onRequestPermi
   if (!status) return <p className="text-body-regular text-text-secondary">{t('computerSettings.legacyBackend')}</p>;
   const missing = !status.permissions.screen || !status.permissions.accessibility;
   const permissions: Array<{ key: AgentComputerPermission; icon: ComponentType<{ className?: string; 'aria-hidden'?: boolean | 'true' | 'false' }>; title: string; description: string; granted: boolean }> = [
-    { key: 'screen', icon: RiScreenshot2Line, title: t('computerSettings.screen'), description: t('computerSettings.screenWhy'), granted: status.permissions.screen },
-    { key: 'accessibility', icon: RiCursorLine, title: t('computerSettings.accessibility'), description: t('computerSettings.axWhy'), granted: status.permissions.accessibility },
+    { key: 'screen', icon: IconScreenshot2Line, title: t('computerSettings.screen'), description: t('computerSettings.screenWhy'), granted: status.permissions.screen },
+    { key: 'accessibility', icon: IconCursorLine, title: t('computerSettings.accessibility'), description: t('computerSettings.axWhy'), granted: status.permissions.accessibility },
   ];
   return (
     <div className="flex flex-col gap-6">
       <SettingsCard>
-        <SettingsRow icon={RiComputerLine} label={t('computerSettings.enable', { host: status.host })} description={t('computerSettings.enableHint')}>
+        <SettingsRow icon={IconComputerLine} label={t('computerSettings.enable', { host: status.host })} description={t('computerSettings.enableHint')}>
           <Switch
             size="sm"
             aria-label={t('computerSettings.enable', { host: status.host })}

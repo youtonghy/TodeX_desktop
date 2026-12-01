@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { RiAddLine, RiDeleteBin6Line, RiEyeLine, RiEyeOffLine } from '@remixicon/react';
+import { IconAddLine, IconDeleteBin6Line, IconEyeLine, IconEyeOffLine } from '@/components/foundations/icons/icons';
 import type { CliSettingsDocument, CliSettingsProvider, V2ApiClient } from '@todex/protocol/v2';
 import { isConflictError } from '@todex/protocol/connectionError';
 import { Button } from '@/components/base/buttons/button';
@@ -327,7 +327,7 @@ function CliSettingsForm({ schema, api, label, extraTabs }: { schema: CliSetting
                     status="neutral"
                     title={t('cliSettings.rawHiddenTitle')}
                     description={t(schema.hints.rawHidden)}
-                    actions={<Button size="small" variant="secondary" leadingIcon={RiEyeLine} onClick={() => setRawRevealed(true)}>{t('cliSettings.reveal')}</Button>}
+                    actions={<Button size="small" variant="secondary" leadingIcon={IconEyeLine} onClick={() => setRawRevealed(true)}>{t('cliSettings.reveal')}</Button>}
                   />
                 )}
               </>
@@ -398,13 +398,13 @@ function EnvEditor({ rows, onChange, nextKey, isManaged }: {
               inputClassName="font-mono"
             />
             <IconAction
-              icon={row.revealed ? RiEyeOffLine : RiEyeLine}
+              icon={row.revealed ? IconEyeOffLine : IconEyeLine}
               size="md"
               aria-label={t(row.revealed ? 'cliSettings.hideValue' : 'cliSettings.showValue')}
               onClick={() => update(row.key, { revealed: !row.revealed })}
             />
             <IconAction
-              icon={RiDeleteBin6Line}
+              icon={IconDeleteBin6Line}
               size="md"
               aria-label={t('cliSettings.removeEnv', { name: row.name })}
               onClick={() => onChange(rows.filter((item) => item.key !== row.key))}
@@ -413,7 +413,7 @@ function EnvEditor({ rows, onChange, nextKey, isManaged }: {
         );
       })}
       <div className={SETTINGS_ROW}>
-        <Button size="small" variant="ghost" leadingIcon={RiAddLine} onClick={() => onChange([...rows, { key: nextKey(), name: '', value: '', revealed: true }])}>
+        <Button size="small" variant="ghost" leadingIcon={IconAddLine} onClick={() => onChange([...rows, { key: nextKey(), name: '', value: '', revealed: true }])}>
           {t('cliSettings.addEnv')}
         </Button>
       </div>

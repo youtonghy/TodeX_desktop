@@ -1,9 +1,9 @@
 import { useRef, useState, type ComponentType, type MouseEvent, type ReactElement, type ReactNode } from 'react';
 import { Focusable, Pressable, type Key } from 'react-aria-components';
 import {
-  RiAddLine, RiArrowLeftRightLine, RiComputerLine, RiDeleteBinLine, RiEdit2Line, RiFileCopyLine, RiFolder3Line, RiLinkUnlink, RiMore2Line,
-  RiErrorWarningLine, RiFileTextLine, RiInformationLine, RiLockPasswordLine, RiPlugLine, RiPulseLine, RiRobot2Line, RiRouteLine, RiRouterLine, RiServerLine, RiTerminalBoxLine,
-} from '@remixicon/react';
+  IconAddLine, IconArrowLeftRightLine, IconComputerLine, IconDeleteBinLine, IconEdit2Line, IconFileCopyLine, IconFolder3Line, IconLinkUnlink, IconMore2Line,
+  IconErrorWarningLine, IconFileTextLine, IconInformationLine, IconLockPasswordLine, IconPlugLine, IconPulseLine, IconRobot2Line, IconRouteLine, IconRouterLine, IconServerLine, IconTerminalBoxLine,
+} from '@/components/foundations/icons/icons';
 import { LOCAL_TERMINAL_HOST, isLocalTerminalHost, type FtpSite, type SshHost, type SshKey, type SshTestResult } from '@todex/protocol/ssh';
 import { useT } from '../../i18n';
 import { FtpSiteFormDialog, SshHostFormDialog, SshImportDialog } from './SshHostDialogs';
@@ -127,8 +127,8 @@ export function SshHostsTab({ api, backendId, askPassword, rememberPassword, hos
             <p className="text-caption-1-regular text-text-tertiary">{t('ssh.hosts.listHint')}</p>
           </div>
           <div className="flex gap-2">
-            <Button size="small" variant="secondary" leadingIcon={RiFileCopyLine} onClick={() => setImportOpen(true)}>{t('ssh.hosts.import')}</Button>
-            <Button size="small" leadingIcon={RiAddLine} onClick={() => setHostDialog({})}>{t('ssh.hosts.add')}</Button>
+            <Button size="small" variant="secondary" leadingIcon={IconFileCopyLine} onClick={() => setImportOpen(true)}>{t('ssh.hosts.import')}</Button>
+            <Button size="small" leadingIcon={IconAddLine} onClick={() => setHostDialog({})}>{t('ssh.hosts.add')}</Button>
           </div>
         </div>
         {localTerminal || hosts.length > 0 ? (
@@ -136,14 +136,14 @@ export function SshHostsTab({ api, backendId, askPassword, rememberPassword, hos
             {localTerminal ? (
               <HostRow
                 name={LOCAL_TERMINAL_HOST}
-                icon={RiComputerLine}
+                icon={IconComputerLine}
                 moreLabel={t('ssh.hosts.more', { alias: LOCAL_TERMINAL_HOST })}
                 onActivate={() => onConnect(LOCAL_TERMINAL_HOST)}
                 subtitle={hostSubtitle('ssh', t('ssh.hosts.localChip'))}
-                badges={<HintIcon icon={RiInformationLine} hint={t('ssh.hosts.localHint')} />}
+                badges={<HintIcon icon={IconInformationLine} hint={t('ssh.hosts.localHint')} />}
                 menu={(
                   <Menu aria-label={t('ssh.hosts.more', { alias: LOCAL_TERMINAL_HOST })} onAction={() => onConnect(LOCAL_TERMINAL_HOST)}>
-                    <MenuItem id="connect" icon={RiTerminalBoxLine} textValue={t('ssh.hosts.connect')}>{t('ssh.hosts.connect')}</MenuItem>
+                    <MenuItem id="connect" icon={IconTerminalBoxLine} textValue={t('ssh.hosts.connect')}>{t('ssh.hosts.connect')}</MenuItem>
                   </Menu>
                 )}
               />
@@ -168,7 +168,7 @@ export function SshHostsTab({ api, backendId, askPassword, rememberPassword, hos
                 <HostRow
                   key={host.alias}
                   name={host.alias}
-                  icon={RiServerLine}
+                  icon={IconServerLine}
                   busy={testing[host.alias]}
                   busyLabel={t('ssh.hosts.test')}
                   moreLabel={t('ssh.hosts.more', { alias: host.alias })}
@@ -179,19 +179,19 @@ export function SshHostsTab({ api, backendId, askPassword, rememberPassword, hos
                   subtitle={hostSubtitle('ssh', host.resolved?.user ?? host.managed?.user)}
                   badges={(
                     <>
-                      {managed ? null : <HintIcon icon={RiFileTextLine} hint={t('ssh.hosts.sourceConfigHint', { path: host.sourcePath || '~/.ssh/config' })} />}
-                      {passwordAuth ? <HintIcon icon={RiLockPasswordLine} hint={t('ssh.hosts.passwordAuth')} /> : null}
-                      {host.resolved?.proxyJump ? <HintIcon icon={RiRouteLine} hint={t('ssh.hosts.via', { jump: host.resolved.proxyJump })} /> : null}
-                      {host.agentAccess ? <HintIcon icon={RiRobot2Line} tone="accent" label={t('ssh.hosts.agentAccess')} hint={t('ssh.hosts.agentAccessHint')} /> : null}
-                      {host.resolveError ? <HintIcon icon={RiErrorWarningLine} tone="error" hint={host.resolveError} /> : null}
+                      {managed ? null : <HintIcon icon={IconFileTextLine} hint={t('ssh.hosts.sourceConfigHint', { path: host.sourcePath || '~/.ssh/config' })} />}
+                      {passwordAuth ? <HintIcon icon={IconLockPasswordLine} hint={t('ssh.hosts.passwordAuth')} /> : null}
+                      {host.resolved?.proxyJump ? <HintIcon icon={IconRouteLine} hint={t('ssh.hosts.via', { jump: host.resolved.proxyJump })} /> : null}
+                      {host.agentAccess ? <HintIcon icon={IconRobot2Line} tone="accent" label={t('ssh.hosts.agentAccess')} hint={t('ssh.hosts.agentAccessHint')} /> : null}
+                      {host.resolveError ? <HintIcon icon={IconErrorWarningLine} tone="error" hint={host.resolveError} /> : null}
                     </>
                   )}
                   menu={(
                     <Menu aria-label={t('ssh.hosts.more', { alias: host.alias })} onAction={runAction}>
                       <MenuSection>
-                        <MenuItem id="connect" icon={RiTerminalBoxLine} textValue={t('ssh.hosts.connect')}>{t('ssh.hosts.connect')}</MenuItem>
-                        <MenuItem id="files" icon={RiFolder3Line} textValue={t('ssh.hosts.files')}>{t('ssh.hosts.files')}</MenuItem>
-                        <MenuItem id="test" icon={RiPulseLine} isDisabled={testing[host.alias]} textValue={t('ssh.hosts.test')}>{t('ssh.hosts.test')}</MenuItem>
+                        <MenuItem id="connect" icon={IconTerminalBoxLine} textValue={t('ssh.hosts.connect')}>{t('ssh.hosts.connect')}</MenuItem>
+                        <MenuItem id="files" icon={IconFolder3Line} textValue={t('ssh.hosts.files')}>{t('ssh.hosts.files')}</MenuItem>
+                        <MenuItem id="test" icon={IconPulseLine} isDisabled={testing[host.alias]} textValue={t('ssh.hosts.test')}>{t('ssh.hosts.test')}</MenuItem>
                       </MenuSection>
                       <MenuSeparator />
                       <MenuSection
@@ -199,19 +199,19 @@ export function SshHostsTab({ api, backendId, askPassword, rememberPassword, hos
                         selectedKeys={host.agentAccess ? ['agentAccess'] : []}
                         onSelectionChange={(keys) => void setAgentAccess(host.alias, keys === 'all' || keys.has('agentAccess'))}
                       >
-                        <MenuItem id="agentAccess" icon={RiRobot2Line} isDisabled={accessPending[host.alias]} textValue={t('ssh.hosts.agentAccess')}>{t('ssh.hosts.agentAccess')}</MenuItem>
+                        <MenuItem id="agentAccess" icon={IconRobot2Line} isDisabled={accessPending[host.alias]} textValue={t('ssh.hosts.agentAccess')}>{t('ssh.hosts.agentAccess')}</MenuItem>
                       </MenuSection>
                       <MenuSeparator />
                       <MenuSection>
-                        <MenuItem id="disconnect" icon={RiLinkUnlink} textValue={t('ssh.hosts.disconnect')}>{t('ssh.hosts.disconnect')}</MenuItem>
-                        <MenuItem id="forward" icon={RiArrowLeftRightLine} textValue={t('ssh.hosts.newForward')}>{t('ssh.hosts.newForward')}</MenuItem>
-                        <MenuItem id="assignIp" icon={RiRouterLine} textValue={t('ssh.hosts.assignIp')}>{t('ssh.hosts.assignIp')}</MenuItem>
+                        <MenuItem id="disconnect" icon={IconLinkUnlink} textValue={t('ssh.hosts.disconnect')}>{t('ssh.hosts.disconnect')}</MenuItem>
+                        <MenuItem id="forward" icon={IconArrowLeftRightLine} textValue={t('ssh.hosts.newForward')}>{t('ssh.hosts.newForward')}</MenuItem>
+                        <MenuItem id="assignIp" icon={IconRouterLine} textValue={t('ssh.hosts.assignIp')}>{t('ssh.hosts.assignIp')}</MenuItem>
                       </MenuSection>
                       {managed ? <MenuSeparator /> : null}
                       {managed ? (
                         <MenuSection>
-                          <MenuItem id="edit" icon={RiEdit2Line} textValue={t('ssh.edit')}>{t('ssh.edit')}</MenuItem>
-                          <MenuItem id="delete" icon={RiDeleteBinLine} tone="danger" textValue={t('common.delete')}>{t('common.delete')}</MenuItem>
+                          <MenuItem id="edit" icon={IconEdit2Line} textValue={t('ssh.edit')}>{t('ssh.edit')}</MenuItem>
+                          <MenuItem id="delete" icon={IconDeleteBinLine} tone="danger" textValue={t('common.delete')}>{t('common.delete')}</MenuItem>
                         </MenuSection>
                       ) : null}
                     </Menu>
@@ -245,14 +245,14 @@ export function SshHostsTab({ api, backendId, askPassword, rememberPassword, hos
           </HostGrid>
         ) : null}
         {hosts.length === 0 ? (
-          <EmptyState size="sm" icon={RiServerLine} title={t('ssh.hosts.emptyTitle')} description={t('ssh.hosts.emptyHint')} />
+          <EmptyState size="sm" icon={IconServerLine} title={t('ssh.hosts.emptyTitle')} description={t('ssh.hosts.emptyHint')} />
         ) : null}
       </section>
 
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-body-semibold text-text-primary">{t('ssh.ftp.title')}</h3>
-          <Button size="small" variant="secondary" leadingIcon={RiAddLine} onClick={() => setFtpDialog({})}>{t('ssh.ftp.add')}</Button>
+          <Button size="small" variant="secondary" leadingIcon={IconAddLine} onClick={() => setFtpDialog({})}>{t('ssh.ftp.add')}</Button>
         </div>
         {ftpSites.length === 0 ? (
           <p className="text-caption-1-regular text-text-tertiary">{t('ssh.ftp.empty')}</p>
@@ -264,23 +264,23 @@ export function SshHostsTab({ api, backendId, askPassword, rememberPassword, hos
                 <HostRow
                   key={site.id}
                   name={site.name}
-                  icon={RiPlugLine}
+                  icon={IconPlugLine}
                   moreLabel={t('ssh.hosts.more', { alias: site.name })}
                   editLabel={t('ssh.hosts.editHost', { alias: site.name })}
                   onEdit={() => setFtpDialog({ site })}
                   onActivate={openFiles}
                   subtitle={hostSubtitle(site.protocol, site.user)}
-                  badges={site.protocol === 'ftp' ? <HintIcon icon={RiErrorWarningLine} tone="warning" hint={t('ssh.ftp.cleartextWarning')} /> : null}
+                  badges={site.protocol === 'ftp' ? <HintIcon icon={IconErrorWarningLine} tone="warning" hint={t('ssh.ftp.cleartextWarning')} /> : null}
                   menu={(
                     <Menu aria-label={t('ssh.hosts.more', { alias: site.name })} onAction={(key) => {
                       if (key === 'files') openFiles();
                       if (key === 'edit') setFtpDialog({ site });
                       if (key === 'delete') setPendingDelete({ kind: 'ftp', site });
                     }}>
-                      <MenuItem id="files" icon={RiFolder3Line} textValue={t('ssh.hosts.files')}>{t('ssh.hosts.files')}</MenuItem>
+                      <MenuItem id="files" icon={IconFolder3Line} textValue={t('ssh.hosts.files')}>{t('ssh.hosts.files')}</MenuItem>
                       <MenuSeparator />
-                      <MenuItem id="edit" icon={RiEdit2Line} textValue={t('ssh.edit')}>{t('ssh.edit')}</MenuItem>
-                      <MenuItem id="delete" icon={RiDeleteBinLine} tone="danger" textValue={t('common.delete')}>{t('common.delete')}</MenuItem>
+                      <MenuItem id="edit" icon={IconEdit2Line} textValue={t('ssh.edit')}>{t('ssh.edit')}</MenuItem>
+                      <MenuItem id="delete" icon={IconDeleteBinLine} tone="danger" textValue={t('common.delete')}>{t('common.delete')}</MenuItem>
                     </Menu>
                   )}
                 />
@@ -442,10 +442,10 @@ function HostRow({ name, icon: Icon, subtitle, badges, onActivate, onEdit, editL
               menuOpen && 'opacity-100',
             )}
           >
-            {onEdit && editLabel ? <IconAction icon={RiEdit2Line} size="sm" aria-label={editLabel} tooltip onClick={onEdit} /> : null}
+            {onEdit && editLabel ? <IconAction icon={IconEdit2Line} size="sm" aria-label={editLabel} tooltip onClick={onEdit} /> : null}
             <MenuTrigger isOpen={moreOpen} onOpenChange={setMoreOpen}>
               <Pressable>
-                <IconAction icon={RiMore2Line} size="sm" aria-label={moreLabel} active={moreOpen} />
+                <IconAction icon={IconMore2Line} size="sm" aria-label={moreLabel} active={moreOpen} />
               </Pressable>
               <MenuPopover placement="bottom end">{menu}</MenuPopover>
             </MenuTrigger>

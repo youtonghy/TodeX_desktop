@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from 'react';
-import { RiAddLine, RiArrowDownSLine, RiArrowUpSLine, RiCloseLine } from '@remixicon/react';
+import { IconAddLine, IconArrowDownSLine, IconArrowUpSLine, IconCloseLine } from '@/components/foundations/icons/icons';
 import {
   SSH_IP_MANUAL_PORT_LIMIT, countSshPorts, estimateSshListenerBytes, parseSshPortSpec,
   type SshHost, type SshIpAssignment, type SshIpPortMode, type SshIpPool,
@@ -65,7 +65,7 @@ function PortTagInput({ tags, limit, onChange }: { tags: string[]; limit: number
           isInvalid={Boolean(error)}
           hint={error || t('ssh.ipPool.portsHint')}
         />
-        <Button variant="secondary" className="mt-6" leadingIcon={RiAddLine} disabled={!draft.trim()} onClick={add}>{t('ssh.ipPool.addPort')}</Button>
+        <Button variant="secondary" className="mt-6" leadingIcon={IconAddLine} disabled={!draft.trim()} onClick={add}>{t('ssh.ipPool.addPort')}</Button>
       </div>
       {tags.length ? (
         <div className="flex flex-wrap gap-1.5" dir="ltr">
@@ -73,7 +73,7 @@ function PortTagInput({ tags, limit, onChange }: { tags: string[]; limit: number
             <Chip key={tag} variant="caption" color="gray" className="gap-0.5 pe-0.5 font-mono">
               {tag}
               <IconAction
-                icon={RiCloseLine}
+                icon={IconCloseLine}
                 size="xs"
                 aria-label={t('ssh.ipPool.removePort', { entry: tag })}
                 onClick={() => onChange(tags.filter((item) => item !== tag))}
@@ -205,7 +205,7 @@ export function SshIpAssignmentDialog({ api, hosts, pool, assignment, initialAli
             size="xs"
             variant="secondary"
             className="self-start"
-            trailingIcon={showAutoPorts ? RiArrowUpSLine : RiArrowDownSLine}
+            trailingIcon={showAutoPorts ? IconArrowUpSLine : IconArrowDownSLine}
             aria-expanded={showAutoPorts}
             onClick={() => setShowAutoPorts((current) => !current)}
           >

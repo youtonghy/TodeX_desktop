@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { RiAddLine, RiFileCopyLine, RiFolderOpenLine, RiKey2Line, RiShareForwardLine, RiUpload2Line } from '@remixicon/react';
+import { IconAddLine, IconFileCopyLine, IconFolderOpenLine, IconKey2Line, IconShareForwardLine, IconUpload2Line } from '@/components/foundations/icons/icons';
 import { SSH_KEY_ALGORITHMS, isValidSshKeyName, type SshHost, type SshKey, type SshKeyAlgorithm, type SshKeysResponse } from '@todex/protocol/ssh';
 import { Field } from '../Field';
 import { useT } from '../../i18n';
@@ -54,19 +54,19 @@ export function SshKeysTab({ api, backendId, askPassword, keys, hosts, onReload 
           ) : null}
         </div>
         <div className="flex gap-2">
-          <Button size="small" variant="secondary" leadingIcon={RiUpload2Line} onClick={() => setDialog('import')}>{t('ssh.keys.import')}</Button>
-          <Button size="small" leadingIcon={RiAddLine} onClick={() => setDialog('generate')}>{t('ssh.keys.generate')}</Button>
+          <Button size="small" variant="secondary" leadingIcon={IconUpload2Line} onClick={() => setDialog('import')}>{t('ssh.keys.import')}</Button>
+          <Button size="small" leadingIcon={IconAddLine} onClick={() => setDialog('generate')}>{t('ssh.keys.generate')}</Button>
         </div>
       </div>
       {!keys?.keys.length ? (
-        <EmptyState size="sm" icon={RiKey2Line} title={t('ssh.keys.emptyTitle')} description={t('ssh.keys.emptyHint')} />
+        <EmptyState size="sm" icon={IconKey2Line} title={t('ssh.keys.emptyTitle')} description={t('ssh.keys.emptyHint')} />
       ) : (
         <div className="grid gap-3 xl:grid-cols-2">
           {keys.keys.map((key) => (
             <Card key={key.name} className="min-w-0">
               <div className="flex items-start gap-3">
                 <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-background-secondary-default text-foreground-icon-secondary">
-                  <RiKey2Line className="size-5" />
+                  <IconKey2Line className="size-5" />
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
@@ -85,7 +85,7 @@ export function SshKeysTab({ api, backendId, askPassword, keys, hosts, onReload 
                 <div className="flex shrink-0 gap-1">
                   {key.publicKey && key.privateKeyPath ? (
                     <IconAction
-                      icon={RiShareForwardLine}
+                      icon={IconShareForwardLine}
                       size="sm"
                       aria-label={t('ssh.keys.deploy.open', { name: key.name })}
                       tooltip
@@ -94,7 +94,7 @@ export function SshKeysTab({ api, backendId, askPassword, keys, hosts, onReload 
                   ) : null}
                   {key.publicKey ? (
                     <IconAction
-                      icon={RiFileCopyLine}
+                      icon={IconFileCopyLine}
                       size="sm"
                       aria-label={t('ssh.keys.copyPublic', { name: key.name })}
                       tooltip
@@ -206,7 +206,7 @@ function ImportKeyDialog({ api, onClose, onSaved }: { api: SshApi; onClose: () =
         placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
       />
       <div>
-        <Button size="small" variant="secondary" leadingIcon={RiFolderOpenLine} onClick={() => fileInputRef.current?.click()}>{t('ssh.keys.pickFile')}</Button>
+        <Button size="small" variant="secondary" leadingIcon={IconFolderOpenLine} onClick={() => fileInputRef.current?.click()}>{t('ssh.keys.pickFile')}</Button>
         <input
           ref={fileInputRef}
           className="hidden"

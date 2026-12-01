@@ -21,16 +21,16 @@ import {
   type ThemeSource,
 } from '../lib/appearance';
 import {
+  setAppIconStyle,
   setSidebarIconMotion,
-  setSidebarIconStyle,
   setSidebarLayout,
   setSidebarPaging,
+  useAppIconStyle,
   useSidebarIconMotion,
-  useSidebarIconStyle,
   useSidebarLayout,
   useSidebarPaging,
+  type IconStyle,
   type SidebarIconMotion,
-  type SidebarIconStyle,
   type SidebarLayout,
   type SidebarPaging,
 } from '../session/sidebarLayout';
@@ -82,7 +82,7 @@ export function AppearanceSettings() {
   const t = useT();
   const appearance = useAppearance();
   const sidebarLayout = useSidebarLayout();
-  const sidebarIconStyle = useSidebarIconStyle();
+  const iconStyle = useAppIconStyle();
   const sidebarIconMotion = useSidebarIconMotion();
   const sidebarPaging = useSidebarPaging();
   // undefined: not requested yet; null: the platform cannot list fonts.
@@ -156,34 +156,34 @@ export function AppearanceSettings() {
             <SegmentedControlItem id="more">{t('settings.sidebarPagingMore')}</SegmentedControlItem>
           </SegmentedControl>
         </SettingsRow>
-        <SettingsRow label={t('settings.sidebarIcons')} description={t('settings.sidebarIconsHint')}>
+        <SettingsRow label={t('settings.iconStyle')} description={t('settings.iconStyleHint')}>
           <SegmentedControl
-            aria-label={t('settings.sidebarIcons')}
-            selectedKeys={[sidebarIconStyle]}
+            aria-label={t('settings.iconStyle')}
+            selectedKeys={[iconStyle]}
             onSelectionChange={(keys) => {
-              const [next] = [...keys] as SidebarIconStyle[];
-              if (next) setSidebarIconStyle(next);
+              const [next] = [...keys] as IconStyle[];
+              if (next) setAppIconStyle(next);
             }}
           >
-            <SegmentedControlItem id="mono">{t('settings.sidebarIconsMono')}</SegmentedControlItem>
-            <SegmentedControlItem id="color">{t('settings.sidebarIconsColor')}</SegmentedControlItem>
+            <SegmentedControlItem id="remix">{t('settings.iconStyleRemix')}</SegmentedControlItem>
+            <SegmentedControlItem id="stroke">{t('settings.iconStyleStroke')}</SegmentedControlItem>
+            <SegmentedControlItem id="solid">{t('settings.iconStyleSolid')}</SegmentedControlItem>
+            <SegmentedControlItem id="bulk">{t('settings.iconStyleBulk')}</SegmentedControlItem>
           </SegmentedControl>
         </SettingsRow>
-        {sidebarIconStyle === 'color' ? (
-          <SettingsRow label={t('settings.sidebarIconMotion')} description={t('settings.sidebarIconMotionHint')}>
-            <SegmentedControl
-              aria-label={t('settings.sidebarIconMotion')}
-              selectedKeys={[sidebarIconMotion]}
-              onSelectionChange={(keys) => {
-                const [next] = [...keys] as SidebarIconMotion[];
-                if (next) setSidebarIconMotion(next);
-              }}
-            >
-              <SegmentedControlItem id="static">{t('settings.sidebarIconMotionStatic')}</SegmentedControlItem>
-              <SegmentedControlItem id="animated">{t('settings.sidebarIconMotionAnimated')}</SegmentedControlItem>
-            </SegmentedControl>
-          </SettingsRow>
-        ) : null}
+        <SettingsRow label={t('settings.sidebarIconMotion')} description={t('settings.sidebarIconMotionHint')}>
+          <SegmentedControl
+            aria-label={t('settings.sidebarIconMotion')}
+            selectedKeys={[sidebarIconMotion]}
+            onSelectionChange={(keys) => {
+              const [next] = [...keys] as SidebarIconMotion[];
+              if (next) setSidebarIconMotion(next);
+            }}
+          >
+            <SegmentedControlItem id="static">{t('settings.sidebarIconMotionStatic')}</SegmentedControlItem>
+            <SegmentedControlItem id="animated">{t('settings.sidebarIconMotionAnimated')}</SegmentedControlItem>
+          </SegmentedControl>
+        </SettingsRow>
       </SettingsCard>
       <SettingsCard>
         <SettingsRow label={t('settings.font')} description={fonts === null ? t('settings.fontUnavailable') : t('settings.fontHint')}>

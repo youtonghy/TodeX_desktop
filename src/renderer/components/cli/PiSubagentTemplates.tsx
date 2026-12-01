@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { RiAddLine, RiDeleteBin6Line, RiEditLine } from '@remixicon/react';
+import { IconAddLine, IconDeleteBin6Line, IconEditLine } from '@/components/foundations/icons/icons';
 import type { PiSubagentTemplateDocument, PiSubagentTemplateList, PiSubagentTemplateSummary, V2ApiClient } from '@todex/protocol/v2';
 import { ConnectionError, isConflictError } from '@todex/protocol/connectionError';
 import { Button } from '@/components/base/buttons/button';
@@ -202,7 +202,7 @@ export function PiSubagentTemplatesSection({ state }: { state: PiSubagentTemplat
   const { list } = state;
   if (state.unsupported) return null;
   const action = (
-    <Button size="small" variant="secondary" leadingIcon={RiAddLine} disabled={!list} onClick={() => void state.open()}>
+    <Button size="small" variant="secondary" leadingIcon={IconAddLine} disabled={!list} onClick={() => void state.open()}>
       {t('piSubagentTemplates.create')}
     </Button>
   );
@@ -283,9 +283,9 @@ function TemplateRow({ template, state, onDelete }: { template: PiSubagentTempla
       {template.parseError ? <Chip variant="caption" color="orange">{t('piSubagentTemplates.parseError')}</Chip> : null}
       {template.overridesBuiltIn ? <Chip variant="caption" color="blue">{t('piSubagentTemplates.overridesBuiltIn')}</Chip> : null}
       {template.model ? <Chip variant="caption" color="neutral"><span dir="ltr">{template.model}</span></Chip> : null}
-      <IconAction icon={RiEditLine} size="sm" tooltip={t('piSubagentTemplates.edit')} aria-label={t('piSubagentTemplates.editOf', { name: template.file })}
+      <IconAction icon={IconEditLine} size="sm" tooltip={t('piSubagentTemplates.edit')} aria-label={t('piSubagentTemplates.editOf', { name: template.file })}
         onClick={() => void state.open(template.file)} />
-      <IconAction icon={RiDeleteBin6Line} size="sm" tooltip={t('piSubagentTemplates.delete')} aria-label={t('piSubagentTemplates.deleteOf', { name: template.file })}
+      <IconAction icon={IconDeleteBin6Line} size="sm" tooltip={t('piSubagentTemplates.delete')} aria-label={t('piSubagentTemplates.deleteOf', { name: template.file })}
         disabled={Boolean(state.busy)} onClick={onDelete} />
       <Switch
         size="sm"

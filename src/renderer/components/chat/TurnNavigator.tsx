@@ -1,4 +1,4 @@
-import { RiArrowDownSLine, RiArrowUpSLine } from '@remixicon/react';
+import { IconArrowDownSLine, IconArrowUpSLine } from '@/components/foundations/icons/icons';
 import { Focusable } from 'react-aria-components';
 import { Tooltip, TooltipTrigger } from '@/components/base/tooltip/tooltip';
 import { IconAction } from '@/components/ui/icon-action';
@@ -62,7 +62,7 @@ export function TurnNavigator({ turns, activeId, loadingId = null, onSelect, onL
         )}
       >
         <IconAction
-          icon={RiArrowUpSLine}
+          icon={IconArrowUpSLine}
           size="sm"
           aria-label={t('chat.turnNavPrevious')}
           tooltip
@@ -107,7 +107,7 @@ export function TurnNavigator({ turns, activeId, loadingId = null, onSelect, onL
         })}
         {moreBelow ? overflowDot : null}
         <IconAction
-          icon={RiArrowDownSLine}
+          icon={IconArrowDownSLine}
           size="sm"
           aria-label={t('chat.turnNavNext')}
           tooltip

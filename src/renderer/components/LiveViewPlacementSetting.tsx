@@ -1,4 +1,4 @@
-import { RiLayoutRightLine } from '@remixicon/react';
+import { IconLayoutRightLine } from '@/components/foundations/icons/icons';
 import { SegmentedControl, SegmentedControlItem } from '@/components/base/segmented-control/segmented-control';
 import { setAgentDesktopPreferences, useAgentDesktopPreferences, type LiveViewPlacement } from '../session/agentDesktopPreferences';
 import { useT } from '../i18n';
@@ -11,7 +11,7 @@ export function LiveViewPlacementSetting({ tool }: { tool: 'browser' | 'computer
   const key = tool === 'browser' ? 'browserPlacement' : 'computerPlacement';
   return (
     <SettingsCard>
-      <SettingsRow icon={RiLayoutRightLine} label={t('agentDesktop.placement')} description={t('agentDesktop.placementHint')}>
+      <SettingsRow icon={IconLayoutRightLine} label={t('agentDesktop.placement')} description={t('agentDesktop.placementHint')}>
         <SegmentedControl
           aria-label={t('agentDesktop.placement')}
           selectedKeys={[preferences[key]]}
