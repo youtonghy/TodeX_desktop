@@ -290,6 +290,19 @@ export function ContainerSettings({ session, deviceName }: { session: TodeXSessi
         ))}
       </SettingsGroup>
 
+      <SettingsGroup label={t('container.prepare.title')} description={t('container.prepare.hint')}>
+        <SettingsCard>
+          <SettingsRow label={t('container.prepare.autoSync')} description={t('container.prepare.autoSyncHint')}>
+            <Switch
+              size="sm"
+              aria-label={t('container.prepare.autoSync')}
+              isSelected={prefs.autoSyncConfig !== false}
+              onChange={(on) => updatePrefs({ autoSyncConfig: on })}
+            />
+          </SettingsRow>
+        </SettingsCard>
+      </SettingsGroup>
+
       <SettingsGroup label={t('container.freeze.title')} description={t('container.freeze.hint')}>
         <SettingsCard>
           <SettingsRow label={t('container.freeze.enabled')} description={t('container.freeze.enabledHint')}>

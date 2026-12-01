@@ -398,6 +398,19 @@ export type BackendWakeGate = {
   wake: (backendId: string) => Promise<void>;
 };
 
+/** What getting a backend ready for a conversation's first send is doing (see setBackendPrepareGate). */
+export type BackendPrepareProgress = { stage: 'install' | 'sync'; done?: number; total?: number };
+/** Lets the desktop get a backend (a TodeX container) ready before a conversation's first send. */
+export type BackendPrepareGate = {
+  /** Null when `backendId` needs nothing; `installed` when the agent's CLI was installed just now.
+   * Throws to hold the send (the draft is restored). */
+  prepare: (
+    backendId: string,
+    provider: ProviderKind,
+    onProgress: (progress: BackendPrepareProgress) => void,
+  ) => Promise<{ installed: boolean } | null>;
+};
+
 /** How often a streaming conversation's record takes its new high-water mark. */
 const LAST_SEQUENCE_WRITE_MS = 2000;
 /** Prompt labels per turns page, and pages read per outline load. */
@@ -978,6 +991,20 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
   turnOutlinesRef.current = turnOutlines;
   const turnOutlineLoadsRef = useRef(new Map<string, Promise<void>>());
   const [submissionStatusByConversation, setSubmissionStatusByConversation] = useState<Record<string, 'sending' | 'running' | 'unknown' | undefined>>({});
+  /** First sends held while their backend gets ready (see BackendPrepareGate), by local conversation id. */
+  const [preparingByConversation, setPreparingByConversation] = useState<Record<string, BackendPrepareProgress>>({});
+  /** Agents a backend lacks but installs on a conversation's first send, as the desktop reported them. */
+  const [installableProvidersByBackend, setInstallableProvidersByBackend] = useState<Record<string, ProviderKind[]>>({});
+  const installableProvidersByBackendRef = useRef(installableProvidersByBackend);
+  installableProvidersByBackendRef.current = installableProvidersByBackend;
+  const setInstallableProviders = useCallback((backendId: string, providers: ProviderKind[]) => {
+    setInstallableProvidersByBackend((current) => {
+      const previous = current[backendId] ?? [];
+      if (previous.length === providers.length && previous.every((item, index) => item === providers[index])) return current;
+      const { [backendId]: _previous, ...rest } = current;
+      return providers.length ? { ...rest, [backendId]: providers } : rest;
+    });
+  }, []);
   const settledV2TurnsRef = useRef(new Map<string, string>());
   /** Drops per-conversation state the app rebuilds when a conversation is
    * opened again (diff text, subagent and agent-call lists, memories); with
@@ -4839,6 +4866,10 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
   const setBackendWakeGate = useCallback((gate: BackendWakeGate | null) => {
     backendWakeGateRef.current = gate;
   }, []);
+  const backendPrepareGateRef = useRef<BackendPrepareGate | null>(null);
+  const setBackendPrepareGate = useCallback((gate: BackendPrepareGate | null) => {
+    backendPrepareGateRef.current = gate;
+  }, []);
 
   /**
    * Shows the terminal `options.terminalId`: joins it when the backend still
@@ -6006,12 +6037,14 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       desktopAlert(t('alert.cannotSwitchAgent'), t('alert.cannotSwitchAgentBody'));
       return;
     }
+    const backendConnectionId = conversation.backendConnectionId ?? workspace.backendConnectionId ?? null;
     const descriptor = v2Providers.find((item) => item.id === provider);
-    if (!descriptor?.available) {
+    // A container installs a missing agent on the conversation's first send.
+    const installable = (installableProvidersByBackendRef.current[backendIdForConversation(conversation.id)] ?? []).includes(provider);
+    if (!descriptor || (!descriptor.available && !installable)) {
       desktopAlert(t('alert.agentUnavailable'), descriptor?.unavailableReason || t('alert.agentUnavailableBody'));
       return;
     }
-    const backendConnectionId = conversation.backendConnectionId ?? workspace.backendConnectionId ?? null;
     const rememberedSelection = resolveRememberedProviderSelection(backendConnectionId, provider);
     const runModes = rememberedRunModes(
       providerModelPreferencesRef.current[providerModelPreferenceKey(backendConnectionId, provider)],
@@ -6409,6 +6442,31 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
         || workspace.backendConnectionId
         || (isNoneWorkspaceId(workspace.id) ? noWorkspaceBackendIdRef.current || null : null);
       const backendProfile = backendConnectionId ? profileFor(backendConnectionId) : undefined;
+      // The backend may first need the agent installed or its config copied
+      // over (a TodeX container); the send waits for it.
+      const prepareGate = backendPrepareGateRef.current;
+      const prepareBackendId = backendIdForConversation(conversationId);
+      if (prepareGate && prepareBackendId && conversation.provider) {
+        try {
+          const prepared = await prepareGate.prepare(
+            prepareBackendId,
+            conversation.provider as ProviderKind,
+            (progress) => setPreparingByConversation((current) => ({ ...current, [conversationId]: progress })),
+          );
+          if (prepared?.installed) {
+            const { providers: fresh } = await backendApi(profileFor(prepareBackendId) ?? settings).listProviders();
+            v2ProvidersByBackendRef.current = { ...v2ProvidersByBackendRef.current, [prepareBackendId]: fresh };
+            setBackendProviders(prepareBackendId, fresh);
+          }
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          setLastError(message);
+          desktopAlert(t('alert.backendPrepareFailed'), message);
+          return null;
+        } finally {
+          setPreparingByConversation(({ [conversationId]: _done, ...rest }) => rest);
+        }
+      }
       const providers = (backendConnectionId ? v2ProvidersByBackendRef.current[backendConnectionId] : undefined) ?? v2ProvidersRef.current;
       const provider = providers.find(
         (item) => item.id === conversation.provider && item.available,
@@ -8300,6 +8358,10 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     setConversationLabelColor,
     submitChat,
     setBackendWakeGate,
+    setBackendPrepareGate,
+    preparingByConversation,
+    installableProvidersByBackend,
+    setInstallableProviders,
     sendAgentMessage,
     setConversationChatDraft,
     pendingPluginDrafts,

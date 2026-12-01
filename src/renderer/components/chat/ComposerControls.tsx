@@ -46,6 +46,8 @@ export interface ComposerSelectOption {
   id: string;
   label: string;
   icon?: ReactNode;
+  /** Muted second line, e.g. "installs on first send". */
+  description?: string;
 }
 
 /**
@@ -111,8 +113,11 @@ export function ComposerSelect({
                 {({ isSelected }) => (
                   <>
                     {option.icon}
-                    <span className={cx('min-w-0 flex-1 truncate text-body-medium', isSelected ? 'text-text-primary' : 'text-text-secondary')}>
-                      {option.label}
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className={cx('truncate text-body-medium', isSelected ? 'text-text-primary' : 'text-text-secondary')}>
+                        {option.label}
+                      </span>
+                      {option.description ? <span className="truncate text-caption-1-regular text-text-tertiary">{option.description}</span> : null}
                     </span>
                     {isSelected ? <IconCheckLine aria-hidden className="size-4 shrink-0 text-foreground-icon-primary" /> : null}
                   </>

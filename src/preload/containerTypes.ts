@@ -66,6 +66,8 @@ export type ContainerPrefs = {
   pruneMounts?: boolean;
   /** Stop the containers Desktop created when TodeX quits. */
   stopOnQuit?: boolean;
+  /** Default on: a conversation's first send installs its agent in the container and copies that agent's config from the host backend. */
+  autoSyncConfig?: boolean;
   /** Freeze (`docker pause`) a container after this many idle minutes; 0/absent: never. */
   freezeIdleMinutes?: number;
   /** First host port containers are published on, where they need one (default 17345). */

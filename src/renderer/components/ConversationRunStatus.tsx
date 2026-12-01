@@ -30,6 +30,8 @@ import { agentToolRequestTitle } from '../session/completionNotifications';
 type SubmissionStatus = 'sending' | 'running' | 'unknown' | undefined;
 type Props = {
   submissionStatus?: SubmissionStatus;
+  /** The backend getting ready for the first send (a container installing the agent or copying its config). */
+  preparing?: { stage: 'install' | 'sync'; done?: number; total?: number; agent: string };
   runtime?: ConversationRuntime;
   compaction?: ContextCompactionState & { recommended?: boolean };
   onRecover: () => Promise<void>;
@@ -37,7 +39,7 @@ type Props = {
   automaticCompaction?: boolean;
 };
 
-export function ConversationRunStatus({ submissionStatus, runtime, compaction, onRecover, automaticCompaction = false }: Props) {
+export function ConversationRunStatus({ submissionStatus, preparing, runtime, compaction, onRecover, automaticCompaction = false }: Props) {
   const t = useT();
   const [recovering, setRecovering] = useState(false);
   const unknown = submissionStatus === 'unknown';
@@ -63,6 +65,11 @@ export function ConversationRunStatus({ submissionStatus, runtime, compaction, o
     {unknown ? <Button className="mb-2" size="small" variant="secondary" disabled={recovering} aria-busy={recovering || undefined}
       leadingIcon={recovering ? SpinnerIcon : undefined}
       onClick={() => { void recover(); }}>{t('runStatus.review')}</Button> : null}
+    {preparing ? <div className="mb-2 flex items-center text-caption-1-medium" role="status">
+      <ShimmerText>{preparing.stage === 'install' ? t('runStatus.preparingInstall', { agent: preparing.agent })
+        : preparing.total ? t('runStatus.preparingSyncProgress', { agent: preparing.agent, done: preparing.done ?? 0, total: preparing.total })
+          : t('runStatus.preparingSync', { agent: preparing.agent })}</ShimmerText>
+    </div> : null}
     {compaction?.status === 'running' ? <div className="mb-2 flex items-center text-caption-1-medium" role="status">
       <ShimmerText>{t('runStatus.compacting')}</ShimmerText>
     </div> : null}

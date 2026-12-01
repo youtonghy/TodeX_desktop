@@ -1827,7 +1827,10 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
   const agentLabel = agentProvider
     ? providerDisplayName(agentProvider, 'Agent')
     : 'Agent';
-  const availableProviders = session.v2Providers.filter((item) => item.available);
+  // A container also offers the agents it installs on the conversation's first send.
+  const installableProviders = session.installableProvidersByBackend[session.activeBackendConnectionId] ?? [];
+  const availableProviders = session.v2Providers.filter((item) => item.available || installableProviders.includes(item.id));
+  const preparing = session.preparingByConversation[conversation.id];
   const providerDescriptor = session.v2Providers.find((item) => item.id === currentProvider);
   // Once the turn ended, only background tasks keep the agent working.
   const canStopBackgroundTasks = !thinking && !readOnly && backgroundTaskCount > 0
@@ -2504,6 +2507,7 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
           />
           <ConversationRunStatus
             submissionStatus={submissionStatus}
+            preparing={preparing ? { ...preparing, agent: agentLabel } : undefined}
             runtime={runtime}
             compaction={compaction}
             automaticCompaction={agentProvider === 'codex'}
@@ -2676,6 +2680,7 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
                         id: item.id,
                         label: providerDisplayName(item.id, item.displayName),
                         icon: <ProviderIcon provider={item.id} className="size-5 shrink-0" />,
+                        ...(item.available ? {} : { description: t('chat.agentInstallsOnSend') }),
                       }))}
                       onChange={(key) => {
                         if (!key || key === currentProvider) {

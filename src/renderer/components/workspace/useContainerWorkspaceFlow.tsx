@@ -1,8 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { IconCheckLine, IconCloseLine, IconFolderOpenLine } from '@/components/foundations/icons/icons';
-import { Chip } from '@/components/base/badges/chip';
 import { Button } from '@/components/base/buttons/button';
-import { Checkbox } from '@/components/base/checkbox/checkbox';
 import { Select, SelectItem } from '@/components/base/select/select';
 import { Textarea } from '@/components/base/textarea/textarea';
 import { Spinner } from '@/components/ui/spinner';
@@ -10,18 +8,14 @@ import { ConfirmDialog } from '@/components/ui/modal';
 import { CodeBlock } from '@/components/ui/code-block';
 import { cx } from '@/utils/cx';
 import { mapHostPathToBackend } from '@todex/protocol/pathMapping';
-import type { CliUpgradeOperation, CliVersionInfo, ManagedCliProvider } from '@todex/protocol/v2';
 import type { ContainerInfo, ContainerSetupDone, DockerEnvironment } from '../../../preload/containerTypes';
 import { useT } from '../../i18n';
-import { backendApi, fetchWorkspaceDirectorySnapshot } from '../../session/helpers';
+import { fetchWorkspaceDirectorySnapshot } from '../../session/helpers';
 import { backendBusy, connectContainer, containerProfiles, waitForLink } from '../../session/containerConnection';
-import { useConfigSync } from '../../session/useConfigSync';
 import { SETUP_TEMPLATES, detectTemplates, setupScript, templateText, type SetupTemplateId } from '../../session/containerSetup';
 import type { TodeXSession } from '../../session/useTodeXSession';
-import { AGENT_CONFIG_CATEGORIES, agentConfigSource } from '../settings/backendConnection';
 import { SettingsCard, SettingsNote, SettingsRow, SettingsValueField } from '../settings/SettingsRows';
 import { dockerProblemText } from '../settings/dockerProblem';
-import { installUnavailableKey } from '../../lib/cliSettings';
 
 const NEW_CONTAINER = '__new__';
 const TEMPLATE_LABELS = {
@@ -36,10 +30,8 @@ const TEMPLATE_LABELS = {
 /** Setup runs the user sent to the background: job id → workspace name, for the completion notice. */
 export const backgroundSetups = new Map<string, string>();
 const SETUP_LOG_LINES = 300;
-/** Offered pre-ticked when the container does not have it yet. */
-const DEFAULT_AGENTS: ManagedCliProvider[] = ['claude-code'];
 
-type Step = 'setup' | 'prepare' | 'init' | 'agents' | 'sync';
+type Step = 'setup' | 'prepare' | 'init';
 /** `auto`: the templates the folder's files suggest; `custom`: edited by hand. */
 type TemplateChoice = 'auto' | 'none' | 'custom' | SetupTemplateId;
 const TEMPLATE_IDS = Object.keys(SETUP_TEMPLATES) as SetupTemplateId[];
@@ -64,7 +56,9 @@ function containerPathOf(container: ContainerInfo, hostPath: string): string | n
  * New workspace → Container workspace: pick a host folder and a TodeX
  * container (or a new one), mount the folder, connect to the container's
  * backend (pairing on the way), create the workspace at the folder's
- * container path, then offer agent installs and config sync. Returns the
+ * container path, then run the folder's setup commands. Nothing is copied
+ * into the container here: a conversation's first send installs its agent
+ * and copies that agent's config (ContainerConversationPrep). Returns the
  * dialog's body and footer; CreateWorkspaceModal renders them.
  */
 export function useContainerWorkspaceFlow({ session, enabled, name, setName, deviceName, onDone, onOpenSettings }: {
@@ -90,7 +84,6 @@ export function useContainerWorkspaceFlow({ session, enabled, name, setName, dev
   const [progressLine, setProgressLine] = useState('');
   const [error, setError] = useState('');
   const [confirmRecreate, setConfirmRecreate] = useState(false);
-  const [profileId, setProfileId] = useState('');
   const [detected, setDetected] = useState<SetupTemplateId[]>([]);
   const [template, setTemplate] = useState<TemplateChoice>('auto');
   const [setupText, setSetupText] = useState('');
@@ -167,10 +160,10 @@ export function useContainerWorkspaceFlow({ session, enabled, name, setName, dev
       // The backend confirms it sees the folder at that path.
       const snapshot = await fetchWorkspaceDirectorySnapshot(sessionRef.current.settingsForBackend(id), backendPath);
       sessionRef.current.createWorkspace(name.trim() || basename(folder), snapshot.current, id);
-      setProfileId(id);
       setSetupTarget({ container: container.name, cwd: snapshot.current });
       setStage(null);
-      setStep(setupScript(setupText) ? 'init' : 'agents');
+      if (setupScript(setupText)) setStep('init');
+      else onDone();
     } catch (cause) {
       if (controller.signal.aborted) return;
       setError(errorText(cause));
@@ -196,20 +189,10 @@ export function useContainerWorkspaceFlow({ session, enabled, name, setName, dev
     onDone();
   };
 
-  const finishAgents = () => {
-    const source = agentConfigSource(sessionRef.current, profileId);
-    if (source && sessionRef.current.backendLinkStatus[source.id]?.state === 'open') setStep('sync');
-    else onDone();
-  };
-
-  const init = useSetupRunStep({ active: step === 'init', target: setupTarget, script: setupScript(setupText), workspaceName: name.trim() || basename(folder), onFinish: () => setStep('agents') });
-  const agents = useAgentInstallStep({ session, profileId: step === 'agents' ? profileId : '', onFinish: finishAgents });
-  const sync = useSyncStep({ session, profileId, active: step === 'sync', onFinish: onDone });
+  const init = useSetupRunStep({ active: step === 'init', target: setupTarget, script: setupScript(setupText), workspaceName: name.trim() || basename(folder), onFinish: onDone });
 
   if (!enabled) return { body: null, footer: null };
   if (step === 'init') return init;
-  if (step === 'agents') return agents;
-  if (step === 'sync') return sync;
 
   if (step === 'prepare') {
     const stages: Array<{ id: PrepareStage; label: string }> = [
@@ -443,168 +426,3 @@ function useSetupRunStep({ active, target, script, workspaceName, onFinish }: {
     ),
   };
 }
-
-type AgentRow = { cli: CliVersionInfo; operation?: CliUpgradeOperation; startError?: string };
-
-/** Lists the container's CLIs once `profileId` is set; installs the ticked ones over the backend API. */
-function useAgentInstallStep({ session, profileId, onFinish }: { session: TodeXSession; profileId: string; onFinish: () => void }): { body: ReactNode; footer: ReactNode } {
-  const t = useT();
-  const [rows, setRows] = useState<AgentRow[] | null>(null);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [error, setError] = useState('');
-  const [installing, setInstalling] = useState(false);
-  const settings = session.settingsForBackend(profileId);
-  const api = useMemo(() => backendApi(settings), [settings.serverUrl, settings.deviceSecret, settings.encryptionPublicKey, settings.transportVerified]);
-
-  useEffect(() => {
-    if (!profileId) return;
-    let cancelled = false;
-    setRows(null);
-    setError('');
-    void api.listCliVersions().then((response) => {
-      if (cancelled) return;
-      const managed = response.clis.filter((cli) => cli.kind === 'managed');
-      setRows(managed.map((cli) => ({ cli })));
-      setSelected(new Set(managed.filter((cli) => !cli.installed && cli.installSupported && DEFAULT_AGENTS.includes(cli.id as ManagedCliProvider)).map((cli) => cli.id)));
-    }, (cause) => !cancelled && setError(errorText(cause)));
-    return () => { cancelled = true; };
-  }, [api, profileId]);
-
-  const install = async () => {
-    if (!rows) return;
-    setInstalling(true);
-    const ids = rows.filter((row) => selected.has(row.cli.id)).map((row) => row.cli.id as ManagedCliProvider);
-    await Promise.all(ids.map(async (provider) => {
-      const update = (patch: Partial<AgentRow>) => setRows((current) => current?.map((row) => (row.cli.id === provider ? { ...row, ...patch } : row)) ?? null);
-      try {
-        let operation = await api.installCli(provider);
-        update({ operation });
-        while (operation.status === 'running') {
-          await new Promise((resolve) => setTimeout(resolve, 1500));
-          operation = await api.getCliUpgrade(operation.id);
-          update({ operation });
-        }
-      } catch (cause) {
-        update({ startError: errorText(cause) });
-      }
-    }));
-    setInstalling(false);
-    setSelected(new Set());
-    const fresh = await api.listCliVersions().catch(() => null);
-    if (fresh) setRows((current) => current?.map((row) => ({ ...row, cli: fresh.clis.find((cli) => cli.id === row.cli.id) ?? row.cli })) ?? null);
-  };
-
-  const attempted = rows?.some((row) => row.operation || row.startError) ?? false;
-  return {
-    body: (
-      <div className="flex flex-col gap-3">
-        <p className="text-body-regular text-text-secondary">{t('container.agents.hint')}</p>
-        {error ? <SettingsNote tone="danger" role="alert">{error}</SettingsNote> : null}
-        {!rows && !error ? <div className="flex justify-center py-4"><Spinner aria-label={t('container.agents.loading')} /></div> : null}
-        {rows ? (
-          <SettingsCard>
-            {rows.map(({ cli, operation, startError }) => {
-              const canInstall = !cli.installed && cli.installSupported === true;
-              const unavailableKey = cli.managedBy === 'image' ? undefined : installUnavailableKey(cli);
-              const failed = startError ?? (operation?.status === 'failed' ? operation.error || t('cli.installFailed') : '');
-              return (
-                <SettingsRow key={cli.id} label={cli.name} description={failed || cli.currentVersion || (unavailableKey && operation?.status !== 'running' ? t(unavailableKey) : undefined)}>
-                  {operation?.status === 'running' ? <Spinner aria-label={t('container.agents.installing')} />
-                    : cli.managedBy === 'image' ? <Chip variant="caption" color="neutral">{t('cli.statusImageManaged')}</Chip>
-                      : cli.installed ? <Chip variant="caption" color="lime">{t('container.agents.installed')}</Chip>
-                        : failed ? <Chip variant="caption" color="rose">{t('container.agents.failed')}</Chip> : null}
-                  {canInstall && operation?.status !== 'running' ? (
-                    <Checkbox
-                      aria-label={cli.name}
-                      isDisabled={installing}
-                      isSelected={selected.has(cli.id)}
-                      onChange={(on) => setSelected((current) => {
-                        const next = new Set(current);
-                        if (on) next.add(cli.id); else next.delete(cli.id);
-                        return next;
-                      })}
-                    />
-                  ) : null}
-                </SettingsRow>
-              );
-            })}
-          </SettingsCard>
-        ) : null}
-      </div>
-    ),
-    footer: (
-      <>
-        <Button variant="secondary" disabled={installing} onClick={onFinish}>{attempted ? t('container.flow.continue') : t('container.flow.skip')}</Button>
-        <Button disabled={installing || !selected.size} onClick={() => void install()}>{installing ? t('container.agents.installing') : t('container.agents.install')}</Button>
-      </>
-    ),
-  };
-}
-
-/** Copies agent config (accounts, settings, MCP, skills) from another backend with the existing sync engine. */
-function useSyncStep({ session, profileId, active, onFinish }: { session: TodeXSession; profileId: string; active: boolean; onFinish: () => void }): { body: ReactNode; footer: ReactNode } {
-  const t = useT();
-  const sync = useConfigSync(session, { sourceId: '', targetId: profileId, categories: AGENT_CONFIG_CATEGORIES }, { active });
-  const [requested, setRequested] = useState(false);
-  // Entering the step points the engine at this container.
-  useEffect(() => {
-    if (!active || !profileId) return;
-    const source = agentConfigSource(session, profileId);
-    sync.select(source?.id ?? '', profileId);
-  }, [active, profileId]);
-  // Once both sides are read, write every entry the plan selects by default.
-  const failure = sync.source.failure || sync.target.failure;
-  useEffect(() => {
-    if (!requested) return;
-    if (sync.ready) {
-      setRequested(false);
-      void sync.apply();
-    } else if (failure) {
-      setRequested(false);
-    }
-  }, [requested, sync.ready, failure]);
-
-  const sources = session.backendConnections.filter((item) => item.id !== profileId && item.deviceSecret && session.backendLinkStatus[item.id]?.state === 'open');
-  const results = [...sync.results.values()];
-  const failed = results.filter((result) => !result.ok);
-  const busy = sync.applying || requested;
-  const done = sync.applied;
-  return {
-    body: (
-      <div className="flex flex-col gap-3">
-        <p className="text-body-regular text-text-secondary">{t('container.sync.hint')}</p>
-        <Select
-          label={t('container.sync.source')}
-          className="w-full"
-          popoverClassName="w-(--trigger-width)"
-          isDisabled={busy || done}
-          selectedKey={sources.some((item) => item.id === sync.source.backendId) ? sync.source.backendId : null}
-          onSelectionChange={(key) => typeof key === 'string' && sync.setSourceId(key)}
-        >
-          {sources.map((item) => <SelectItem key={item.id} id={item.id} textValue={item.name}>{item.name} · {item.serverUrl}</SelectItem>)}
-        </Select>
-        {sync.progress ? <SettingsNote>{t('container.sync.progress', { done: sync.progress.done, total: sync.progress.total })}</SettingsNote> : null}
-        {failure ? <SettingsNote tone="danger" role="alert">{failure}</SettingsNote> : null}
-        {sync.source.snapshot?.errors.length ? <SettingsNote tone="warning">{sync.source.snapshot.errors.map((item) => item.message).join('\n')}</SettingsNote> : null}
-        {done ? (
-          <SettingsNote tone={failed.length ? 'warning' : 'muted'}>
-            {failed.length
-              ? t('container.sync.partial', { ok: results.length - failed.length, failed: failed.length })
-              : results.length ? t('container.sync.done', { count: results.length }) : t('container.sync.nothing')}
-          </SettingsNote>
-        ) : null}
-      </div>
-    ),
-    footer: (
-      <>
-        <Button variant="secondary" disabled={busy} onClick={onFinish}>{done ? t('container.flow.finish') : t('container.flow.skip')}</Button>
-        {!done ? (
-          <Button disabled={busy || !sources.some((item) => item.id === sync.source.backendId)} onClick={() => setRequested(true)}>
-            {busy ? t('container.sync.running') : t('container.sync.start')}
-          </Button>
-        ) : null}
-      </>
-    ),
-  };
-}
-

@@ -1,3 +1,4 @@
+import { ContainerConversationPrep } from '../components/container/ContainerConversationPrep';
 import { ContainerFreezer } from '../components/container/ContainerFreezer';
 import { ContainerMountCleanup } from '../components/container/ContainerMountCleanup';
 import { ContainerSetupNotices } from '../components/workspace/ContainerWorkspaceFlow';
@@ -10,6 +11,7 @@ export function AppOverlays({ session }: { session: TodeXSession }) {
     <>
       {session.hydrated ? <ContainerMountCleanup session={session} /> : null}
       {session.hydrated ? <ContainerFreezer session={session} /> : null}
+      {session.hydrated ? <ContainerConversationPrep session={session} /> : null}
       <ContainerSetupNotices />
     </>
   );
