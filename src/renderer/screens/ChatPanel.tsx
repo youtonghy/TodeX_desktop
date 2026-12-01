@@ -11,7 +11,7 @@ import { ScheduleConversationDialog } from '../components/ScheduleConversationDi
 import { RadialMenu, useRadialMenuTrigger, type RadialMenuItem } from '@/components/ui/radial-menu';
 import { useFeatureModes } from '../session/featureToggles';
 import { NoticeToast } from '../components/NoticeToast';
-import { IconArrowDownDoubleLine, IconArrowGoBackLine, IconArrowUpLine, IconAttachment2, IconBarChartBoxLine, IconChat3Line, IconCloseLine, IconCodeSSlashLine, IconCpuLine, IconEditLine, IconGitBranchLine, IconGitMergeLine, IconListCheck2, IconListCheck3, IconRouteLine, IconShieldCheckLine, IconShieldLine, IconSparkling2Line, IconSpeedUpLine, IconSpyLine, IconStopFill, IconTimerLine, IconUploadCloud2Line } from '@/components/foundations/icons/icons';
+import { IconArrowDownDoubleLine, IconArrowGoBackLine, IconArrowUpLine, IconAttachment2, IconBarChartBoxLine, IconBrainLine, IconChat3Line, IconCloseLine, IconCodeSSlashLine, IconEditLine, IconGitBranchLine, IconGitMergeLine, IconListCheck2, IconListCheck3, IconRouteLine, IconShieldCheckLine, IconShieldLine, IconSparkling2Line, IconSpeedUpLine, IconSpyLine, IconStopFill, IconTimerLine, IconUploadCloud2Line } from '@/components/foundations/icons/icons';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import type { ComponentProps, Dispatch, KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, SetStateAction } from 'react';
 import { Focusable } from 'react-aria-components';
@@ -2232,7 +2232,7 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
   const effortClass = displayedEffortLevel ? EFFORT_TEXT[displayedEffortLevel] : undefined;
   const modelTrigger = (
     <>
-      <IconCpuLine aria-hidden className={cx(COMPOSER_CONTROL_ICON, effortClass ?? (displayedReasoningEffort ? 'text-text-accent' : undefined))} />
+      <IconBrainLine aria-hidden className={cx(COMPOSER_CONTROL_ICON, effortClass ?? (displayedReasoningEffort ? 'text-text-accent' : undefined))} />
       <span className="composer-control__text">{currentModelDescriptor?.displayName || modelDisplayLabel(currentModel, session.modelCatalog)}</span>
       {displayedReasoningEffort ? (
         <span className={cx('composer-control__effort text-caption-1-semibold', effortClass ?? 'text-text-accent')}>

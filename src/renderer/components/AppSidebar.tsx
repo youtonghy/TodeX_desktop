@@ -1892,7 +1892,7 @@ export function AppSidebar({
   ];
 
   const secondaryItems: DashboardNavItem[] = [
-    { key: 'settings', label: t('app.settings'), icon: IconSettings3Fill, isSelected: false, onClick: onOpenSettings },
+    { key: 'settings', label: t('app.settings'), icon: IconSettings3Fill, iconClassName: 'text-chart-9-active', isSelected: false, onClick: onOpenSettings },
   ];
 
   // TodeX mark with the backend health dot; its ring matches the surface.
