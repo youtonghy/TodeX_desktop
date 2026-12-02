@@ -51,7 +51,7 @@ import { platform } from '../platform';
 import { sameRecordValues, useRuntimeSelector, useTimelineSelector } from '../session/conversationStore';
 import { awaitedBackgroundTasks, type ConversationRuntime } from '@todex/protocol/conversationRuntime';
 import { useKanbanTasks } from '../session/kanbanTasks';
-import { setFeaturesMoreOpen, useFeatureModes, useFeaturesMoreOpen, type FeatureId } from '../session/featureToggles';
+import { featureModeOf, setFeaturesMoreOpen, useFeatureModes, useFeaturesMoreOpen, type FeatureId } from '../session/featureToggles';
 import { BACKEND_LABEL_COLORS, backendLabelColor } from '../session/backendColors';
 import { WORKSPACE_GROUP_FIELD_MAX, collectWorkspaceTags, groupWorkspaceEntries, groupWorkspaceEntriesByTag, moveWorkspaceEntry, moveWorkspaceToGroup, newWorkspaceGroupId, normalizeWorkspaceTags, removeWorkspaceFromGroup, renameWorkspaceGroup, setWorkspaceGroupTags, ungroupWorkspaceGroup, workspaceLayoutPatches } from '@todex/protocol/todex';
 import type { WorkspaceDragSource, WorkspaceDropTarget, WorkspaceRecord, WorkspaceSidebarEntry, WorkspaceTagSection } from '@todex/protocol/todex';
@@ -1868,9 +1868,7 @@ export function AppSidebar({
       },
     },
   ];
-  // The Schedule page is made of scheduled sends: off with them.
-  const featureMode = (feature: FeatureId) => (feature === 'arrange' && features.scheduledConversations === 'off' ? 'off' : features[feature]);
-  const foldedItems = featureItems.filter((item) => featureMode(item.feature) === 'folded');
+  const foldedItems = featureItems.filter((item) => featureModeOf(features, item.feature) === 'folded');
   const moreStandsIn = !featuresMoreOpen && foldedItems.some((item) => item.isSelected);
   const primaryItems: DashboardNavItem[] = [
     {
@@ -1885,7 +1883,7 @@ export function AppSidebar({
       },
     },
     ...newConversationItems,
-    ...featureItems.filter((item) => featureMode(item.feature) === 'shown'),
+    ...featureItems.filter((item) => featureModeOf(features, item.feature) === 'shown'),
     ...(foldedItems.length > 0 ? [
       {
         key: 'more-features',

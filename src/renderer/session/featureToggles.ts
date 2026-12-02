@@ -12,6 +12,16 @@ const STORAGE_KEY = 'todex.features.v1';
 const MORE_KEY = 'todex.features.moreOpen.v1';
 const DEFAULTS: FeatureModes = { scheduledConversations: 'shown', terminal: 'shown', kanban: 'shown', arrange: 'shown' };
 
+/** Features built on another one: they are off while it is. The Schedule
+ * page is made of scheduled sends. */
+export const FEATURE_REQUIRES: Partial<Record<FeatureId, FeatureId>> = { arrange: 'scheduledConversations' };
+
+/** The mode a feature acts in, counting the feature it needs. */
+export function featureModeOf(modes: FeatureModes, id: FeatureId): FeatureMode {
+  const needs = FEATURE_REQUIRES[id];
+  return needs && modes[needs] === 'off' ? 'off' : modes[id];
+}
+
 const isMode = (value: unknown): value is FeatureMode => value === 'shown' || value === 'folded' || value === 'off';
 
 function readModes(): FeatureModes {

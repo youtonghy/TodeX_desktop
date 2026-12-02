@@ -51,7 +51,7 @@ import { useAppShortcuts, useShortcutHintTracking } from './lib/shortcuts';
 import { useT } from './i18n';
 import type { SettingsSectionRequest } from './screens/SettingsPanel';
 import { useAppearance } from './lib/appearance';
-import { useFeatureModes } from './session/featureToggles';
+import { featureModeOf, useFeatureModes } from './session/featureToggles';
 
 // Secondary surfaces load on demand so the main bundle stays small.
 const SettingsPanel = lazy(() => import('./screens/SettingsPanel').then((module) => ({ default: module.SettingsPanel })));
@@ -238,8 +238,7 @@ export function App() {
   const features = useFeatureModes();
   const terminalEnabled = features.terminal !== 'off';
   const kanbanEnabled = features.kanban !== 'off';
-  // The Schedule page is made of scheduled sends, so it goes with them.
-  const arrangeEnabled = features.arrange !== 'off' && features.scheduledConversations !== 'off';
+  const arrangeEnabled = featureModeOf(features, 'arrange') !== 'off';
   // Turning a feature off leaves its view, however it was opened.
   useEffect(() => {
     if ((panel === 'ssh' && !terminalEnabled) || (panel === 'kanban' && !kanbanEnabled) || (panel === 'arrange' && !arrangeEnabled)) setPanel(null);

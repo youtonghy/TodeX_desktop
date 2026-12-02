@@ -2,7 +2,7 @@ import { IconCalendarTodoLine, IconTerminalLine, IconTimeLine, IconTimerLine } f
 import { SegmentedControl, SegmentedControlItem } from '@/components/base/segmented-control/segmented-control';
 import { Switch } from '@/components/base/switch/switch';
 import { SettingsCard, SettingsGroup, SettingsRow } from './settings/SettingsRows';
-import { setFeatureMode, useFeatureModes, type FeatureId, type FeatureMode } from '../session/featureToggles';
+import { FEATURE_REQUIRES, setFeatureMode, useFeatureModes, type FeatureId, type FeatureMode } from '../session/featureToggles';
 import { useT, type MessageKey } from '../i18n';
 
 /** `toggle` features live in the composer, not the sidebar: they are only on or off. */
@@ -17,12 +17,16 @@ const FEATURES: Array<{ id: FeatureId; label: MessageKey; hint: MessageKey; icon
 export function FeatureSettings() {
   const t = useT();
   const modes = useFeatureModes();
+  const needsOff = (id: FeatureId) => {
+    const needs = FEATURE_REQUIRES[id];
+    return Boolean(needs && modes[needs] === 'off');
+  };
   return (
     <SettingsGroup description={t('settings.featuresNote')}>
       <SettingsCard>
         {FEATURES.map(({ id, label, hint, icon, toggle }) => (
-          // The Schedule page is made of scheduled sends: off with them.
-          id === 'arrange' && modes.scheduledConversations === 'off' ? null : (
+          // A feature built on one that is off has nothing to set.
+          needsOff(id) ? null : (
           <SettingsRow key={id} icon={icon} label={t(label)} description={t(hint)}>
             {toggle ? (
               <Switch
