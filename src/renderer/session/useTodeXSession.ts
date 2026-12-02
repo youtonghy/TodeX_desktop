@@ -23,7 +23,18 @@ import { LiveTranscripts } from './liveTranscripts';
 import { isLocalBackendUrl } from '@todex/protocol/mobileParity';
 import { uploadedPromptContent } from '@todex/protocol/promptUploads';
 import { isIpcServerUrl } from '@todex/protocol/ipcServerUrl';
-import { configureKanbanRouting, configureKanbanSync, syncKanbanTasksFromBackend } from './kanbanTasks';
+import {
+  attachKanbanTask,
+  configureKanbanRouting,
+  configureKanbanSync,
+  detachKanbanTask,
+  getKanbanTasks,
+  kanbanTaskCanStartConversation,
+  kanbanTaskDraftText,
+  replaceKanbanTaskConversation,
+  syncKanbanTasksFromBackend,
+  type KanbanTask,
+} from './kanbanTasks';
 import { t } from '../i18n';
 import { toast } from '../components/ui/toast-store';
 import { piExtensionPlainText } from '../components/piExtensionPresentation';
@@ -7138,6 +7149,29 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     return true;
   }, [addFollowUp, composerAttachments, ensureConversationAgent, getConversationContext, materializeV2Conversation, rememberMentionReferences, scheduleConversation, selectedSkills, setConversationAttachments, setConversationChatDraft, setConversationComposerSelection, setConversationSelectedSkills, setLastError, thinkingConversations, stores]);
 
+  /** Schedules a Plan task without opening it (the Schedule page): a fresh
+   * conversation in its workspace takes the task's draft as its message,
+   * held until `at` (ISO instant), with the workspace's default agent and
+   * modes. Resolves whether it was scheduled. A refusal before the
+   * conversation reached the backend leaves the task as it was. */
+  const scheduleTaskAt = useCallback(async (task: KanbanTask, at: string): Promise<boolean> => {
+    if (!kanbanTaskCanStartConversation(task, getKanbanTasks())) return false;
+    const created = createConversation(task.workspaceId, { title: task.title, fresh: true, select: false });
+    if (!created) return false;
+    attachKanbanTask(task.id, created.id);
+    setConversationChatDraft(created.id, kanbanTaskDraftText(task));
+    const scheduled = await scheduleChat(created.id, at);
+    const record = stores.conversations.get().find((item) => item.id === created.id);
+    if (record?.v2ConversationId) replaceKanbanTaskConversation(task.id, created.id, record.v2ConversationId);
+    else if (!scheduled) {
+      // Nothing reached the backend: the task waits again, and the unused
+      // draft is recycled by the next new conversation.
+      detachKanbanTask(task.id, created.id);
+      setConversationChatDraft(created.id, '');
+    }
+    return scheduled;
+  }, [createConversation, scheduleChat, setConversationChatDraft, stores]);
+
   /** A conversation whose composer should open its schedule picker once
    * shown (a kanban task scheduled from the board). */
   const [composerScheduleRequest, setComposerScheduleRequest] = useState<string | null>(null);
@@ -8290,6 +8324,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     scheduleConversation,
     sendScheduledNow,
     scheduleChat,
+    scheduleTaskAt,
     composerScheduleRequest,
     requestComposerSchedule: setComposerScheduleRequest,
     composerSendModes,

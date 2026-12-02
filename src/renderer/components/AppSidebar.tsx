@@ -1,4 +1,4 @@
-import { IconPushpin2Fill, IconLockLine, IconSpyLine, IconAddLine, IconArrowRightSLine, IconCheckLine, IconFolderReduceLine, IconFoldersLine, IconFolderTransferLine, IconPencilLine, IconEdit2Line, IconErrorWarningLine, IconGitBranchLine, IconDeleteBinLine, IconArrowDownSLine, IconBookOpenLine, IconAddCircleFill, IconCalendarTodoFill, IconFolder3Fill, IconFolderOpenFill, IconFoldersFill, IconHome5Fill, IconSettings3Fill, IconTerminalBoxFill, IconMoreFill, IconPaletteLine, IconPriceTag3Line, IconTimeLine } from '@/components/foundations/icons/icons';
+import { IconPushpin2Fill, IconLockLine, IconSpyLine, IconAddLine, IconArrowRightSLine, IconCheckLine, IconFolderReduceLine, IconFoldersLine, IconFolderTransferLine, IconPencilLine, IconEdit2Line, IconErrorWarningLine, IconGitBranchLine, IconDeleteBinLine, IconArrowDownSLine, IconBookOpenLine, IconAddCircleFill, IconCalendarTodoFill, IconFolder3Fill, IconFolderOpenFill, IconFoldersFill, IconHome5Fill, IconSettings3Fill, IconTerminalBoxFill, IconMoreFill, IconPaletteLine, IconPriceTag3Line, IconTimeFill, IconTimeLine } from '@/components/foundations/icons/icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent, ReactNode, SyntheticEvent } from 'react';
 import {
@@ -92,6 +92,8 @@ type Props = {
   onOpenSettings: () => void;
   onOpenProfile: () => void;
   onOpenKanban: () => void;
+  /** Opens the Schedule page. */
+  onOpenArrange: () => void;
   onOpenHome: () => void;
   homeActive?: boolean;
   /** Toggles the SSH view (hosts, keys, SSH terminals, remote files). */
@@ -99,6 +101,8 @@ type Props = {
   terminalActive?: boolean;
   /** The task board is showing in the main area. */
   kanbanActive?: boolean;
+  /** The Schedule page is showing in the main area. */
+  arrangeActive?: boolean;
   profileActive?: boolean;
   /** Called after the user picks a conversation, e.g. to leave the SSH view. */
   onSelectConversation?: () => void;
@@ -457,11 +461,13 @@ export function AppSidebar({
   onOpenSettings,
   onOpenProfile,
   onOpenKanban,
+  onOpenArrange,
   onOpenHome,
   homeActive,
   onOpenTerminal,
   terminalActive = false,
   kanbanActive = false,
+  arrangeActive = false,
   profileActive = false,
   onSelectConversation,
 }: Props) {
@@ -493,7 +499,7 @@ export function AppSidebar({
   // A standalone page (home, terminal, plan, profile) replaces the
   // conversation in the main area, so the list stops marking the workspace
   // and conversation behind it; picking one of them leaves the page.
-  const standalonePageActive = Boolean(homeActive) || terminalActive || kanbanActive || profileActive;
+  const standalonePageActive = Boolean(homeActive) || terminalActive || kanbanActive || arrangeActive || profileActive;
   const selectedRowId = standalonePageActive ? '' : activeRowId;
   const selectedConversationId = standalonePageActive ? null : session.activeConversationId;
   const rowIdOf = useCallback((conversation: TodeXSession['conversations'][number]) => (
@@ -1848,8 +1854,23 @@ export function AppSidebar({
       },
       hint: <ShortcutHint id="kanban" />,
     },
+    {
+      feature: 'arrange',
+      key: 'arrange',
+      label: t('sidebar.arrange'),
+      icon: IconTimeFill,
+      iconClassName: 'text-chart-4-active',
+      isSelected: arrangeActive,
+      toggle: true,
+      onClick: () => {
+        if (mobile) onCloseMobile?.();
+        onOpenArrange();
+      },
+    },
   ];
-  const foldedItems = featureItems.filter((item) => features[item.feature] === 'folded');
+  // The Schedule page is made of scheduled sends: off with them.
+  const featureMode = (feature: FeatureId) => (feature === 'arrange' && features.scheduledConversations === 'off' ? 'off' : features[feature]);
+  const foldedItems = featureItems.filter((item) => featureMode(item.feature) === 'folded');
   const moreStandsIn = !featuresMoreOpen && foldedItems.some((item) => item.isSelected);
   const primaryItems: DashboardNavItem[] = [
     {
@@ -1864,7 +1885,7 @@ export function AppSidebar({
       },
     },
     ...newConversationItems,
-    ...featureItems.filter((item) => features[item.feature] === 'shown'),
+    ...featureItems.filter((item) => featureMode(item.feature) === 'shown'),
     ...(foldedItems.length > 0 ? [
       {
         key: 'more-features',

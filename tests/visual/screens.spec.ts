@@ -277,6 +277,50 @@ for (const theme of ['light', 'dark'] as Theme[]) {
       await expect(page).toHaveScreenshot(`plan-date-range-${theme}.png`, { mask: volatile(page) });
     });
 
+    // The Schedule page: the Plan's waiting tasks beside the next seven
+    // days' sessions, the legacy task schedule booked in it, and the list of
+    // scheduled sends under it.
+    test('schedule page', async ({ page, openDemo }) => {
+      await openDemo(theme);
+      await page.getByRole('button', { name: '安排', exact: true }).click();
+      await expect(page.getByText('待安排 4 项', { exact: false })).toBeVisible();
+      await settle(page);
+      await expect(page).toHaveScreenshot(`schedule-page-${theme}.png`, { mask: volatile(page) });
+    });
+
+    // Dropping a waiting task into a session schedules it on the (demo)
+    // backend: it stays booked there and joins the list.
+    test('schedule page: task dropped into a session', async ({ page, openDemo }) => {
+      await openDemo(theme);
+      await page.getByRole('button', { name: '安排', exact: true }).click();
+      const from = await page.locator('[data-card="task:task-3"]').boundingBox();
+      const to = await page.locator('[data-cell="5"]').boundingBox();
+      if (!from || !to) throw new Error('schedule board not laid out');
+      await page.mouse.move(from.x + 20, from.y + 10);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 40, from.y + 20, { steps: 4 });
+      await page.mouse.move(to.x + 30, to.y + 20, { steps: 8 });
+      await page.mouse.up();
+      await page.getByLabel('通知', { exact: true }).getByRole('button', { name: '关闭通知' }).click();
+      await expect(page.locator('[data-chip][data-task^="conv:"]')).toBeVisible();
+      // The list under the week, where the new schedule joins the legacy one.
+      await page.getByText('已安排', { exact: true }).scrollIntoViewIfNeeded();
+      await page.mouse.move(0, 0);
+      await settle(page);
+      await expect(page).toHaveScreenshot(`schedule-dropped-${theme}.png`, { mask: volatile(page) });
+    });
+
+    // Auto places the whole stack as a draft that only Apply schedules.
+    test('schedule page: auto draft', async ({ page, openDemo }) => {
+      await openDemo(theme);
+      await page.getByRole('button', { name: '安排', exact: true }).click();
+      await page.getByRole('radio', { name: '自动' }).click();
+      await expect(page.getByText('已自动排入 4 项', { exact: false })).toBeVisible();
+      await page.mouse.move(0, 0);
+      await settle(page);
+      await expect(page).toHaveScreenshot(`schedule-auto-draft-${theme}.png`, { mask: volatile(page) });
+    });
+
     test('profile page', async ({ page, openDemo }) => {
       await openDemo(theme);
       await page.getByRole('button', { name: '个人主页' }).click();

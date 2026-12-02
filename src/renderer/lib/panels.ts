@@ -17,6 +17,8 @@ export type DesktopPanel =
   /** Workbench tab with the agents one conversation called (Agent Calling). */
   | 'agent-calls'
   | 'kanban'
+  /** Plan tasks sorted into the week's sessions as scheduled sends; renders as the main content inside AppLayout. */
+  | 'arrange'
   /** The home page the app starts on (live status, today, plan limits); renders as the main content inside AppLayout. */
   | 'home'
   /** Read-only Workbench tab following one agent `ssh_exec` call. */
@@ -77,6 +79,8 @@ export function panelFromRoute(name: string): DesktopPanel | null {
       return 'v2';
     case 'Kanban':
       return 'kanban';
+    case 'Arrange':
+      return 'arrange';
     case 'Ssh':
       return 'ssh';
     default:

@@ -1,4 +1,4 @@
-import { IconCalendarTodoLine, IconTerminalLine, IconTimerLine } from '@/components/foundations/icons/icons';
+import { IconCalendarTodoLine, IconTerminalLine, IconTimeLine, IconTimerLine } from '@/components/foundations/icons/icons';
 import { SegmentedControl, SegmentedControlItem } from '@/components/base/segmented-control/segmented-control';
 import { Switch } from '@/components/base/switch/switch';
 import { SettingsCard, SettingsGroup, SettingsRow } from './settings/SettingsRows';
@@ -10,6 +10,7 @@ const FEATURES: Array<{ id: FeatureId; label: MessageKey; hint: MessageKey; icon
   { id: 'scheduledConversations', label: 'schedule.feature', hint: 'settings.featureScheduleHint', icon: IconTimerLine, toggle: true },
   { id: 'terminal', label: 'sidebar.terminal', hint: 'settings.featureTerminalHint', icon: IconTerminalLine },
   { id: 'kanban', label: 'sidebar.kanban', hint: 'settings.featureKanbanHint', icon: IconCalendarTodoLine },
+  { id: 'arrange', label: 'sidebar.arrange', hint: 'settings.featureArrangeHint', icon: IconTimeLine },
 ];
 
 /** Shows each optional sidebar feature, folds it under "More", or turns it off. */
@@ -20,6 +21,8 @@ export function FeatureSettings() {
     <SettingsGroup description={t('settings.featuresNote')}>
       <SettingsCard>
         {FEATURES.map(({ id, label, hint, icon, toggle }) => (
+          // The Schedule page is made of scheduled sends: off with them.
+          id === 'arrange' && modes.scheduledConversations === 'off' ? null : (
           <SettingsRow key={id} icon={icon} label={t(label)} description={t(hint)}>
             {toggle ? (
               <Switch
@@ -43,6 +46,7 @@ export function FeatureSettings() {
               </SegmentedControl>
             )}
           </SettingsRow>
+          )
         ))}
       </SettingsCard>
     </SettingsGroup>

@@ -83,6 +83,8 @@ Pick the model from a searchable list and drag the reasoning effort; Codex also 
 | :---: | :---: |
 | ![Task board](docs/screenshots/task-board-en.png) | ![Plan calendar](docs/screenshots/plan-calendar-en.png) |
 
+**Schedule** sorts the Plan's waiting tasks into the next seven days' sessions (starting 07:00, 12:00, 17:00 and 22:00 in the backend's time zone): drop a task into a session and a new conversation sends its draft then; drag a booked card to move it; **Auto** places everything as a draft that only **Apply** schedules. The **Scheduled** list below collects every scheduled send on that backend, with send now, cancel and open.
+
 ## Private conversations and scheduled send
 
 Right-click or hold the Send button to choose how the message goes; the choice shows beside Send (click it to cancel), and pressing Send applies it.

@@ -60,6 +60,7 @@ const WorkbenchPanel = lazy(() => import('./screens/WorkbenchPanel').then((modul
 const ProfilePanel = lazy(() => import('./screens/ProfilePanel').then((module) => ({ default: module.ProfilePanel })));
 const HomePanel = lazy(() => import('./screens/HomePanel').then((module) => ({ default: module.HomePanel })));
 const KanbanPanel = lazy(() => import('./screens/KanbanPanel').then((module) => ({ default: module.KanbanPanel })));
+const ArrangePanel = lazy(() => import('./screens/ArrangePanel').then((module) => ({ default: module.ArrangePanel })));
 const SshPanel = lazy(() => import('./screens/SshPanel').then((module) => ({ default: module.SshPanel })));
 
 function PanelFallback() {
@@ -225,20 +226,24 @@ export function App() {
     : session.activeBackendConnectionId;
   // The task board, like the terminal, takes the conversation's place in the shell.
   const kanbanActive = panel === 'kanban';
+  // And the Schedule page, the Plan's tasks in the week's sessions.
+  const arrangeActive = panel === 'arrange';
   // So does the user's profile page.
   const profileActive = panel === 'profile';
   // A full page in the conversation's place: it sits on the full surface and
   // the Workbench stays hidden.
   // And the home page, which the app starts on.
   const homeActive = panel === 'home';
-  const pageActive = kanbanActive || profileActive || homeActive;
+  const pageActive = kanbanActive || arrangeActive || profileActive || homeActive;
   const features = useFeatureModes();
   const terminalEnabled = features.terminal !== 'off';
   const kanbanEnabled = features.kanban !== 'off';
+  // The Schedule page is made of scheduled sends, so it goes with them.
+  const arrangeEnabled = features.arrange !== 'off' && features.scheduledConversations !== 'off';
   // Turning a feature off leaves its view, however it was opened.
   useEffect(() => {
-    if ((panel === 'ssh' && !terminalEnabled) || (panel === 'kanban' && !kanbanEnabled)) setPanel(null);
-  }, [panel, terminalEnabled, kanbanEnabled]);
+    if ((panel === 'ssh' && !terminalEnabled) || (panel === 'kanban' && !kanbanEnabled) || (panel === 'arrange' && !arrangeEnabled)) setPanel(null);
+  }, [panel, terminalEnabled, kanbanEnabled, arrangeEnabled]);
   const scopeKey = !session.hydrated || !session.workbenchSharingHydrated ? ''
     : sshActive ? sshWorkbenchScopeKey(sshBackendId || session.settings.serverUrl)
       : workbenchScopeKey(
@@ -317,7 +322,7 @@ export function App() {
   openPanelHandlerRef.current = openPanel;
 
   useEffect(() => {
-    setPanel(current => current && ['settings', 'profile', 'kanban', 'home', 'ssh'].includes(current) ? current : null);
+    setPanel(current => current && ['settings', 'profile', 'kanban', 'arrange', 'home', 'ssh'].includes(current) ? current : null);
     setSlashCommand(undefined);
   }, [scopeKey]);
 
@@ -503,7 +508,7 @@ export function App() {
   // A category to show (About, from the update menu or the About route).
   useEffect(() => { if (!settingsOpen) setSettingsSectionRequest(undefined); }, [settingsOpen]);
   const modalPanel = settingsOpen;
-  const overlayPanel = panelScopeRef.current === scopeKey && panel && panel !== 'kanban' && panel !== 'profile' && panel !== 'home' && panel !== 'ssh' && !modalPanel && !isWorkbenchTab(panel) ? panel : null;
+  const overlayPanel = panelScopeRef.current === scopeKey && panel && panel !== 'kanban' && panel !== 'arrange' && panel !== 'profile' && panel !== 'home' && panel !== 'ssh' && !modalPanel && !isWorkbenchTab(panel) ? panel : null;
 
   const asideContent = (
     !scopeKey || !layout.hydrated ? null : (
@@ -537,7 +542,7 @@ export function App() {
         </span>
       )}
       {sshActive || pageActive ? (
-        <span className="min-w-0 flex-1 truncate text-body-semibold text-text-primary">{t(homeActive ? 'sidebar.home' : kanbanActive ? 'sidebar.kanban' : profileActive ? 'app.profile' : 'ssh.title')}</span>
+        <span className="min-w-0 flex-1 truncate text-body-semibold text-text-primary">{t(homeActive ? 'sidebar.home' : kanbanActive ? 'sidebar.kanban' : arrangeActive ? 'sidebar.arrange' : profileActive ? 'app.profile' : 'ssh.title')}</span>
       ) : (
         <ConversationHeaderDetails session={session} title={session.activeConversation?.title ?? t('app.conversation')} gitOpen={gitOpen} onOpenGit={() => setGitOpen(true)} />
       )}
@@ -570,6 +575,10 @@ export function App() {
     ) : kanbanActive ? (
       <PanelBoundary>
         <KanbanPanel session={session} onOpenConversation={() => setPanel(null)} />
+      </PanelBoundary>
+    ) : arrangeActive ? (
+      <PanelBoundary>
+        <ArrangePanel session={session} onOpenConversation={() => setPanel(null)} />
       </PanelBoundary>
     ) : sshActive ? (
       <PanelBoundary>
@@ -648,13 +657,15 @@ export function App() {
       onOpenSettings={() => setPanel('settings')}
       onOpenProfile={() => { setPanel('profile'); persistAsideOpen(false); }}
       onOpenKanban={() => { setPanel('kanban'); persistAsideOpen(false); }}
+      onOpenArrange={() => { setPanel('arrange'); persistAsideOpen(false); }}
+      arrangeActive={arrangeActive}
       onOpenHome={() => { setPanel('home'); persistAsideOpen(false); }}
       homeActive={homeActive}
       onOpenTerminal={toggleSshView}
       terminalActive={sshActive}
       kanbanActive={kanbanActive}
       profileActive={profileActive}
-      onSelectConversation={() => setPanel(current => current === 'ssh' || current === 'kanban' || current === 'profile' || current === 'home' ? null : current)}
+      onSelectConversation={() => setPanel(current => current === 'ssh' || current === 'kanban' || current === 'arrange' || current === 'profile' || current === 'home' ? null : current)}
     />
   );
   const drawerOpen = isMobile && mobileNavOpen;

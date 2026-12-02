@@ -1,15 +1,16 @@
 import { useSyncExternalStore } from 'react';
 
 /** Optional features the user can show, fold under "More", or turn off.
- * `scheduledConversations` is the composer's scheduled send, only on or off. */
-export const FEATURE_IDS = ['scheduledConversations', 'terminal', 'kanban'] as const;
+ * `scheduledConversations` is the composer's scheduled send, only on or off;
+ * `arrange` (the Schedule page) needs it. */
+export const FEATURE_IDS = ['scheduledConversations', 'terminal', 'kanban', 'arrange'] as const;
 export type FeatureId = (typeof FEATURE_IDS)[number];
 export type FeatureMode = 'shown' | 'folded' | 'off';
 export type FeatureModes = Record<FeatureId, FeatureMode>;
 
 const STORAGE_KEY = 'todex.features.v1';
 const MORE_KEY = 'todex.features.moreOpen.v1';
-const DEFAULTS: FeatureModes = { scheduledConversations: 'shown', terminal: 'shown', kanban: 'shown' };
+const DEFAULTS: FeatureModes = { scheduledConversations: 'shown', terminal: 'shown', kanban: 'shown', arrange: 'shown' };
 
 const isMode = (value: unknown): value is FeatureMode => value === 'shown' || value === 'folded' || value === 'off';
 
