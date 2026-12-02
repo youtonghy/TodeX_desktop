@@ -27,6 +27,7 @@ import { useTodeXSession, type TodeXSession } from './session/useTodeXSession';
 import { ConversationHeaderDetails } from './components/ConversationHeaderDetails';
 import { GitActionsModal } from './components/GitActionsModal';
 import { DesktopAlertHost } from './components/DesktopAlertHost';
+import { AppTour } from './components/tour/AppTour';
 import { SshLoginPrompter } from './components/ssh/SshLoginPrompter';
 import { SessionNoticeToasts } from './components/SessionNoticeToasts';
 import { useNoticeToast } from './components/useNoticeToast';
@@ -716,6 +717,13 @@ export function App() {
     </div>
   );
 
+  // The first-run tour stays away from devices used before it existed: those
+  // already paired with a backend. (Conversations tell nothing: every install
+  // starts with a draft in the None workspace.)
+  const returningUser = session.backendConnections.some((connection) => Boolean(connection.deviceSecret));
+  const showHome = useCallback(() => setPanel('home'), []);
+  const revealSidebar = useCallback(() => { if (isMobile) setMobileNavOpen(true); }, [isMobile]);
+
   const closePanel = (name: DesktopPanel) => (open: boolean) => {
     if (!open) setPanel((current) => current === name ? null : current);
   };
@@ -773,6 +781,13 @@ export function App() {
           setPanel('settings');
         }}
       /> : null}
+      <AppTour
+        hydrated={session.hydrated}
+        onHome={panel === 'home'}
+        returningUser={returningUser}
+        onShowHome={showHome}
+        onRevealSidebar={revealSidebar}
+      />
     </div>
   );
 }

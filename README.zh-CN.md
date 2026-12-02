@@ -165,6 +165,8 @@ Agent 之间可以互相调用：对话中的 Agent 能把任务交给另一个 
 
 安装后打开 **设置 › 本机后端** 在本机部署后端，或在 **设置 › 后端连接** 添加已有后端（默认地址 `http://127.0.0.1:7345`），并在该后端上批准配对。
 
+首次启动时，一段简短的新手引导会在侧边栏中依次指出这些入口（设置、新建工作区、增加对话、终端与计划、快速搜索）。它在每台设备上只出现一次；已经配对过后端的设备不会自动显示；之后可在 **设置 › 通用** 中重新查看。
+
 | 看到的提示 | 可能原因 | 处理方法 |
 | :--- | :--- | :--- |
 | 后端不可达 | 后端没有运行，或地址、端口有误。 | 启动 `todex-agentd` 并检查地址。 |
@@ -188,7 +190,7 @@ pnpm run test:electron  # 桌面外壳的冒烟测试
 pnpm run package        # 打包安装程序
 ```
 
-截图基线只在 CI 中渲染，更新方法见 [AGENTS.md](AGENTS.md#ui-tests-and-visual-regression-ci)。开发版（`DEV0.0.0`）会把详细日志写入 `userData/logs/todex-desktop-debug.log`（可用 `TODEX_DESKTOP_LOG_PATH` 覆盖），其中的令牌、密钥和附件内容都会脱敏。应用图标资源见 [docs/app-icons.md](docs/app-icons.md)。
+演示预览默认视为已看过新手引导；在演示地址后加 `&tour=1` 即可显示。截图基线只在 CI 中渲染，更新方法见 [AGENTS.md](AGENTS.md#ui-tests-and-visual-regression-ci)。开发版（`DEV0.0.0`）会把详细日志写入 `userData/logs/todex-desktop-debug.log`（可用 `TODEX_DESKTOP_LOG_PATH` 覆盖），其中的令牌、密钥和附件内容都会脱敏。应用图标资源见 [docs/app-icons.md](docs/app-icons.md)。
 
 ## 相关仓库
 

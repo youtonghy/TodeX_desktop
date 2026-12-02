@@ -109,6 +109,18 @@ for (const theme of ['light', 'dark'] as Theme[]) {
       await expect(page).toHaveScreenshot(`home-customize-${theme}.png`, { mask: volatile(page) });
     });
 
+    // `tour=1`: the first-run tour, on the home page of a fresh device.
+    test('first-run tour', async ({ page, openDemo }) => {
+      await openDemo(theme, 'tour=1', 'home');
+      const welcome = page.getByRole('dialog', { name: '欢迎使用 TodeX' });
+      await expect(welcome).toContainText('1 / 7');
+      await expect(page).toHaveScreenshot(`tour-welcome-${theme}.png`, { mask: volatile(page) });
+      await welcome.getByRole('button', { name: '开始了解' }).click();
+      await expect(page.getByRole('dialog', { name: '先连接后端' })).toContainText('2 / 7');
+      await settle(page);
+      await expect(page).toHaveScreenshot(`tour-connect-${theme}.png`, { mask: volatile(page) });
+    });
+
     test('right panel', async ({ page, openDemo }) => {
       await openDemo(theme);
       await page.getByRole('button', { name: '打开右侧面板' }).click();
@@ -508,6 +520,43 @@ for (const [tab, slug] of Object.entries(SETTINGS_TABS)) {
 
 // The terminal font picker lists the installed fixed-pitch families; the
 // Local Font Access API is stubbed so the list does not depend on the host.
+// The tour's later steps, its last card, and the replay from Settings.
+test('first-run tour: last step and replay', async ({ page, openDemo }) => {
+  await openDemo('light', 'tour=1', 'home');
+  await page.getByRole('dialog', { name: '欢迎使用 TodeX' }).getByRole('button', { name: '开始了解' }).click();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  const tools = page.getByRole('dialog', { name: '终端与计划' });
+  await expect(tools).toContainText('5 / 7');
+  await settle(page);
+  await expect(page).toHaveScreenshot('tour-tools.png', { mask: volatile(page) });
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  const done = page.getByRole('dialog', { name: '准备就绪' });
+  await expect(done).toContainText('7 / 7');
+  await settle(page);
+  await expect(page).toHaveScreenshot('tour-done.png', { mask: volatile(page) });
+  await done.getByRole('button', { name: '完成' }).click();
+  await expect(done).toBeHidden();
+
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await page.getByRole('dialog', { name: '设置' }).getByRole('button', { name: '重新查看' }).click();
+  // Settings closes and the tour starts over on the home page.
+  await expect(page.getByRole('dialog', { name: '欢迎使用 TodeX' })).toContainText('1 / 7');
+  await expect(page.getByRole('dialog', { name: '设置' })).toBeHidden();
+});
+
+// A narrow window opens the sidebar drawer so the tour can point into it.
+test('first-run tour on a narrow window', async ({ page, openDemo }) => {
+  await page.setViewportSize({ width: 600, height: 860 });
+  await openDemo('light', 'tour=1', 'home');
+  await page.getByRole('dialog', { name: '欢迎使用 TodeX' }).getByRole('button', { name: '开始了解' }).click();
+  await expect(page.getByRole('dialog', { name: '先连接后端' })).toContainText('2 / 7');
+  await settle(page);
+  await expect(page).toHaveScreenshot('tour-narrow.png', { mask: volatile(page) });
+});
+
 test('settings: terminal font picker', async ({ page, openDemo }) => {
   await page.addInitScript(() => {
     const families = ['Courier New', 'DejaVu Sans Mono', 'Liberation Mono', 'Noto Sans', 'Times New Roman'];

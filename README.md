@@ -167,6 +167,8 @@ Download the installer for your platform from [Releases](https://github.com/yout
 
 Then open **Settings › Local backend** to deploy a backend on this computer, or add an existing one under **Settings › Backend connections** (default address `http://127.0.0.1:7345`) and approve the pairing on that backend.
 
+On first launch a short tour points out these entries in the sidebar (Settings, new workspace, new conversation, terminal and plans, search). It shows once per device, is skipped for a device already paired with a backend, and can be replayed from **Settings › General**.
+
 | What you see | Likely cause | What to do |
 | :--- | :--- | :--- |
 | Backend unreachable | The backend isn't running, or the address or port is wrong. | Start `todex-agentd` and check the address. |
@@ -192,7 +194,7 @@ pnpm run test:electron  # smoke tests of the desktop shell
 pnpm run package        # build installers
 ```
 
-Screenshot baselines are rendered only in CI; see [AGENTS.md](AGENTS.md#ui-tests-and-visual-regression-ci) for how to refresh them. Development builds (`DEV0.0.0`) write a detailed log to `userData/logs/todex-desktop-debug.log` (override with `TODEX_DESKTOP_LOG_PATH`), with tokens, keys and attachment contents redacted. App icon assets: [docs/app-icons.md](docs/app-icons.md).
+The demo preview counts the first-run tour as seen; add `&tour=1` to the demo URL to show it. Screenshot baselines are rendered only in CI; see [AGENTS.md](AGENTS.md#ui-tests-and-visual-regression-ci) for how to refresh them. Development builds (`DEV0.0.0`) write a detailed log to `userData/logs/todex-desktop-debug.log` (override with `TODEX_DESKTOP_LOG_PATH`), with tokens, keys and attachment contents redacted. App icon assets: [docs/app-icons.md](docs/app-icons.md).
 
 ## Related repositories
 

@@ -60,6 +60,17 @@ test('opens the window with the renderer and an isolated profile', async () => {
   expect(userData.startsWith(sandbox)).toBe(true);
 });
 
+// The profile is new, so the first-run tour opens; skipping it is
+// remembered in the store (and checked again after the restart below).
+test('shows the first-run tour on a fresh profile and remembers a skip', async () => {
+  const tour = page.getByRole('dialog', { name: '欢迎使用 TodeX' });
+  await expect(tour).toBeVisible({ timeout: 30_000 });
+  await tour.getByRole('button', { name: '跳过' }).click();
+  await expect(tour).toBeHidden();
+  const file = join(sandbox, 'config', 'todex-desktop', 'todex-desktop-store.json');
+  await expect.poll(() => typeof JSON.parse(readFileSync(file, 'utf8'))['todex.desktop.tour.v1']?.completedAt).toBe('number');
+});
+
 test('the bridge tells where a picked file lives on disk, and nothing for an in-memory file', async () => {
   const onDisk = join(sandbox, 'attach me.txt');
   writeFileSync(onDisk, 'hello');
@@ -177,4 +188,7 @@ test('keeps the on-device history cache across a restart', async () => {
     };
   }));
   expect(stored).toEqual({ key: 'e2e\u0000probe', wrap: { rid: 'r', kemCt: 'k', wrapped: 'w' } });
+  // The tour skipped above stays closed.
+  await expect(page.getByRole('button', { name: '自定义布局' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('dialog', { name: '欢迎使用 TodeX' })).toBeHidden();
 });

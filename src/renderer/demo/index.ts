@@ -34,6 +34,7 @@ import { DEMO_MESH_DEVICE_SECRET, DEMO_MESH_NAS_ID, demoMesh } from './mesh';
 import { demoLocalBackend } from './localBackend';
 import { demoContainer } from './container';
 import { MESH_GROUPS_STORAGE_KEY, meshDeviceSecretKey } from '../session/meshGroups';
+import { TOUR_STORAGE_KEY } from '../session/tour';
 
 export function installDemoMode(): boolean {
   if (window.todexDesktop) {
@@ -48,6 +49,9 @@ export function installDemoMode(): boolean {
     [CONVERSATIONS_STORAGE_KEY, demoJournals.map((journal) => demoConversationRecord(journal, conversationFromManifest(journal.manifest, journal.manifest.workspaceId ?? demoWorkspaces[0].id)))],
     [ACTIVE_SELECTION_STORAGE_KEY, { workspaceId: demoWorkspaces[0].id, conversationId: demoActiveConversationId }],
     [USAGE_RECORDS_STORAGE_KEY, demoUsageRecords],
+    // The first-run tour counts as seen, so it never covers a screen; `tour=1`
+    // shows it on the home page.
+    [TOUR_STORAGE_KEY, params.get('tour') === '1' ? { pending: true } : { completedAt: 0 }],
   ]);
 
   installBrowserDesktopBridge();

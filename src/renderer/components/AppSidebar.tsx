@@ -369,7 +369,7 @@ function SearchSnippet({ snippet, query }: { snippet: string; query: string }) {
   );
 }
 
-const DOCS_URL = 'https://todex.dev/docs';
+export const DOCS_URL = 'https://todex.dev/docs';
 
 const DOCS_DISMISSED_KEY = 'todex.sidebar.docsDismissed';
 
@@ -1905,6 +1905,8 @@ export function AppSidebar({
     <DashboardSidebar
       ref={asideRef}
       data-state={rail ? 'collapsed' : 'expanded'}
+      // The first-run tour finds its sidebar targets inside this element.
+      data-tour="sidebar"
       className={shellClassName}
       mobile={mobile}
       flat={mobile}

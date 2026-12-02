@@ -24,6 +24,7 @@ import { toast } from '../components/ui/toast-store';
 import type { TodeXSession } from '../session/useTodeXSession';
 import { platform } from '../platform';
 import { historyTailCache } from '../session/historyCache';
+import { requestTour } from '../session/tour';
 import { HistoryCacheSettings } from '../components/settings/HistoryCacheSettings';
 import { slots } from '../platform/slots';
 import { LOCALE_LABELS, SUPPORTED_LOCALES, getLocalePreference, isLocale, setLocalePreference, useT, type LocalePreference } from '../i18n';
@@ -166,6 +167,9 @@ export function SettingsPanel({ session, historyRecoverySetup = false, repairPai
                   <SelectItem key={locale} id={locale} textValue={LOCALE_LABELS[locale]}>{LOCALE_LABELS[locale]}</SelectItem>
                 ))}
               </Select>
+            </SettingsRow>
+            <SettingsRow label={t('tour.replayLabel')} description={t('tour.replayHint')}>
+              <Button variant="secondary" size="small" onClick={requestTour}>{t('tour.replay')}</Button>
             </SettingsRow>
           </SettingsCard>
           <SettingsGroup label={t('settings.aside')}>
