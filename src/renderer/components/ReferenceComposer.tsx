@@ -30,6 +30,7 @@ import {
   type TokenInputMatch,
   type TokenInputValue,
   type TokenTrigger,
+  tokenChipClassName,
 } from '@/components/base/token-input/token-input';
 import { cx } from '@/utils/cx';
 import { useT, type MessageKey } from '../i18n';
@@ -80,6 +81,56 @@ const TOKEN_DESCRIPTION: Record<string, MessageKey> = {
 };
 
 const dataOf = (token: Token) => (token.data ?? {}) as ComposerTokenData;
+
+/** The icon of a chip that isn't an attachment. */
+function tokenIcon(token: Token): IconComponent {
+  if (token.type === 'command') return IconTerminalBoxLine;
+  if (token.type === 'capability') return IconPlugLine;
+  return REFERENCE_ICON[dataOf(token).referenceType ?? 'file'] ?? IconFileTextLine;
+}
+
+/** An `@` pick, command or `#` server chip's content: its icon and label. */
+function TokenChipContent({ token }: { token: Token }) {
+  const Icon = tokenIcon(token);
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1" title={token.value}>
+      <Icon aria-hidden className="size-3.5 shrink-0 opacity-80" />
+      <span className="truncate">{token.label}</span>
+    </span>
+  );
+}
+
+/**
+ * A sent message's text, with the chips the composer showed for it: capsule
+ * tokens, `@` picks, slash commands and `#` servers. Read-only; selecting and
+ * copying still gives the chips' labels.
+ */
+export function ComposerMessageText({ text, className }: { text: string; className?: string }) {
+  const segments = useMemo(() => parseComposerText(text), [text]);
+  return (
+    <p className={className}>
+      {segments.map((segment, index) => {
+        if (typeof segment === 'string') return segment;
+        const data = dataOf(segment);
+        const kind = segment.type === 'attachment' ? data.attachmentKind : undefined;
+        const AttachmentIcon = kind ? ATTACHMENT_ICON[kind] : undefined;
+        return (
+          <span
+            key={index}
+            className={cx(tokenChipClassName(data.tone), 'max-w-80 select-text', kind && `composer-ref composer-ref--${kind}`)}
+          >
+            {AttachmentIcon ? (
+              <span className="inline-flex min-w-0 items-center gap-1" title={data.attachmentName}>
+                <AttachmentIcon aria-hidden className={cx('size-3.5 shrink-0', kind === 'reference' ? 'opacity-80' : 'text-text-accent')} />
+                <span className="truncate">{segment.label}</span>
+              </span>
+            ) : <TokenChipContent token={segment} />}
+          </span>
+        );
+      })}
+    </p>
+  );
+}
 
 export type ReferenceComposerHandle = {
   /** Focuses the editor; the caret lands at `at` once the current value has rendered. */
@@ -230,15 +281,7 @@ export const ReferenceComposer = forwardRef<ReferenceComposerHandle, {
         </span>
       );
     }
-    const Icon = token.type === 'command' ? IconTerminalBoxLine
-      : token.type === 'capability' ? IconPlugLine
-        : REFERENCE_ICON[data.referenceType ?? 'file'] ?? IconFileTextLine;
-    return (
-      <span className="inline-flex min-w-0 items-center gap-1" title={token.value}>
-        <Icon aria-hidden className="size-3.5 shrink-0 opacity-80" />
-        <span className="truncate">{token.label}</span>
-      </span>
-    );
+    return <TokenChipContent token={token} />;
   };
 
   return (

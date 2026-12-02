@@ -36,7 +36,7 @@ import { baseMarkdownComponents } from '../components/markdownComponents';
 import { providerDisplayName, type AgentPreset, type ProviderKind, type ProviderQuotaSnapshot, type PermissionMode, type SkillCatalogDescriptor } from '@todex/protocol/v2';
 import { ConversationPermissionActions, ConversationPromptInput, ConversationRunStatus, PermissionRequestCard, TurnUsageSummary } from '../components/ConversationRunStatus';
 import { CameraLiveView, CameraRequestCard, cameraRequestDetails } from '../components/AgentCamera';
-import { ReferenceComposer, type ComposerMatch, type ComposerTokenState, type ReferenceComposerHandle } from '../components/ReferenceComposer';
+import { ComposerMessageText, ReferenceComposer, type ComposerMatch, type ComposerTokenState, type ReferenceComposerHandle } from '../components/ReferenceComposer';
 import type { Token, TokenSuggestion, TokenTrigger } from '@/components/base/token-input/token-input';
 import { capabilityChip, commandChip, referenceChip } from '../session/composerTokens';
 import { PROMPT_UPLOAD_MAX_BYTES, isPromptUploadUnsupported, pastedTextDisposition } from '@todex/protocol/promptUploads';
@@ -1123,7 +1123,9 @@ const ChatTimelineItem = memo(function ChatTimelineItem({
           {entry.sentAttachments?.length ? <SentAttachmentList attachments={entry.sentAttachments} /> : null}
           {entry.subtitle ? (
             <div className="w-fit max-w-[85%] rounded-2xl bg-background-primary-default px-3 py-[11px] text-start text-body-regular text-text-primary shadow-card">
-              <p className="whitespace-pre-wrap wrap-anywhere">{placeholder ? t('chat.replying') : entry.subtitle}</p>
+              {placeholder
+                ? <p className="whitespace-pre-wrap wrap-anywhere">{t('chat.replying')}</p>
+                : <ComposerMessageText text={entry.subtitle} className="whitespace-pre-wrap wrap-anywhere" />}
             </div>
           ) : null}
         </>

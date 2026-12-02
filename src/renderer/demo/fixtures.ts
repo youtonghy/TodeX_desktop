@@ -310,7 +310,7 @@ export const demoJournals: Journal[] = [
       .tool('Edit', { file_path: 'src/checkout/useCheckoutForm.ts', old_string: 'useState<FormErrors>', new_string: 'useForm<CheckoutValues>' }, 'The file src/checkout/useCheckoutForm.ts has been updated.')
       .tool('Bash', { command: 'pnpm test checkout', description: 'Run checkout unit tests' }, ' ✓ src/checkout/schema.test.ts (14 tests) 38ms\n\n Test Files  1 passed (1)\n      Tests  14 passed (14)')
       .answer(checkoutAnswer, { model: 'opus', input: 48_200, output: 6_420, cacheRead: 182_000, cacheWrite: 12_400 });
-    j.user('顺便把错误提示文案改成中文，并保持和设计规范一致的颜色。')
+    j.user('顺便把 @src/checkout/messages.ts 里的错误提示文案改成中文，颜色和 [文件:设计规范.md] 保持一致。')
       .tool('Edit', { file_path: 'src/checkout/messages.ts' }, 'The file src/checkout/messages.ts has been updated.')
       .tool('Bash', { command: 'pnpm lint src/checkout', description: 'Lint checkout' }, '✔ No problems found')
       .answer(copyAnswer, { model: 'opus', input: 21_300, output: 2_150, cacheRead: 96_000, cacheWrite: 4_100 });
