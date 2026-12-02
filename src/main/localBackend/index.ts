@@ -37,6 +37,10 @@ export type LocalBackendHost = {
   isRendererOrigin(origin: string): boolean;
   isRendererUrl(url: string): boolean;
   stopOnQuit(): boolean;
+  /** Persists whether the native daemon was last started (true) or stopped (false) from this app. */
+  rememberRunning(running: boolean): void;
+  /** The value last passed to `rememberRunning`; false when never set. */
+  wasRunning(): boolean;
   log(level: 'info' | 'warn' | 'error', event: string, data?: Record<string, unknown>): void;
 };
 
@@ -541,7 +545,23 @@ export class LocalBackendManager {
     return this.exclusive(async () => {
       await daemonCommand(await this.requireBinary(), this.dataDir, 'stop');
       this.nativeIpcPath = null;
+      this.host.rememberRunning(false);
     });
+  }
+
+  /** At launch: starts the native daemon again when it was running when this app
+   * last used it (not stopped from Settings) and is not running now, e.g. after
+   * "Stop when TodeX quits" or a reboot without the login item. */
+  async resumeAtLaunch(): Promise<void> {
+    if (!this.host.wasRunning()) return;
+    const record = await daemonRecord(this.dataDir).catch(() => null);
+    if (record?.running) return;
+    const binary = await this.currentBinary(null);
+    if (!binary) return;
+    const status = await daemonStatus(binary.path, this.dataDir).catch(() => null);
+    if (status?.running) return;
+    this.host.log('info', 'localBackend.resumeAtLaunch');
+    await this.start();
   }
 
   restart(): Promise<void> {
@@ -580,6 +600,7 @@ export class LocalBackendManager {
   }
 
   private async afterStart(binary: string): Promise<void> {
+    this.host.rememberRunning(true);
     this.nativeIpcPath = null;
     await this.refreshNativeIpcPath();
     const managed = binary.startsWith(join(app.getPath('userData'), 'backend', 'bin'));

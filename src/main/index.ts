@@ -796,6 +796,8 @@ if (process.platform === 'linux' && !app.commandLine.hasSwitch('password-store')
 // Privileged schemes must be registered before the app is ready.
 registerIpcScheme();
 const LOCAL_BACKEND_PREFS_KEY = 'todex.desktop.localBackend.v1';
+/** Main-owned (the renderer rewrites the prefs key whole): whether the native daemon was last started or stopped from this app. */
+const LOCAL_BACKEND_RUNNING_KEY = 'todex.desktop.localBackendRunning.v1';
 let localBackend: LocalBackendManager | null = null;
 let containers: ContainerManager | null = null;
 let localBackendStopped = false;
@@ -817,11 +819,23 @@ app.whenReady().then(() => {
     isRendererOrigin: isRendererEntryOrigin,
     isRendererUrl: isRendererEntryUrl,
     stopOnQuit: () => (readStore()[LOCAL_BACKEND_PREFS_KEY] as { stopOnQuit?: unknown } | undefined)?.stopOnQuit === true,
+    rememberRunning: (running) => {
+      const store = readStore();
+      if (store[LOCAL_BACKEND_RUNNING_KEY] === running) return;
+      store[LOCAL_BACKEND_RUNNING_KEY] = running;
+      writeStore(store);
+    },
+    wasRunning: () => readStore()[LOCAL_BACKEND_RUNNING_KEY] === true,
     log: (level, event, data) => debugLog(level, event, data ?? {}),
   });
   localBackend.installProtocol();
   localBackend.register(handleIpc);
   setIpcFetchImpl(localBackend.fetch);
+  // Release builds bring back a native backend the user had running; dev builds
+  // leave the daemon to whoever is working on it.
+  if (app.isPackaged && !DEBUG_BUILD) {
+    void localBackend.resumeAtLaunch().catch((error) => debugLog('warn', 'localBackend.resumeAtLaunch.failed', { error: error instanceof Error ? error.message : String(error) }));
+  }
   containers = new ContainerManager({
     prefs: () => (readStore()[CONTAINER_PREFS_KEY] as ContainerPrefs | undefined) ?? {},
     log: (level, event, data) => debugLog(level, event, data ?? {}),
