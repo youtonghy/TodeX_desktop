@@ -16,5 +16,9 @@ overrides:
   cross-spawn@^7: ^7.1.2
   fast-uri@^3: ^3.1.9
   http-cache-semantics@^4: ^4.3.0
-  tar@^7: ^7.5.22
+  # tar 8 is a rewrite. app-builder-lib's file-based tar.create/extract calls
+  # work on it, but node-gyp's streaming extract (header download) does not.
+  # That path only runs when electron-builder rebuilds a native module, and
+  # this app has none: revisit if one is added.
+  tar@^7: ^8.0.4
   undici@^6: ^6.29.1
