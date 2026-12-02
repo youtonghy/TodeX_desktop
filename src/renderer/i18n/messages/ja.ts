@@ -777,6 +777,7 @@ export const ja: Messages = {
   'chat.openHistoryFailed': '履歴を読み込めませんでした',
   'chat.quoteName': '会話の抜粋',
   'chat.pastedTextName': '貼り付けたテキスト',
+  'chat.expandIntoComposer': '入力欄に展開',
   'chat.folderUnsupported': 'フォルダーはドロップできません。中のファイルをドロップしてください',
   'chat.dropFilesTitle': 'ここにドロップして添付',
   'chat.dropFilesHint': 'このマシン上のバックエンドは元のファイルを直接読み取り、それ以外にはアップロードします',

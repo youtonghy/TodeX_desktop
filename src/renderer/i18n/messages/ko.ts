@@ -777,6 +777,7 @@ export const ko: Messages = {
   'chat.openHistoryFailed': '기록을 불러오지 못했습니다',
   'chat.quoteName': '대화 발췌',
   'chat.pastedTextName': '붙여넣은 텍스트',
+  'chat.expandIntoComposer': '입력창에 펼치기',
   'chat.folderUnsupported': '폴더는 끌어다 놓을 수 없습니다. 안의 파일을 끌어다 놓으세요',
   'chat.dropFilesTitle': '여기에 놓아 첨부',
   'chat.dropFilesHint': '이 컴퓨터의 백엔드는 원본 파일을 바로 읽고, 다른 백엔드에는 업로드합니다',

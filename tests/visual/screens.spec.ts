@@ -382,6 +382,31 @@ for (const theme of ['light', 'dark'] as Theme[]) {
       await expect(page).toHaveScreenshot(`attachment-capsule-${theme}.png`, { mask: volatile(page) });
     });
 
+    // Pasted multi-line text becomes a capsule; its preview can expand it
+    // back into the composer as plain text.
+    test('expanding a pasted text capsule', async ({ page, openDemo }) => {
+      await openDemo(theme);
+      const composer = page.getByRole('textbox', { name: '消息输入' });
+      await expect(composer).toBeVisible();
+      const pasted = '第一行：检查回调签名\n第二行：重试三次后告警';
+      await composer.evaluate((element, text) => {
+        const data = new DataTransfer();
+        data.setData('text/plain', text);
+        element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+      }, pasted);
+      const capsule = composer.locator('.composer-ref');
+      await expect(capsule).toHaveCount(1);
+      await capsule.click();
+      const dialog = page.getByRole('dialog');
+      await expect(dialog.getByRole('button', { name: '展开到输入框' })).toBeVisible();
+      await settle(page);
+      await expect(page).toHaveScreenshot(`pasted-text-preview-${theme}.png`, { mask: volatile(page) });
+      await dialog.getByRole('button', { name: '展开到输入框' }).click();
+      await expect(dialog).toBeHidden();
+      await expect(composer.locator('.composer-ref')).toHaveCount(0);
+      await expect(composer).toContainText('第二行：重试三次后告警');
+    });
+
     test('private conversation', async ({ page, openDemo }) => {
       await openDemo(theme);
       await page.getByText('infra-scripts', { exact: true }).click();

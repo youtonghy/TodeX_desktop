@@ -777,6 +777,7 @@ export const en: Messages = {
   'chat.openHistoryFailed': 'Failed to load history',
   'chat.quoteName': 'Conversation excerpt',
   'chat.pastedTextName': 'Pasted text',
+  'chat.expandIntoComposer': 'Expand into message',
   'chat.folderUnsupported': 'Folders cannot be dropped here; drop the files inside instead',
   'chat.dropFilesTitle': 'Drop files to attach',
   'chat.dropFilesHint': 'Files on this machine are read in place; others are uploaded to the backend',

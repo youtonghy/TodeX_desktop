@@ -6,13 +6,15 @@ import { Modal } from '@/components/ui/modal';
 import { useT } from '../i18n';
 import { formatBytes, type ComposerAttachmentDraft } from '../session/helpers';
 
-export function ComposerAttachmentPreview({ attachment, onOpenChange, onOpenSource, onSaveText }: {
+export function ComposerAttachmentPreview({ attachment, onOpenChange, onOpenSource, onSaveText, onExpandText }: {
   attachment: ComposerAttachmentDraft | null;
   onOpenChange: (open: boolean) => void;
   /** References keep a jump-to-source action inside the preview. */
   onOpenSource?: (attachment: ComposerAttachmentDraft) => void;
   /** When provided, text attachments become editable inside the preview. */
   onSaveText?: (attachment: ComposerAttachmentDraft, text: string) => void;
+  /** When provided, a text capsule can be expanded back into the composer as plain, editable text. */
+  onExpandText?: (attachment: ComposerAttachmentDraft, text: string) => void;
 }) {
   const t = useT();
   const kindLabel = !attachment ? ''
@@ -51,6 +53,9 @@ export function ComposerAttachmentPreview({ attachment, onOpenChange, onOpenSour
         <>
           {attachment && sourceAction ? (
             <Button variant="secondary" onClick={() => onOpenSource?.(attachment)}>{sourceAction}</Button>
+          ) : null}
+          {editable && onExpandText && attachment?.kind === 'text' ? (
+            <Button variant="secondary" onClick={() => onExpandText(attachment, draftText)}>{t('chat.expandIntoComposer')}</Button>
           ) : null}
           <Button variant={editable ? 'secondary' : 'primary'} onClick={() => onOpenChange(false)}>{t('controls.close')}</Button>
           {editable ? (

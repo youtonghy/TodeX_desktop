@@ -777,6 +777,7 @@ export const zhCN = {
   'chat.openHistoryFailed': '加载历史失败',
   'chat.quoteName': '对话摘录',
   'chat.pastedTextName': '粘贴的文本',
+  'chat.expandIntoComposer': '展开到输入框',
   'chat.folderUnsupported': '不支持拖入文件夹，请拖入其中的文件',
   'chat.dropFilesTitle': '拖到这里添加附件',
   'chat.dropFilesHint': '本机后端直接读取原文件，其他后端会上传一份副本',

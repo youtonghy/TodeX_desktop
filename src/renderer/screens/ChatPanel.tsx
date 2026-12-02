@@ -2102,6 +2102,15 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
     }
   };
 
+  /** Expanding a text capsule puts its (possibly edited) text back into the
+   * draft where the capsule was, so it can be edited inline; dropping the
+   * token also drops the attachment. */
+  const expandAttachmentText = (item: ComposerAttachmentDraft, text: string) => {
+    const conversationId = conversation.id;
+    session.setConversationChatDraft(conversationId, (current) => current.replace(attachmentToken(item), () => text));
+    session.setConversationAttachments(conversationId, (current) => current.filter((entry) => entry.id !== item.id));
+  };
+
   const retryAttachmentUpload = (item: ComposerAttachmentDraft): boolean => {
     const blob = uploadBlobsRef.current.get(item.id);
     if (item.uploadState !== 'failed' || !blob) return false;
@@ -2415,6 +2424,10 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
         onOpenSource={openAttachmentSource}
         onSaveText={(item, text) => {
           saveAttachmentText(item, text);
+          setPreviewAttachment(null);
+        }}
+        onExpandText={(item, text) => {
+          expandAttachmentText(item, text);
           setPreviewAttachment(null);
         }}
       />
