@@ -16,8 +16,12 @@ const QUOTA_WINDOW_KEYS: Record<string, MessageKey> = {
   '3p-5h': 'usage.quotaWindow.third_party_5h',
 };
 
+// Backends before the rejected-window fix reported a Claude Code turn the plan
+// limit stopped as one `session` window without a percentage: the full 5-hour window.
+const LEGACY_REJECTED_WINDOW = 'session';
+
 export function quotaWindowLabel(window: QuotaWindow): string {
-  const key = QUOTA_WINDOW_KEYS[window.id];
+  const key = QUOTA_WINDOW_KEYS[window.id === LEGACY_REJECTED_WINDOW ? 'five_hour' : window.id];
   if (key) return t(key);
   return window.id;
 }
@@ -33,7 +37,8 @@ function formatQuotaTime(unixSeconds: number): string {
 
 /** Quota window as an agent-limits plan row; the bar turns amber at 75% and red at 90%. */
 export function quotaLimit(window: QuotaWindow): UsageLimit {
-  const percent = typeof window.usedPercent === 'number' ? Math.min(100, Math.max(0, window.usedPercent)) : null;
+  const reported = typeof window.usedPercent === 'number' ? window.usedPercent : window.id === LEGACY_REJECTED_WINDOW ? 100 : null;
+  const percent = reported === null ? null : Math.min(100, Math.max(0, reported));
   return {
     label: quotaWindowLabel(window),
     used: (percent ?? 0) / 100,
