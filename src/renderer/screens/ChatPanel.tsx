@@ -11,7 +11,7 @@ import { ScheduleConversationDialog } from '../components/ScheduleConversationDi
 import { RadialMenu, useRadialMenuTrigger, type RadialMenuItem } from '@/components/ui/radial-menu';
 import { useFeatureModes } from '../session/featureToggles';
 import { NoticeToast } from '../components/NoticeToast';
-import { IconArrowDownDoubleLine, IconArrowGoBackLine, IconArrowUpLine, IconAttachment2, IconBarChartBoxLine, IconBrainLine, IconChat3Line, IconCloseLine, IconCodeSSlashLine, IconEditLine, IconGitBranchLine, IconGitMergeLine, IconListCheck2, IconListCheck3, IconRouteLine, IconShieldCheckLine, IconShieldLine, IconSparkling2Line, IconSpeedUpLine, IconSpyLine, IconStopFill, IconTimerLine, IconUploadCloud2Line } from '@/components/foundations/icons/icons';
+import { IconArrowDownDoubleLine, IconArrowGoBackLine, IconArrowUpLine, IconAttachment2, IconBarChartBoxLine, IconBrainLine, IconChat3Line, IconCloseLine, IconCodeSSlashLine, IconEditLine, IconGitBranchLine, IconGitMergeLine, IconListCheck2, IconListCheck3, IconRouteLine, IconShieldCheckLine, IconShieldLine, IconSparkling2Line, IconSpeedUpLine, IconSpyLine, IconStopCircleLine, IconStopFill, IconTimerLine, IconUploadCloud2Line } from '@/components/foundations/icons/icons';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import type { ComponentProps, Dispatch, KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, SetStateAction } from 'react';
 import { Focusable } from 'react-aria-components';
@@ -31,6 +31,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Spinner } from '@/components/ui/spinner';
 import { ConfirmDialog } from '@/components/ui/modal';
 import { toast } from '@/components/ui/toast-store';
+import { IconAction } from '@/components/ui/icon-action';
 import { cx } from '@/utils/cx';
 import { baseMarkdownComponents } from '../components/markdownComponents';
 import { providerDisplayName, type AgentPreset, type ProviderKind, type ProviderQuotaSnapshot, type PermissionMode, type SkillCatalogDescriptor } from '@todex/protocol/v2';
@@ -121,7 +122,7 @@ import type { SshHost } from '@todex/protocol/ssh';
 import type { HostApp } from '@todex/protocol/agentDesktop';
 import { ConnectionError } from '@todex/protocol/connectionError';
 import { describeToolCall, summarizeToolActions, type ToolAction, type ToolCallKind } from '@todex/protocol/toolPresentation';
-import { agentCallingToolFromName, agentCallingToolPreset, agentCallingToolSummary, type AgentCallingTool } from '@todex/protocol/agentCalling';
+import { agentCallForTool, agentCallingToolFromName, agentCallingToolPreset, agentCallingToolSummary, isActiveAgentCallStatus, type AgentCallingTool, type AgentCallSession } from '@todex/protocol/agentCalling';
 import { isThinkingProgressEntry } from '@todex/protocol/mobileParity';
 import { getLocale, t, useT, type MessageKey } from '../i18n';
 import { useConversationDraft, useConversationRuntime, useConversationTimeline } from '../session/conversationStore';
@@ -377,6 +378,7 @@ function toolCardPresentation(entry: TimelineEntry, active: boolean, background 
       : tool.name === EXIT_PLAN_MODE_TOOL ? t('chat.toolSubmitPlan')
         : tool.name || toolKindLabel(tool.kind),
     summary: agentTool ? agentCallingToolSummary(tool.argsText) || tool.summary : tool.summary,
+    name: tool.name,
     argsText: tool.argsText,
     output: outputIsError ? undefined : tool.outputText,
     errorText: state === 'failed' ? (tool.errorText ?? tool.outputText) : undefined,
@@ -874,11 +876,75 @@ type ChatTimelineItemProps = {
   setProcessGroupLoad: Dispatch<SetStateAction<Record<string, 'loading' | 'error'>>>;
   // Excluded from the memo comparison: only read when the row mounts.
   animateEntrance: boolean;
+  /** The conversation's agent calls, for rows with Agent Calling tools
+   * (others get an empty list, so call updates leave them alone). */
+  agentCalls: readonly AgentCallSession[];
   // Excluded from the memo comparison: its members are stable useCallbacks,
   // and the stats AgentMessageActions reads self-correct on the next entry
   // update.
   session: TodeXSession;
 };
+
+const NO_AGENT_CALLS: readonly AgentCallSession[] = [];
+
+/** Whether a row shows an Agent Calling tool call, so it needs the
+ * conversation's agent calls to render. */
+function rowHasAgentCallTool(item: ChatRenderItem): boolean {
+  const entries = item.type === 'executionGroup' ? item.entries : [item.entry];
+  return entries.some((entry) => isChatToolEntry(entry) && agentCallingToolFromName(describeToolCall(entry.subtitle).name) !== null);
+}
+
+/** Stops one running agent call from its tool row, leaving the calling
+ * agent's own turn alone. */
+function AgentCallStopAction({ session, conversationId, call, turnId }: {
+  session: TodeXSession;
+  conversationId: string;
+  call: AgentCallSession;
+  turnId: string;
+}) {
+  const t = useT();
+  const [stopping, setStopping] = useState(false);
+  return (
+    <IconAction
+      icon={IconStopCircleLine}
+      size="xs"
+      aria-label={t('agentCalls.stop')}
+      tooltip
+      tooltipPlacement="top"
+      disabled={stopping}
+      onClick={() => {
+        setStopping(true);
+        // Stays disabled once sent: the row settles when the call ends.
+        session.stopAgentCall(conversationId, call.childConversationId, turnId).catch((error: unknown) => {
+          setStopping(false);
+          toast.danger(t('agentCalls.stopFailed'), { description: error instanceof Error ? error.message : undefined });
+        });
+      }}
+    />
+  );
+}
+
+/** The agent-call parts of a tool row: a stop button while its call runs,
+ * a "stopped by you" note once the user stopped it. */
+function agentCallRowParts(
+  tool: ToolCardPresentation,
+  agentCalls: readonly AgentCallSession[],
+  conversationId: string,
+  session: TodeXSession,
+  stoppedLabel: string,
+): { action?: ReactNode; note?: ReactNode } {
+  if (!agentCalls.length) return {};
+  const match = agentCallForTool(tool.name, tool.argsText, agentCalls);
+  if (!match) return {};
+  // Also on a call's earlier row that returned while it kept running.
+  if (isActiveAgentCallStatus(match.turn.status)) {
+    return { action: <AgentCallStopAction session={session} conversationId={conversationId} call={match.call} turnId={match.turn.childTurnId} /> };
+  }
+  if (match.turn.status === 'cancelled' && match.turn.stoppedBy === 'user') {
+    return { note: <span className="shrink-0 text-caption-1-regular text-text-tertiary">{stoppedLabel}</span> };
+  }
+  return {};
+}
 
 function chatRenderItemKey(item: ChatRenderItem): string {
   return item.type === 'executionGroup' ? item.id : item.entry.id;
@@ -921,6 +987,7 @@ const ChatTimelineItem = memo(function ChatTimelineItem({
   setExpandedProcessIds,
   setProcessGroupLoad,
   animateEntrance,
+  agentCalls,
   session,
 }: ChatTimelineItemProps) {
   const t = useT();
@@ -1028,11 +1095,13 @@ const ChatTimelineItem = memo(function ChatTimelineItem({
                 }
                 const tool = toolCardPresentation(entry, isStreamingGroup, launchesBackgroundTask(entry, backgroundToolIds));
                 const step = toolStepTitle(tool);
+                const callParts = agentCallRowParts(tool, agentCalls, conversationId, session, t('agentCalls.stoppedByUser'));
                 return (
                   <ProcessStep key={entry.id} last={last}>
                     <ToolCallCard
                       state={tool.state}
-                      meta={toolElapsed(entry, tool.state === 'running')}
+                      meta={<>{callParts.note}{toolElapsed(entry, tool.state === 'running')}</>}
+                      action={callParts.action}
                       title={step.title}
                       chips={step.chips}
                       argsText={tool.argsText}
@@ -1092,11 +1161,13 @@ const ChatTimelineItem = memo(function ChatTimelineItem({
   if (isChatToolEntry(entry)) {
     const tool = toolCardPresentation(entry, thinking, launchesBackgroundTask(entry, backgroundToolIds));
     const step = toolStepTitle(tool);
+    const callParts = agentCallRowParts(tool, agentCalls, conversationId, session, t('agentCalls.stoppedByUser'));
     return (
       <RowEntrance enter={animateEntrance}>
         <ToolCallCard
           state={tool.state}
-          meta={toolElapsed(entry, tool.state === 'running')}
+          meta={<>{callParts.note}{toolElapsed(entry, tool.state === 'running')}</>}
+          action={callParts.action}
           prefix={(thinking ? t('chat.toolCalling') : t('chat.toolCalled')).trim()}
           title={step.title}
           chips={step.chips}
@@ -1163,7 +1234,8 @@ const ChatTimelineItem = memo(function ChatTimelineItem({
   && prev.isPendingReply === next.isPendingReply
   && prev.markdownComponents === next.markdownComponents
   && prev.onHydrateGroup === next.onHydrateGroup
-  && prev.onApprove === next.onApprove);
+  && prev.onApprove === next.onApprove
+  && prev.agentCalls === next.agentCalls);
 
 /** One row that failed to render; the rest of the conversation stays usable. */
 /** The scheduled time on the send-mode chip: the time today, else month and day too. */
@@ -1353,6 +1425,8 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
   const chatEntries = useMemo(() => sortChatEntries(conversationTimeline
     .filter((entry) => isChatTimelineEntry(entry) && !isChatReminderEntry(entry))), [conversationTimeline]);
   const items = useMemo(() => buildChatRenderItems(chatEntries), [chatEntries]);
+  // Rows with Agent Calling tools, the only ones that read agent calls.
+  const agentCallRowKeys = useMemo(() => new Set(items.filter(rowHasAgentCallTool).map(chatRenderItemKey)), [items]);
   // Loaded user rows plus the prompts of the turn outline whose history is
   // not loaded, so the navigator reaches every turn of the conversation.
   const turnOutline = conversation?.id ? session.turnOutlines?.[conversation.id] : undefined;
@@ -1388,6 +1462,8 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
   // Background tasks the agent still waits on; the calls that launched them
   // read as running.
   const runtimeBackgroundTasks = conversationRuntime?.backgroundTasks;
+  // Agent calls give their tool rows a stop button.
+  const agentCalls = conversationRuntime?.agentCalls ?? NO_AGENT_CALLS;
   const backgroundTasks = useMemo(() => awaitedBackgroundTasks(runtimeBackgroundTasks ?? []), [runtimeBackgroundTasks]);
   const backgroundToolIds = useMemo(() => {
     const ids = backgroundTasks.flatMap(task => task.toolUseId ? [task.toolUseId] : []);
@@ -2366,6 +2442,7 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
               setExpandedProcessIds={setExpandedProcessIds}
               setProcessGroupLoad={setProcessGroupLoad}
               animateEntrance={animateEntrance}
+              agentCalls={agentCallRowKeys.has(chatRenderItemKey(item)) ? agentCalls : NO_AGENT_CALLS}
               session={session}
             />
             </ErrorBoundary>

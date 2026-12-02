@@ -1528,6 +1528,13 @@ class DemoSocket implements SecureSocket {
         appendDemoEvent(journal, checkpointId, 'checkpoint.restored', { checkpointId, mode: 'filesOnly', undoCheckpointId: 'undo_demo', changedFiles });
         result = { conversationId: journal.manifest.id, mode, checkpointId, undoCheckpointId: 'undo_demo', changedFiles };
       }
+    } else if (message.type === 'conversation.cancel') {
+      // Like `POST /v2/conversations/{id}/cancel`.
+      const journal = journals.get(String(payload.conversationId));
+      const turnId = typeof payload.turnId === 'string' ? payload.turnId : undefined;
+      result = journal
+        ? { conversationId: journal.manifest.id, accepted: true, ...(turnId ? { turnId, cancelled: cancelDemoTurn(journal, turnId) } : (cancelDemoTurn(journal), {})) }
+        : { conversationId: String(payload.conversationId ?? ''), accepted: false };
     } else if (message.type === 'conversation.warm') {
       // The demo has no agent processes to start.
       result = { conversationId: String(payload.conversationId ?? ''), warmed: false, reason: 'demo' };
@@ -1732,7 +1739,9 @@ function playCannedTurn(journal: Journal, text: string, smart: SmartRun = {}): s
 /** A prompt mentioning agents plays an Agent Calling turn: the agent calls
  * Codex through `mcp__todex_agents__agent_run`, which runs in a child
  * conversation (hidden from the list) whose progress the parent journals as
- * `agent.call.*` events. Cancelling the child cancels the call. A prompt
+ * `agent.call.*` events. Cancelling the child (its chat's stop button, or
+ * the call's own on its tool row or in the Agent calls tab) cancels the call
+ * as stopped by the user, and the agent stops to wait for them. A prompt
  * that also mentions a preset ("预设") runs the 代码审查 Agent preset. */
 function playAgentCallTurn(journal: Journal, turnId: string, text: string): void {
   const toolCallId = `${turnId}-agent-run`;
@@ -1775,7 +1784,7 @@ function playAgentCallTurn(journal: Journal, turnId: string, text: string): void
         [5200, 'turn.completed', { status: 'completed' }],
       ], () => {
         cancelled = true;
-        appendDemoEvent(journal, turnId, 'agent.call.cancelled', { ...call, status: 'cancelled', output: '', durationMs: Date.now() - startedAt });
+        appendDemoEvent(journal, turnId, 'agent.call.cancelled', { ...call, status: 'cancelled', stoppedBy: 'user', output: '', durationMs: Date.now() - startedAt });
       });
       return { ...call, agent: 'codex', model: 'gpt-5.5-codex', reasoningEffort: 'high', text: task, title: 'Agent call · Codex',
         ...(preset ? { presetId: preset.id, presetName: preset.name } : {}), status: 'running', startedAt: new Date().toISOString() };
@@ -1784,10 +1793,11 @@ function playAgentCallTurn(journal: Journal, turnId: string, text: string): void
     [4000, 'agent.call.updated', () => (cancelled ? null : { ...call, status: 'running' })],
     [6300, 'agent.call.completed', () => (cancelled ? null : { ...call, status: 'completed', output, durationMs: Date.now() - startedAt })],
     [6400, 'tool.completed', () => ({ toolCallId, toolName, arguments: args, isError: false,
-      result: JSON.stringify({ conversationId: childId, turnId: childTurnId, status: cancelled ? 'cancelled' : 'completed', output: cancelled ? '' : output, error: null }) })],
+      result: JSON.stringify({ conversationId: childId, turnId: childTurnId, status: cancelled ? 'cancelled' : 'completed', output: cancelled ? '' : output, error: null,
+        ...(cancelled ? { stoppedBy: 'user', note: 'The user stopped this agent call. Do not run it again unchanged: end your turn and wait for the user\'s instructions, unless they already told you how to go on.' } : {}) }) })],
     [6900, 'message.completed', () => ({
       role: 'assistant',
-      message: { role: 'assistant', content: [{ type: 'text', text: cancelled ? 'Codex 的调用已取消。' : `Codex 已完成检查：\n\n${output}` }] },
+      message: { role: 'assistant', content: [{ type: 'text', text: cancelled ? '你停下了 Codex 的调用。我先不继续这项检查，等你告诉我接下来怎么做。' : `Codex 已完成检查：\n\n${output}` }] },
       block: { category: 'assistant_final', id: `${turnId}-answer`, turnId, phase: 'completed' },
     })],
     [7000, 'turn.completed', { status: 'completed' }],

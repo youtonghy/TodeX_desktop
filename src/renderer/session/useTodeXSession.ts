@@ -5321,6 +5321,19 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     return localId;
   }, [selectConversation]);
 
+  /** Stops one agent call of `parentConversationId` (a local id): cancels
+   * that child turn on the parent's backend without opening the child's
+   * chat. The parent agent learns from its call result that the user stopped
+   * it. Resolves `false` when the turn had already ended. */
+  const stopAgentCall = useCallback(async (parentConversationId: string, childConversationId: string, childTurnId: string) => {
+    const result = await sendProtocolCommand(
+      buildConversationCancelMessage(childConversationId, childTurnId),
+      undefined,
+      backendIdForConversation(parentConversationId),
+    );
+    return !isStaleCancelResult(result);
+  }, [sendProtocolCommand]);
+
   /** A turn that finished out of sight goes to the notification history. */
   const recordCompletion = (localId: string, state: { timeline: TimelineEntry[] }) => {
     const conversation = stores.conversations.get().find((item) => item.id === localId);
@@ -8344,6 +8357,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     pinnedConversationIds: pinnedConversations.ids,
     liveTranscripts,
     openAgentCallConversation,
+    stopAgentCall,
     renameConversation,
     forkConversation,
     checkpointTurns,

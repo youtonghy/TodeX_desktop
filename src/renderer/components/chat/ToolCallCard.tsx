@@ -92,6 +92,9 @@ export interface ToolCallCardProps {
   active?: boolean;
   /** Trailing content in the header (duration, status chip). */
   meta?: ReactNode;
+  /** A control after the header, outside its fold button (an icon action
+   * such as stopping the call). */
+  action?: ReactNode;
   /** Always-visible line under the header, outside its button, for notices
    * that carry their own actions. */
   footer?: ReactNode;
@@ -118,6 +121,7 @@ export function ToolCallCard({
   chips,
   active,
   meta,
+  action,
   footer,
   argsText,
   output,
@@ -147,35 +151,38 @@ export function ToolCallCard({
         className,
       )}
     >
-      <button
-        type="button"
-        aria-expanded={expandable ? expanded : undefined}
-        disabled={!expandable}
-        onClick={() => setOpen((current) => !current)}
-        className={cx(
-          'group flex w-full min-w-0 items-center gap-2 rounded-md py-1 text-start outline-none',
-          'focus-visible:ring-2 focus-visible:ring-border-focus-ring',
-          expandable ? 'cursor-pointer' : 'cursor-default',
-        )}
-      >
-        <ToolCallStatusGlyph state={state} />
-        {leading}
-        <span className="flex min-w-0 flex-1 items-baseline gap-1 text-body-regular text-text-secondary">
-          {prefix ? <span className="shrink-0 text-text-tertiary">{prefix}</span> : null}
-          <span className={cx('min-w-0 truncate', chips ? 'shrink-0' : undefined)}>{shimmer ? <ShimmerText>{title}</ShimmerText> : title}</span>
-          {chips ? <span className="flex min-w-0 items-center overflow-hidden">{chips}</span> : null}
-        </span>
-        {meta}
-        {expandable ? (
-          <IconArrowDownSLine
-            aria-hidden
-            className={cx(
-              'size-4 shrink-0 text-foreground-icon-tertiary transition-[transform,color] duration-300 ease group-hover:text-foreground-icon-secondary',
-              expanded ? 'rotate-180' : 'rotate-0',
-            )}
-          />
-        ) : null}
-      </button>
+      <div className="flex min-w-0 items-center gap-1">
+        <button
+          type="button"
+          aria-expanded={expandable ? expanded : undefined}
+          disabled={!expandable}
+          onClick={() => setOpen((current) => !current)}
+          className={cx(
+            'group flex w-full min-w-0 flex-1 items-center gap-2 rounded-md py-1 text-start outline-none',
+            'focus-visible:ring-2 focus-visible:ring-border-focus-ring',
+            expandable ? 'cursor-pointer' : 'cursor-default',
+          )}
+        >
+          <ToolCallStatusGlyph state={state} />
+          {leading}
+          <span className="flex min-w-0 flex-1 items-baseline gap-1 text-body-regular text-text-secondary">
+            {prefix ? <span className="shrink-0 text-text-tertiary">{prefix}</span> : null}
+            <span className={cx('min-w-0 truncate', chips ? 'shrink-0' : undefined)}>{shimmer ? <ShimmerText>{title}</ShimmerText> : title}</span>
+            {chips ? <span className="flex min-w-0 items-center overflow-hidden">{chips}</span> : null}
+          </span>
+          {meta}
+          {expandable ? (
+            <IconArrowDownSLine
+              aria-hidden
+              className={cx(
+                'size-4 shrink-0 text-foreground-icon-tertiary transition-[transform,color] duration-300 ease group-hover:text-foreground-icon-secondary',
+                expanded ? 'rotate-180' : 'rotate-0',
+              )}
+            />
+          ) : null}
+        </button>
+        {action}
+      </div>
       {footer ? <div className="ps-6">{footer}</div> : null}
       <AnimatePresence initial={false}>
         {expanded ? (

@@ -1023,6 +1023,30 @@ test('agent calls: a row opens the child in a side chat', async ({ page, openDem
   await expect(page).toHaveScreenshot('agent-calls-side-chat-light.png', { mask: volatile(page) });
 });
 
+// A running call can be stopped on its own, from its tool row in the chat
+// or its row in the Agent calls tab, without stopping the calling agent:
+// both then say the user stopped it, and the agent waits for the user.
+test('agent calls: the user stops one running call', async ({ page, openDemo }) => {
+  await openDemo('light');
+  await page.getByRole('textbox', { name: '消息输入' }).fill('调用代码审查预设检查结账表单');
+  await page.keyboard.press('Enter');
+  // Unfold the turn's steps to show the call's tool row.
+  await page.getByRole('button', { name: /委派代理|运行 1 个代理/ }).click();
+  const stop = page.getByRole('button', { name: '停止这个 Agent' });
+  // One on the tool row, one in the Agent calls tab.
+  await expect(stop).toHaveCount(2);
+  const panel = page.getByRole('heading', { name: 'Agent 调用' }).locator('xpath=../..');
+  await panel.getByRole('button', { name: '停止这个 Agent' }).click();
+  await expect(page.getByText('你停下了 Codex 的调用。', { exact: false })).toBeVisible({ timeout: 15_000 });
+  await expect(stop).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: /^代码审查/ })).toContainText('已被你停止');
+  await expect(page.getByText('已被你停止', { exact: true })).toBeVisible();
+  await page.mouse.move(0, 0);
+  await settle(page);
+  await expect(panel).toHaveScreenshot('agent-calls-stopped-list-light.png');
+  await expect(page).toHaveScreenshot('agent-calls-stopped-chat-light.png', { mask: volatile(page) });
+});
+
 // An agent's `ssh_upload` shows in the Agent SSH tab as a transfer: both
 // ends, the size and the host-side SHA-256 check instead of a command line.
 for (const theme of ['light', 'dark'] as Theme[]) {

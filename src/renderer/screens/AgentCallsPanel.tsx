@@ -1,10 +1,11 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
-import { IconTeamLine } from '@/components/foundations/icons/icons';
+import { IconStopCircleLine, IconTeamLine } from '@/components/foundations/icons/icons';
 import { isActiveAgentCallStatus, type AgentCallSession, type AgentCallStatus } from '@todex/protocol/agentCalling';
 import { providerDisplayName, type AgentPreset } from '@todex/protocol/v2';
 import { AgentAvatar } from '@/components/application/agent-avatar/agent-avatar';
 import { Badge } from '@/components/base/badges/badge';
+import { IconAction } from '@/components/ui/icon-action';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { toast } from '@/components/ui/toast-store';
 import { cx } from '@/utils/cx';
@@ -39,47 +40,72 @@ function orderedCalls(calls: readonly AgentCallSession[]): AgentCallSession[] {
 }
 
 /** One agent a conversation called: its avatar, its name (the preset's when
- * it ran as one) and the model it works with. The whole row opens the
- * child's conversation in a side chat tab; the child's own chat carries the
- * stop button. */
-function AgentCallRow({ call, name, preset, onOpen }: {
+ * it ran as one) and the model it works with. The row opens the child's
+ * conversation in a side chat tab; while the call runs, a stop button at its
+ * end stops just that call. */
+function AgentCallRow({ call, name, preset, onOpen, onStop }: {
   call: AgentCallSession;
   name: string;
   preset: AgentPreset | undefined;
   onOpen: () => void;
+  /** Resolves once the stop was sent; rejects when it could not be. */
+  onStop: (turnId: string) => Promise<unknown>;
 }) {
   const t = useT();
-  const details = turnDetails(call);
+  const [stoppingTurn, setStoppingTurn] = useState('');
+  const latest = call.turns[call.turns.length - 1];
   const status: AgentCallStatus = call.status;
+  // A call the user stopped says so first, where truncation cannot hide it.
+  const details = [
+    status === 'cancelled' && latest?.stoppedBy === 'user' ? t('agentCalls.stoppedByUser') : '',
+    turnDetails(call) || t('agentCalls.defaultModel'),
+  ].filter(Boolean).join(' · ');
   const dot = AGENT_CALL_DOT_CLASS[status];
+  const stoppable = isActiveAgentCallStatus(status) && latest ? latest.childTurnId : '';
   return (
-    <AriaButton
-      className={cx(
-        'flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-xl px-2 py-2 text-start',
-        'outline-none transition-colors duration-150 ease hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring',
-      )}
-      onPress={onOpen}
-    >
-      <span className="relative flex size-8 shrink-0 items-center justify-center">
-        {preset ? (
-          // The preset's avatar; it moves only while the agent works.
-          <AgentAvatar config={presetAvatar(preset)} size={32} paused={!isActiveAgentCallStatus(status)} label={name} />
-        ) : (
-          // The provider's own colors, like the sidebar's agent rows.
-          <ProviderIcon provider={call.agent} className="size-6 text-foreground-icon-secondary" colored />
+    <div className="flex min-w-0 items-center gap-1">
+      <AriaButton
+        className={cx(
+          'flex w-full min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-xl px-2 py-2 text-start',
+          'outline-none transition-colors duration-150 ease hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring',
         )}
-        {dot ? (
-          <span
-            aria-label={t(AGENT_CALL_STATUS_LABELS[status])}
-            className={cx('absolute -end-0.5 -bottom-0.5 size-2 rounded-full', dot)}
-          />
-        ) : null}
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-body-medium text-text-primary">{name}</span>
-        <span className="truncate text-caption-1-regular text-text-tertiary">{details || t('agentCalls.defaultModel')}</span>
-      </span>
-    </AriaButton>
+        onPress={onOpen}
+      >
+        <span className="relative flex size-8 shrink-0 items-center justify-center">
+          {preset ? (
+            // The preset's avatar; it moves only while the agent works.
+            <AgentAvatar config={presetAvatar(preset)} size={32} paused={!isActiveAgentCallStatus(status)} label={name} />
+          ) : (
+            // The provider's own colors, like the sidebar's agent rows.
+            <ProviderIcon provider={call.agent} className="size-6 text-foreground-icon-secondary" colored />
+          )}
+          {dot ? (
+            <span
+              aria-label={t(AGENT_CALL_STATUS_LABELS[status])}
+              className={cx('absolute -end-0.5 -bottom-0.5 size-2 rounded-full', dot)}
+            />
+          ) : null}
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-body-medium text-text-primary">{name}</span>
+          <span className="truncate text-caption-1-regular text-text-tertiary">{details}</span>
+        </span>
+      </AriaButton>
+      {stoppable ? (
+        <IconAction
+          icon={IconStopCircleLine}
+          size="sm"
+          aria-label={t('agentCalls.stop')}
+          tooltip
+          // Stays disabled once sent: the row settles when the call ends.
+          disabled={stoppingTurn === stoppable}
+          onClick={() => {
+            setStoppingTurn(stoppable);
+            onStop(stoppable).catch(() => setStoppingTurn(''));
+          }}
+        />
+      ) : null}
+    </div>
   );
 }
 
@@ -105,6 +131,13 @@ export function AgentCallsPanel({ session, conversationId, onOpenConversation }:
       .then(localId => onOpenConversation(localId))
       .catch((error: unknown) => toast.danger(t('agentCalls.openFailed'), { description: error instanceof Error ? error.message : undefined }));
   };
+  const stop = (call: AgentCallSession, turnId: string) => {
+    if (!conversationId) return Promise.resolve();
+    return session.stopAgentCall(conversationId, call.childConversationId, turnId).catch((error: unknown) => {
+      toast.danger(t('agentCalls.stopFailed'), { description: error instanceof Error ? error.message : undefined });
+      throw error;
+    });
+  };
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 p-5">
       <div className="flex items-center justify-between gap-2">
@@ -125,6 +158,7 @@ export function AgentCallsPanel({ session, conversationId, onOpenConversation }:
                 name={call.presetName || agentName(call.agent)}
                 preset={preset}
                 onOpen={() => open(call)}
+                onStop={(turnId) => stop(call, turnId)}
               />
             );
           })
