@@ -810,6 +810,7 @@ export const ja: Messages = {
   'chat.referenceTypeMcp': 'エージェントカタログの MCP サーバー',
   'chat.referenceTypeSsh': 'エージェントのアクセスが有効な SSH ホスト',
   'chat.noFolderSuggestions': '一致するフォルダーがありません',
+  'chat.noReferenceTypes': '先に種類を選んでください（例: @file:、@folder:）',
   'chat.folderSearchHint': '先頭の結果に含まれるフォルダーのみ表示中。パスを続けて入力すると絞り込めます',
   'chat.noChatSuggestions': '一致する会話がありません',
   'chat.chatMentionFailed': '会話をエクスポートできませんでした',

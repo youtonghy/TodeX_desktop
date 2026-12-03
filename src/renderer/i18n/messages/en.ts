@@ -810,6 +810,7 @@ export const en: Messages = {
   'chat.referenceTypeMcp': 'MCP server from the agent catalog',
   'chat.referenceTypeSsh': 'SSH host with agent access enabled',
   'chat.noFolderSuggestions': 'No matching folders',
+  'chat.noReferenceTypes': 'Choose a type first, like @file: or @folder:',
   'chat.folderSearchHint': 'Showing folders among the first results; type more of the path to narrow down',
   'chat.noChatSuggestions': 'No matching conversations',
   'chat.chatMentionFailed': 'Could not export the conversation',

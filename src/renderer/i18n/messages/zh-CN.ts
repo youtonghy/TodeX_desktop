@@ -810,6 +810,7 @@ export const zhCN = {
   'chat.referenceTypeMcp': 'Agent 目录中的 MCP 服务',
   'chat.referenceTypeSsh': '已开启 Agent 访问的 SSH 主机',
   'chat.noFolderSuggestions': '没有匹配的文件夹',
+  'chat.noReferenceTypes': '请先选择类型，例如 @file: 或 @folder:',
   'chat.folderSearchHint': '仅显示前部结果中的文件夹，继续输入路径以缩小范围',
   'chat.noChatSuggestions': '没有匹配的对话',
   'chat.chatMentionFailed': '无法导出该对话',

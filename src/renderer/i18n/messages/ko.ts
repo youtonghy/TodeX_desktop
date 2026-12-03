@@ -810,6 +810,7 @@ export const ko: Messages = {
   'chat.referenceTypeMcp': '에이전트 카탈로그의 MCP 서버',
   'chat.referenceTypeSsh': '에이전트 접근이 켜진 SSH 호스트',
   'chat.noFolderSuggestions': '일치하는 폴더가 없습니다',
+  'chat.noReferenceTypes': '먼저 유형을 선택하세요 (예: @file:, @folder:)',
   'chat.folderSearchHint': '앞쪽 결과의 폴더만 표시됩니다. 경로를 더 입력해 범위를 좁히세요',
   'chat.noChatSuggestions': '일치하는 대화가 없습니다',
   'chat.chatMentionFailed': '대화를 내보낼 수 없습니다',

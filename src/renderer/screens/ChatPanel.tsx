@@ -1293,14 +1293,12 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
   const capability = conversation && composerMatch?.trigger === '#' ? { query: composerMatch.query } : null;
   const capabilityActive = Boolean(capability);
   // `@` opens a type menu; `@type:query` searches one type (see referenceMenu).
+  // Nothing is searched until a type is chosen.
   const referenceState = mention ? referenceMenuState(mention.query) : null;
   const referenceType = referenceState?.stage === 'item' ? referenceState.type : null;
-  const referenceQuery = referenceState?.stage === 'item' ? referenceState.query
-    : referenceState?.stage === 'type' ? referenceState.prefix : '';
-  // Workspace entries back an untyped `@query` (the old file search) and the
-  // `@file:` / `@folder:` lists.
-  const entryMode = referenceState?.stage === 'type' ? (referenceState.prefix ? 'any' : null)
-    : referenceType === 'file' || referenceType === 'folder' ? referenceType : null;
+  const referenceQuery = referenceState?.stage === 'item' ? referenceState.query : '';
+  // Workspace entries back the `@file:` / `@folder:` lists.
+  const entryMode = referenceType === 'file' || referenceType === 'folder' ? referenceType : null;
   const [entryResults, setEntryResults] = useState<{ mode: string; query: string; items: ReferenceSuggestion[]; truncated: boolean }>(
     { mode: '', query: '', items: [], truncated: false });
   const [mentionSearchPending, setMentionSearchPending] = useState(false);
@@ -1340,17 +1338,16 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
       return () => { active = false; };
     }
     setMentionSearchPending(true);
-    // The backend has no kind filter: typed lists fetch more and filter here.
-    const limit = entryMode === 'any' ? undefined : TYPED_ENTRY_FETCH_LIMIT;
+    // The backend has no kind filter: fetch more and filter here.
     const settle = (items: ReferenceSuggestion[], truncated: boolean) => {
       if (!active) return;
       setEntryResults({ mode: entryMode, query: referenceQuery, items, truncated });
       setMentionSearchPending(false);
     };
-    void session.fetchWorkspaceEntries(workspace.path, referenceQuery, limit)
+    void session.fetchWorkspaceEntries(workspace.path, referenceQuery, TYPED_ENTRY_FETCH_LIMIT)
       .then((result) => settle(
-        buildEntryReferenceSuggestions(result.entries, entryMode === 'any' ? undefined : entryMode),
-        limit !== undefined && result.entries.length >= limit))
+        buildEntryReferenceSuggestions(result.entries, entryMode),
+        result.entries.length >= TYPED_ENTRY_FETCH_LIMIT))
       .catch(() => settle([], false));
     return () => { active = false; };
   }, [entryMode, referenceQuery, workspace?.path, session.fetchWorkspaceEntries]);
@@ -1791,7 +1788,7 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
   const entryRows = entryMode && entryResults.mode === entryMode && entryResults.query === referenceQuery ? entryResults.items : [];
   const referenceSuggestions: ReferenceSuggestion[] = !referenceState ? []
     : referenceState.stage === 'type'
-      ? [...buildReferenceTypeSuggestions(referenceState.prefix, (type) => t(REFERENCE_TYPE_KEYS[type])), ...entryRows]
+      ? buildReferenceTypeSuggestions(referenceState.prefix, (type) => t(REFERENCE_TYPE_KEYS[type]))
       : referenceType === 'chat'
         ? buildChatReferenceSuggestions(referenceQuery, session.conversations.filter((item) => isListedConversation(item) && !isPrivateConversation(item)), conversation.workspaceId, conversation.id, t('chat.newConversation'))
         : referenceType === 'skill' || referenceType === 'mcp'
@@ -1806,7 +1803,8 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
               : referenceType === 'agent'
                 ? buildAgentReferenceSuggestions(referenceQuery, agentPresets?.presets ?? [])
                 : entryRows;
-  const referenceEmptyText = referenceType === 'chat' ? t('chat.noChatSuggestions')
+  const referenceEmptyText = referenceState?.stage === 'type' ? t('chat.noReferenceTypes')
+    : referenceType === 'chat' ? t('chat.noChatSuggestions')
     : referenceType === 'skill' || referenceType === 'mcp'
       ? (capabilityCatalogsPending(session.capabilityCatalogs, capabilityProviderOrder) ? t('chat.loadingCapabilities') : t('chat.noCapabilities'))
       : referenceType === 'ssh'

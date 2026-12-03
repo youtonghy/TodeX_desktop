@@ -1250,6 +1250,22 @@ test('composer / and @ picks become chips', async ({ page, openDemo }) => {
   await expect(composer.locator('[data-token-type="reference"]')).toHaveCount(0);
 });
 
+// `@` searches nothing until a type is chosen: `@foo` matches no type and
+// asks for one instead of listing files, and `@fo` narrows to `@folder:`.
+test('composer @ asks for a type before searching', async ({ page, openDemo }) => {
+  await openDemo('light');
+  const composer = page.getByRole('textbox', { name: '消息输入' });
+  await composer.click();
+  await composer.pressSequentially('看看 @fo');
+  await expect(page.getByRole('menuitem')).toHaveText([/^@folder:/]);
+  await composer.pressSequentially('o');
+  await expect(page.getByText('请先选择类型，例如 @file: 或 @folder:')).toBeVisible();
+  // Only the disabled hint row is left: no type and no file rows.
+  await expect(page.getByRole('menuitem')).toHaveText(['请先选择类型，例如 @file: 或 @folder:']);
+  await settle(page);
+  await expect(page).toHaveScreenshot('composer-reference-type-first-light.png', { mask: volatile(page) });
+});
+
 // A smart conversation after its plan was approved: one quiet handoff line,
 // and the composer runs the execute stage's model with auto-approval.
 test('smart conversation with a plan handoff', async ({ page, openDemo }) => {
