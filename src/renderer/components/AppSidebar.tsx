@@ -1,5 +1,5 @@
 import { IconPushpin2Fill, IconLockLine, IconSpyLine, IconAddLine, IconArrowRightSLine, IconCheckLine, IconFolderReduceLine, IconFoldersLine, IconFolderTransferLine, IconPencilLine, IconEdit2Line, IconErrorWarningLine, IconGitBranchLine, IconDeleteBinLine, IconArrowDownSLine, IconBookOpenLine, IconAddCircleFill, IconCalendarTodoFill, IconFolder3Fill, IconFolderOpenFill, IconFoldersFill, IconHome5Fill, IconSettings3Fill, IconTerminalBoxFill, IconMoreFill, IconPaletteLine, IconPriceTag3Line, IconTimeFill, IconTimeLine } from '@/components/foundations/icons/icons';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { KeyboardEvent, MouseEvent, ReactNode, SyntheticEvent } from 'react';
 import {
   Button as AriaButton,
@@ -40,6 +40,7 @@ import { toast } from '@/components/ui/toast-store';
 import { providerDisplayName, type ProviderKind } from '@todex/protocol/v2';
 import { AGENT_CALL_DOT_CLASS, AGENT_CALL_STATUS_LABELS } from '../screens/agentCallStatus';
 import { sidebarAgentCalls, type SidebarAgentCall } from '../session/sidebarAgentCalls';
+import { nestSideChats, visibleSideChats } from '../session/sidebarSideChats';
 import { presetAvatar } from '../session/agentPresetAvatar';
 import { AgentAvatar } from '@/components/application/agent-avatar/agent-avatar';
 import { cx } from '@/utils/cx';
@@ -814,10 +815,15 @@ export function AppSidebar({
     () => [...workspaceConversations].sort(compareConversations),
     [workspaceConversations, compareConversations],
   );
-  // Unified layout: every workspace row's listed conversations, in list order.
-  const conversationsByRow = useMemo(() => {
+  // Side chats (conversations reading another one live) list under the
+  // conversation they read, like its agent calls, instead of beside it.
+  const transcriptLinks = useSyncExternalStore(session.liveTranscripts.subscribe, session.liveTranscripts.snapshot);
+  // Unified layout: every workspace row's top-level conversations, in list
+  // order, and the side chats under each of them.
+  const { conversationsByRow, rowSideChats } = useMemo(() => {
     const byRow = new Map<string, TodeXSession['conversations']>();
-    if (!unifiedLayout) return byRow;
+    const sideChats = new Map<string, TodeXSession['conversations']>();
+    if (!unifiedLayout) return { conversationsByRow: byRow, rowSideChats: sideChats };
     for (const conversation of session.conversations) {
       if (conversation.archived || !isListedConversation(conversation)) continue;
       const rowId = rowIdOf(conversation);
@@ -825,9 +831,13 @@ export function AppSidebar({
       if (list) list.push(conversation);
       else byRow.set(rowId, [conversation]);
     }
-    for (const list of byRow.values()) list.sort(compareConversations);
-    return byRow;
-  }, [unifiedLayout, session.conversations, rowIdOf, compareConversations]);
+    for (const [rowId, list] of byRow) {
+      const { top, childrenOf } = nestSideChats(list.sort(compareConversations), transcriptLinks);
+      byRow.set(rowId, top);
+      for (const [parentId, children] of childrenOf) sideChats.set(parentId, children);
+    }
+    return { conversationsByRow: byRow, rowSideChats: sideChats };
+  }, [unifiedLayout, session.conversations, rowIdOf, compareConversations, transcriptLinks]);
 
   // Top-level rows: lone workspaces and groups. "Show more" pages by these,
   // so a group counts as one row.
@@ -939,8 +949,10 @@ export function AppSidebar({
   // conversation while it runs. Besides titles it matches the preview and the
   // prompts and replies cached on this device, ranking title matches first.
   const workspaceById = useMemo(() => new Map(session.workspaces.map((workspace) => [workspace.id, workspace])), [session.workspaces]);
+  // The split list nests side chats the same way; a search lists them flat.
+  const listSideChats = useMemo(() => nestSideChats(sortedConversations, transcriptLinks), [sortedConversations, transcriptLinks]);
   const { matchedConversations, searchSnippets } = useMemo(() => {
-    if (!query) return { matchedConversations: sortedConversations, searchSnippets: new Map<string, string>() };
+    if (!query) return { matchedConversations: listSideChats.top, searchSnippets: new Map<string, string>() };
     const hidden = new Set(session.workspaces.filter((workspace) => workspace.pathMissing).map((workspace) => workspace.id));
     const messagesById = new Map<string, string[]>();
     for (const entry of searchTimeline) {
@@ -963,7 +975,7 @@ export function AppSidebar({
       matchedConversations: hits.map((hit) => hit.conversation),
       searchSnippets: new Map(hits.flatMap((hit) => (hit.snippet ? [[hit.conversation.id, hit.snippet] as const] : []))),
     };
-  }, [sortedConversations, query, session.conversations, session.workspaces, searchTimeline, timelineInfoMap, workspaceById, compareConversations]);
+  }, [sortedConversations, listSideChats, query, session.conversations, session.workspaces, searchTimeline, timelineInfoMap, workspaceById, compareConversations]);
 
   const conversationPages = pageCount(matchedConversations.length);
   const conversationPage = Math.min(conversationPageState, conversationPages);
@@ -1174,6 +1186,9 @@ export function AppSidebar({
     };
   };
 
+  const conversationRunning = (conversation: TodeXSession['conversations'][number]) => (
+    isConversationHighlighted(conversation, session.activeConversationId, session.turnIds) || Boolean(backgroundWaits[conversation.id])
+  );
   // One conversation row's pieces, shared by the split list (grid rows) and
   // the unified workspace tree (tree leaves).
   const conversationRow = (conversation: TodeXSession['conversations'][number]) => {
@@ -1188,7 +1203,7 @@ export function AppSidebar({
     const resetAt = Number.isFinite(backendWait) && backendWait > Date.now() ? backendWait : undefined;
     const tasksDone = Boolean(taskMeta && taskMeta.pending === 0);
     const title = conversationDisplayTitle(conversation, timelineInfoMap[conversation.id]?.firstPrompt ?? '');
-    const running = isConversationHighlighted(conversation, session.activeConversationId, session.turnIds) || Boolean(backgroundWaits[conversation.id]);
+    const running = conversationRunning(conversation);
     // Search results come from every workspace, so each names its own.
     const resultWorkspace = query ? rowById.get(rowIdOf(conversation)) ?? workspaceById.get(conversation.workspaceId) : undefined;
     const resultSnippet = query ? searchSnippets.get(conversation.id) : undefined;
@@ -1266,7 +1281,38 @@ export function AppSidebar({
         {running ? <span className={CHIP}>{t('sidebar.running')}</span> : null}
       </span>
     );
-    return { isSelected, title, tasksDone, running, glyph, label, badges };
+    return { isSelected, title, tasksDone, running, status, glyph, label, badges };
+  };
+
+  // The side chats shown under `parent` (none in a search or the rail).
+  const sideChatsOf = (parent: TodeXSession['conversations'][number]) => {
+    const children = rail || query ? undefined : (nested ? rowSideChats : listSideChats.childrenOf).get(parent.id);
+    if (!children) return { items: [], hidden: 0 };
+    return visibleSideChats({
+      children,
+      parentSelected: parent.id === selectedConversationId,
+      selectedId: selectedConversationId ?? undefined,
+      isActive: conversationRunning,
+    });
+  };
+  // A side chat row's pieces, drawn like an agent call row.
+  const sideChatPieces = (conversation: TodeXSession['conversations'][number]) => {
+    const row = conversationRow(conversation);
+    return {
+      row,
+      glyph: (
+        <span className="relative flex size-5 shrink-0 items-center justify-center">
+          <ProviderIcon className="size-3.5 text-foreground-icon-tertiary" provider={conversation.provider} colored animate={animatedIcons && row.running} />
+          {row.status ? <span className={cx('absolute -end-0.5 -bottom-0.5 size-1.5 rounded-full', STATUS_DOT_CLASS[row.status.kind])} aria-label={row.status.label} /> : null}
+        </span>
+      ),
+      label: (
+        <span className={cx('flex min-w-0 flex-1 items-center gap-1 text-body-2-regular', row.isSelected ? 'text-text-primary' : row.running ? 'text-text-secondary' : 'text-text-tertiary')}>
+          <span className="truncate">{row.title}</span>
+        </span>
+      ),
+      badge: row.running ? <span className="shrink-0 text-caption-1-regular text-text-tertiary">{t('sidebar.running')}</span> : null,
+    };
   };
 
   // `scope` places a tag-view row under its tag section (no dragging there).
@@ -1468,6 +1514,7 @@ export function AppSidebar({
     const items: ReactNode[] = pageSlice(conversations, page, paging).flatMap((conversation) => {
       const row = conversationRow(conversation);
       const calls = agentCallsOf(conversation);
+      const sideChats = sideChatsOf(conversation);
       return [(
         <TreeViewItem
           key={scopedKey(scope, `conversation:${conversation.id}`)}
@@ -1487,7 +1534,34 @@ export function AppSidebar({
           )}
           onContextMenu={(event) => openContextMenu(event, 'conversation', conversation.id)}
         />
-      ), ...calls.items.map((call) => {
+      ), ...sideChats.items.map((child) => {
+        const pieces = sideChatPieces(child);
+        return (
+          <TreeViewItem
+            key={scopedKey(scope, `conversation:${child.id}`)}
+            id={scopedKey(scope, `conversation:${child.id}`)}
+            label={pieces.row.title}
+            leading={<span className="ms-5 flex">{pieces.glyph}</span>}
+            labelContent={(
+              <>
+                {pieces.label}
+                {pieces.row.running ? <span className="sr-only">{t('sidebar.running')}</span> : null}
+              </>
+            )}
+            trailingContent={pieces.badge}
+            className={({ isHovered, isPressed }) => (pieces.row.isSelected ? 'bg-background-secondary-hover' : isPressed ? 'bg-background-tertiary-default' : isHovered ? 'bg-background-secondary-hover' : 'bg-transparent')}
+            onContextMenu={(event) => openContextMenu(event, 'conversation', child.id)}
+          />
+        );
+      }), ...(sideChats.hidden ? [(
+        <TreeViewItem
+          key={scopedKey(scope, `side-more:${conversation.id}`)}
+          id={scopedKey(scope, `side-more:${conversation.id}`)}
+          label={t('sidebar.sideChatsMore', { count: sideChats.hidden })}
+          icon={null}
+          className="bg-transparent ps-12 text-caption-1-regular text-text-tertiary"
+        />
+      )] : []), ...calls.items.map((call) => {
         const pieces = agentCallPieces(call);
         const key = scopedKey(scope, `call:${conversation.id}:${call.childConversationId}`);
         return (
@@ -1772,8 +1846,8 @@ export function AppSidebar({
         if (parentId && childId) openAgentCall(parentId, childId);
         return;
       }
-      if (key.startsWith('calls-more:')) {
-        const parent = session.conversations.find((item) => item.id === key.slice('calls-more:'.length));
+      if (key.startsWith('calls-more:') || key.startsWith('side-more:')) {
+        const parent = session.conversations.find((item) => item.id === key.slice(key.indexOf(':') + 1));
         if (parent) {
           session.selectConversation(parent.workspaceId, parent.id);
           onSelectConversation?.();
@@ -2171,7 +2245,9 @@ export function AppSidebar({
                       if (parentId && childId) openAgentCall(parentId, childId);
                       return;
                     }
-                    const conversation = displayedConversations.find((item) => item.id === (id.startsWith('calls-more:') ? id.slice('calls-more:'.length) : id));
+                    // Side chat rows carry their own id; "more" rows select the parent.
+                    const conversationId = id.startsWith('calls-more:') || id.startsWith('side-more:') ? id.slice(id.indexOf(':') + 1) : id;
+                    const conversation = session.conversations.find((item) => item.id === conversationId);
                     if (conversation) {
                       session.selectConversation(conversation.workspaceId, conversation.id);
                       onSelectConversation?.();
@@ -2181,6 +2257,7 @@ export function AppSidebar({
                   {displayedConversations.flatMap((conversation) => {
                     const row = conversationRow(conversation);
                     const calls = rail || query ? { items: [], hidden: 0 } : agentCallsOf(conversation);
+                    const sideChats = sideChatsOf(conversation);
                     return [(
                       <GridListItem
                         key={conversation.id}
@@ -2196,7 +2273,36 @@ export function AppSidebar({
                           {row.running ? <span className="sr-only">{t('sidebar.running')}</span> : null}
                         </RowContent>
                       </GridListItem>
-                    ), ...calls.items.map((call) => {
+                    ), ...sideChats.items.map((child) => {
+                      const pieces = sideChatPieces(child);
+                      return (
+                        <GridListItem
+                          key={child.id}
+                          id={child.id}
+                          textValue={pieces.row.title}
+                          className={rowClassName({ selected: pieces.row.isSelected, rail })}
+                          onContextMenu={(event) => openContextMenu(event, 'conversation', child.id)}
+                        >
+                          <RowContent rail={rail} indent>
+                            {pieces.glyph}
+                            {pieces.label}
+                            {pieces.badge}
+                            {pieces.row.running ? <span className="sr-only">{t('sidebar.running')}</span> : null}
+                          </RowContent>
+                        </GridListItem>
+                      );
+                    }), ...(sideChats.hidden ? [(
+                      <GridListItem
+                        key={`side-more:${conversation.id}`}
+                        id={`side-more:${conversation.id}`}
+                        textValue={t('sidebar.sideChatsMore', { count: sideChats.hidden })}
+                        className={rowClassName({ selected: false, rail })}
+                      >
+                        <RowContent rail={rail} indent>
+                          <span className="ps-7 text-caption-1-regular text-text-tertiary">{t('sidebar.sideChatsMore', { count: sideChats.hidden })}</span>
+                        </RowContent>
+                      </GridListItem>
+                    )] : []), ...calls.items.map((call) => {
                       const pieces = agentCallPieces(call);
                       return (
                         <GridListItem

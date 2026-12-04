@@ -278,6 +278,7 @@ export const en: Messages = {
   'sidebar.agentCallUnknown': 'Unknown agent',
   'sidebar.agentCallRow': '{name}, {status}',
   'sidebar.agentCallsMore': '{count} more agents',
+  'sidebar.sideChatsMore': '{count} more side chats',
   'sidebar.workspaceMenu': 'Workspace menu',
   'sidebar.conversationMenu': 'Conversation menu',
   'sidebar.rename': 'Rename',

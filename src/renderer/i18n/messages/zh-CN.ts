@@ -278,6 +278,7 @@ export const zhCN = {
   'sidebar.agentCallUnknown': '未知 Agent',
   'sidebar.agentCallRow': '{name}，{status}',
   'sidebar.agentCallsMore': '还有 {count} 个 Agent',
+  'sidebar.sideChatsMore': '还有 {count} 个侧边对话',
   'sidebar.workspaceMenu': '工作区菜单',
   'sidebar.conversationMenu': '对话菜单',
   'sidebar.rename': '改名',

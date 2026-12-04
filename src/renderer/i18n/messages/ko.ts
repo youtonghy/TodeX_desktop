@@ -278,6 +278,7 @@ export const ko: Messages = {
   'sidebar.agentCallUnknown': '알 수 없는 Agent',
   'sidebar.agentCallRow': '{name}, {status}',
   'sidebar.agentCallsMore': 'Agent {count}개 더',
+  'sidebar.sideChatsMore': '사이드 채팅 {count}개 더',
   'sidebar.workspaceMenu': '워크스페이스 메뉴',
   'sidebar.conversationMenu': '대화 메뉴',
   'sidebar.rename': '이름 바꾸기',

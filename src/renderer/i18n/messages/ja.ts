@@ -278,6 +278,7 @@ export const ja: Messages = {
   'sidebar.agentCallUnknown': '不明な Agent',
   'sidebar.agentCallRow': '{name}、{status}',
   'sidebar.agentCallsMore': 'ほか {count} 件の Agent',
+  'sidebar.sideChatsMore': 'ほか {count} 件のサイドチャット',
   'sidebar.workspaceMenu': 'ワークスペースメニュー',
   'sidebar.conversationMenu': '会話メニュー',
   'sidebar.rename': '名前を変更',

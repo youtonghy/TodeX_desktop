@@ -1060,6 +1060,28 @@ test('sidebar lists the agents a conversation called', async ({ page, openDemo }
   await expect(sidebar).toHaveScreenshot('sidebar-agent-calls-light.png', { mask: volatile(page) });
 });
 
+// A side chat reading the main conversation live lists under it in the
+// sidebar, like the agents it called, instead of as a conversation of its own.
+test('sidebar nests a side chat under the conversation it reads', async ({ page, openDemo }) => {
+  await openDemo('light');
+  const sidebar = page.getByRole('grid', { name: '对话' });
+  const rowsBefore = await sidebar.getByRole('row').count();
+  await page.getByRole('button', { name: '打开右侧面板' }).click();
+  await page.getByRole('button', { name: '新建工作台标签' }).click();
+  await page.getByRole('menuitem', { name: '对话' }).click();
+  await expect(page.getByRole('button', { name: '实时引用：重构结账页表单校验' })).toBeVisible();
+  // One more row, right below the main conversation's.
+  await expect(sidebar.getByRole('row')).toHaveCount(rowsBefore + 1);
+  const rows = sidebar.getByRole('row');
+  const names = await rows.evaluateAll((items) => items.map((item) => item.getAttribute('aria-label') ?? item.textContent ?? ''));
+  const parentIndex = names.findIndex((name) => name.includes('重构结账页表单校验'));
+  expect(parentIndex).toBeGreaterThanOrEqual(0);
+  await expect(rows.nth(parentIndex + 1).locator('.ps-7')).toHaveCount(1);
+  await page.mouse.move(900, 300);
+  await settle(page);
+  await expect(sidebar).toHaveScreenshot('sidebar-side-chat-light.png', { mask: volatile(page) });
+});
+
 // The agents a conversation called, in the Agent calls tab: one row each,
 // the preset's avatar and name over the model it works with, and a status
 // dot while it runs.
