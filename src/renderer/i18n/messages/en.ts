@@ -792,6 +792,7 @@ export const en: Messages = {
   'chat.uploading': 'Uploading "{name}"…',
   'chat.quoteAdded': 'Reference added',
   'chat.quoteAdd': 'Add to conversation',
+  'chat.quoteAddSide': 'Add to side chat',
   'chat.piPluginRequest': 'Pi extension request',
   'chat.permissionApproval': 'Permission approval',
   'chat.piCommandsSession': 'Pi commands · Current session',

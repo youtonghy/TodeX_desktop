@@ -792,6 +792,7 @@ export const zhCN = {
   'chat.uploading': '正在上传「{name}」…',
   'chat.quoteAdded': '已添加引用',
   'chat.quoteAdd': '添加到对话',
+  'chat.quoteAddSide': '添加到侧边对话',
   'chat.piPluginRequest': 'Pi 插件请求',
   'chat.permissionApproval': '权限审批',
   'chat.piCommandsSession': 'Pi 命令 · 当前会话',

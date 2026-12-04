@@ -792,6 +792,7 @@ export const ja: Messages = {
   'chat.uploading': '「{name}」をアップロード中…',
   'chat.quoteAdded': '参照を追加しました',
   'chat.quoteAdd': '会話に追加',
+  'chat.quoteAddSide': 'サイドチャットに追加',
   'chat.piPluginRequest': 'Pi プラグイン要求',
   'chat.permissionApproval': '権限承認',
   'chat.piCommandsSession': 'Pi コマンド · 現在のセッション',

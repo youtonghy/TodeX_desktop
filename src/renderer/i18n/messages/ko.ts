@@ -792,6 +792,7 @@ export const ko: Messages = {
   'chat.uploading': '"{name}" 업로드 중…',
   'chat.quoteAdded': '참조를 추가했습니다',
   'chat.quoteAdd': '대화에 추가',
+  'chat.quoteAddSide': '사이드 대화에 추가',
   'chat.piPluginRequest': 'Pi 플러그인 요청',
   'chat.permissionApproval': '권한 승인',
   'chat.piCommandsSession': 'Pi 명령 · 현재 세션',

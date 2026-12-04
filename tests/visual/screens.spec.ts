@@ -893,6 +893,37 @@ test('side chat: pick an existing conversation', async ({ page, openDemo }) => {
   await expect(page).toHaveScreenshot('side-chat-existing-light.png', { mask: volatile(page) });
 });
 
+// With a side chat on screen, a selection in the main chat can be quoted
+// into it as well as into the main composer.
+test('side chat: quote the main chat selection into it', async ({ page, openDemo }) => {
+  await openDemo('light');
+  const sideButton = page.getByRole('button', { name: '添加到侧边对话' });
+  const selectMainText = () => page.evaluate(() => {
+    const paragraphs = Array.from(document.querySelectorAll('[data-message-id] p'));
+    const paragraph = paragraphs[paragraphs.length - 1];
+    if (!paragraph) throw new Error('no message paragraph');
+    window.getSelection()?.selectAllChildren(paragraph);
+  });
+  // No side chat open: only the main composer is offered.
+  await settle(page);
+  await selectMainText();
+  await expect(page.getByRole('button', { name: '添加到对话' })).toBeVisible();
+  await expect(sideButton).toHaveCount(0);
+
+  await page.getByRole('button', { name: '打开右侧面板' }).click();
+  await page.getByRole('button', { name: '新建工作台标签' }).click();
+  await page.getByRole('menuitem', { name: '对话' }).click();
+  await expect(page.getByRole('textbox', { name: '消息输入' })).toHaveCount(2);
+  await page.mouse.move(0, 0);
+  await settle(page);
+  await selectMainText();
+  await expect(sideButton).toBeVisible();
+  await expect(page).toHaveScreenshot('side-chat-quote-menu-light.png', { mask: volatile(page) });
+  await sideButton.click();
+  await expect(page.getByRole('textbox', { name: '消息输入' }).nth(1)).toContainText('浅色和暗色模式');
+  await expect(page.getByRole('textbox', { name: '消息输入' }).first()).not.toContainText('浅色和暗色模式');
+});
+
 // The agent starts using the backend's computer: by default its live view
 // opens as a side-panel tab.
 test('computer use live view in the side panel', async ({ page, openDemo }) => {

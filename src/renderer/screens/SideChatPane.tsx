@@ -90,7 +90,7 @@ export function SideChatPane({ session, conversationId, visible, onPick, onNew, 
               <EmptyState icon={IconChat3Line} title={t('app.panelFailed')} description={error instanceof Error ? error.message : String(error)} className="h-full px-6" />
             )}
           >
-            <ChatPanel session={session} conversationId={available.id} variant="side" />
+            <ChatPanel session={session} conversationId={available.id} variant="side" focused={visible} />
           </ErrorBoundary>
         )}
       </div>

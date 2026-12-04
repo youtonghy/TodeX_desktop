@@ -128,6 +128,7 @@ import { getLocale, t, useT, type MessageKey } from '../i18n';
 import { useConversationDraft, useConversationRuntime, useConversationTimeline } from '../session/conversationStore';
 import { ErrorBoundary } from '@/components/ui/error-boundary';
 import { platform } from '../platform';
+import { focusSideChat, useFocusedSideChat, type ChatQuote } from './focusedSideChat';
 
 type Props = {
   session: TodeXSession;
@@ -136,6 +137,9 @@ type Props = {
   conversationId?: string;
   /** `side`: a narrow panel beside the main chat, with tighter padding. */
   variant?: 'main' | 'side';
+  /** A side chat that is on screen: the main chat's selection can be
+   * quoted into its composer. */
+  focused?: boolean;
 };
 
 const REFERENCE_TYPE_KEYS = {
@@ -1267,7 +1271,7 @@ function isHttpUrl(href: string | undefined): boolean {
   }
 }
 
-export function ChatPanel({ session, conversationId, variant = 'main' }: Props) {
+export function ChatPanel({ session, conversationId, variant = 'main', focused = false }: Props) {
   const t = useT();
   const side = variant === 'side';
   const conversation = conversationId === undefined
@@ -1492,6 +1496,15 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
       document.removeEventListener('scroll', hide, true);
     };
   }, []);
+  // A side chat on screen takes quotes from the main chat's selection; the
+  // main chat offers that next to quoting into its own composer.
+  const addQuoteRef = useRef<((quote: ChatQuote) => void) | null>(null);
+  const focusedSideId = side && focused ? conversation?.id ?? '' : '';
+  useEffect(() => (focusedSideId
+    ? focusSideChat({ conversationId: focusedSideId, addQuote: (item) => addQuoteRef.current?.(item) })
+    : undefined), [focusedSideId]);
+  const focusedSideChat = useFocusedSideChat();
+  const sideQuoteTarget = !side && focusedSideChat && focusedSideChat.conversationId !== conversation?.id ? focusedSideChat : null;
   const workspacePath = workspace?.path;
   const markdownComponents = useMemo<MarkdownComponents>(() => ({
     ...baseMarkdownComponents,
@@ -1958,6 +1971,29 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
         ?.querySelector(`[data-message-id="${CSS.escape(item.messageId)}"]`)
         ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
+  };
+
+  /** Quoted text goes into this composer as a reference capsule. */
+  const addQuoteToComposer = ({ text, messageId }: ChatQuote) => {
+    const existing = session.composerAttachments[conversation.id] ?? [];
+    const name = uniqueAttachmentName(t('chat.quoteName'), existing, draft);
+    session.setConversationAttachments(conversation.id, (current) => [...current, {
+      id: attachmentId(), kind: 'reference', name, mimeType: 'text/plain',
+      sizeBytes: new TextEncoder().encode(text).length, dataUrl: '',
+      textContent: text, source: 'message',
+      ...(messageId ? { messageId } : {}),
+    }]);
+    insertAttachmentTokens([referenceToken(name)]);
+  };
+  addQuoteRef.current = addQuoteToComposer;
+  /** Hands the selection to a composer (this one or the focused side
+   * chat's) and clears it. */
+  const sendQuote = (add: (quote: ChatQuote) => void) => {
+    if (!quote) return;
+    add({ text: quote.text, ...(quote.messageId ? { messageId: quote.messageId } : {}) });
+    window.getSelection()?.removeAllRanges();
+    setQuote(null);
+    toast.success(t('chat.quoteAdded'));
   };
 
   /** Capsule tokens go in at the caret (the end when the composer is unfocused), as chips. */
@@ -2475,22 +2511,11 @@ export function ChatPanel({ session, conversationId, variant = 'main' }: Props) 
       </div>
       {quote ? (
         // Pressing the button must not collapse the selection it quotes.
-        <div className="fixed z-50 -translate-x-1/2" style={{ left: quote.left, top: quote.top }} onMouseDown={(event) => event.preventDefault()}>
-          <Button size="small" variant="secondary" className="shadow-dropdown" onClick={() => {
-            const existing = session.composerAttachments[conversation.id] ?? [];
-            const name = uniqueAttachmentName(t('chat.quoteName'), existing, draft);
-            session.setConversationAttachments(conversation.id, (current) => [...current, {
-              id: attachmentId(), kind: 'reference', name, mimeType: 'text/plain',
-              sizeBytes: new TextEncoder().encode(quote.text).length, dataUrl: '',
-              textContent: quote.text, source: 'message',
-              ...(quote.messageId ? { messageId: quote.messageId } : {}),
-            }]);
-            const token = referenceToken(name);
-            insertAttachmentTokens([token]);
-            window.getSelection()?.removeAllRanges();
-            setQuote(null);
-            toast.success(t('chat.quoteAdded'));
-          }}>{t('chat.quoteAdd')}</Button>
+        <div className="fixed z-50 flex -translate-x-1/2 gap-1" style={{ left: quote.left, top: quote.top }} onMouseDown={(event) => event.preventDefault()}>
+          <Button size="small" variant="secondary" className="shadow-dropdown" onClick={() => sendQuote(addQuoteToComposer)}>{t('chat.quoteAdd')}</Button>
+          {sideQuoteTarget ? (
+            <Button size="small" variant="secondary" className="shadow-dropdown" onClick={() => sendQuote(sideQuoteTarget.addQuote)}>{t('chat.quoteAddSide')}</Button>
+          ) : null}
         </div>
       ) : null}
       <ComposerAttachmentPreview
