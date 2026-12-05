@@ -122,7 +122,9 @@ import type { SshHost } from '@todex/protocol/ssh';
 import type { HostApp } from '@todex/protocol/agentDesktop';
 import { ConnectionError } from '@todex/protocol/connectionError';
 import { describeToolCall, summarizeToolActions, type ToolAction, type ToolCallKind } from '@todex/protocol/toolPresentation';
-import { agentCallForTool, agentCallingToolFromName, agentCallingToolPreset, agentCallingToolSummary, isActiveAgentCallStatus, type AgentCallingTool, type AgentCallSession } from '@todex/protocol/agentCalling';
+import { agentCallForTool, agentCallForTurn, agentCallingToolFromName, agentCallingToolPreset, agentCallingToolSummary, isActiveAgentCallStatus, type AgentCallingTool, type AgentCallSession } from '@todex/protocol/agentCalling';
+import { LinkButton } from '@/components/base/buttons/link-button';
+import { AGENT_CALL_STATUS_LABELS } from './agentCallStatus';
 import { isThinkingProgressEntry } from '@todex/protocol/mobileParity';
 import { getLocale, t, useT, type MessageKey } from '../i18n';
 import { useConversationDraft, useConversationRuntime, useConversationTimeline } from '../session/conversationStore';
@@ -357,6 +359,7 @@ const AGENT_CALLING_TOOL_LABELS: Record<AgentCallingTool, MessageKey> = {
   agent_run: 'chat.agentToolRun',
   agent_turn: 'chat.agentToolTurn',
   agent_wait: 'chat.agentToolWait',
+  agent_status: 'chat.agentToolStatus',
   agent_cancel: 'chat.agentToolCancel',
 };
 
@@ -895,7 +898,34 @@ const NO_AGENT_CALLS: readonly AgentCallSession[] = [];
  * conversation's agent calls to render. */
 function rowHasAgentCallTool(item: ChatRenderItem): boolean {
   const entries = item.type === 'executionGroup' ? item.entries : [item.entry];
-  return entries.some((entry) => isChatToolEntry(entry) && agentCallingToolFromName(describeToolCall(entry.subtitle).name) !== null);
+  return entries.some((entry) => entry.agentCallNotice !== undefined
+    || (isChatToolEntry(entry) && agentCallingToolFromName(describeToolCall(entry.subtitle).name) !== null));
+}
+
+/** TodeX's notice that a background agent call ended and woke the agent:
+ * one quiet line saying how the call ended, whose name opens the called
+ * conversation. The notice text itself is for the agent. */
+function AgentCallNoticeRow({ entry, agentCalls, conversationId, session }: {
+  entry: TimelineEntry;
+  agentCalls: readonly AgentCallSession[];
+  conversationId: string;
+  session: TodeXSession;
+}) {
+  const t = useT();
+  const match = agentCallForTurn(entry.agentCallNotice?.childTurnId ?? '', agentCalls);
+  const call = match?.call;
+  const name = call ? call.title || call.presetName || providerDisplayName(call.agent as ProviderKind, call.agent || t('agentCalls.unknownAgent')) : '';
+  const open = () => {
+    if (!call || !conversationId) return;
+    session.openAgentCallConversation(conversationId, call.childConversationId, call.title)
+      .catch((error: unknown) => toast.danger(t('agentCalls.openFailed'), { description: error instanceof Error ? error.message : undefined }));
+  };
+  return (
+    <p data-message-id={entry.id} role="note" className="flex flex-wrap items-center justify-center gap-x-1 py-1 text-center text-caption-1-regular text-text-tertiary">
+      <span>{match ? t('chat.agentCallNotice', { status: t(AGENT_CALL_STATUS_LABELS[match.turn.status]) }) : t('chat.agentCallNoticeUnknown')}</span>
+      {call ? <LinkButton size="xs" variant="secondary" onClick={open}>{name}</LinkButton> : null}
+    </p>
+  );
 }
 
 /** Stops one running agent call from its tool row, leaving the calling
@@ -1136,6 +1166,9 @@ const ChatTimelineItem = memo(function ChatTimelineItem({
         {t(PROVIDER_TURN_NOTICES[entry.providerTrigger], { agent: agentName })}
       </p>
     );
+  }
+  if (entry.agentCallNotice) {
+    return <AgentCallNoticeRow entry={entry} agentCalls={agentCalls} conversationId={conversationId} session={session} />;
   }
   if (entry.checkpointRestore) {
     const { mode, changedFiles, inFork } = entry.checkpointRestore;

@@ -1120,6 +1120,26 @@ test('agent calls: a row opens the child in a side chat', async ({ page, openDem
   await expect(page).toHaveScreenshot('agent-calls-side-chat-light.png', { mask: volatile(page) });
 });
 
+// A background call (`background: true`) returns at once and the turn ends;
+// when the called agent is done, TodeX's notice wakes the agent, shown as
+// one quiet line whose name opens the called conversation, not as a user
+// message.
+test('agent calls: a background call wakes the agent', async ({ page, openDemo }) => {
+  await openDemo('light');
+  await page.getByRole('textbox', { name: '消息输入' }).fill('调用 Codex 在后台检查结账表单');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('已让 Codex 在后台检查表单校验', { exact: false })).toBeVisible({ timeout: 15_000 });
+  const notice = page.getByRole('note').filter({ hasText: '后台 Agent 调用已完成' });
+  await expect(notice).toBeVisible({ timeout: 15_000 });
+  await expect(notice.getByRole('button', { name: 'Agent call · Codex' })).toBeVisible();
+  await expect(page.getByText('Codex 的后台检查已完成：', { exact: false })).toBeVisible({ timeout: 15_000 });
+  // The notice text is for the agent, never shown as the user's message.
+  await expect(page.getByText('[TodeX] A background agent call', { exact: false })).toHaveCount(0);
+  await page.mouse.move(0, 0);
+  await settle(page);
+  await expect(page).toHaveScreenshot('agent-calls-background-wake-light.png', { mask: volatile(page) });
+});
+
 // A running call can be stopped on its own, from its tool row in the chat
 // or its row in the Agent calls tab, without stopping the calling agent:
 // both then say the user stopped it, and the agent waits for the user.

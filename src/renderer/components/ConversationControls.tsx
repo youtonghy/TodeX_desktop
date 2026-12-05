@@ -1,6 +1,8 @@
 import { Button } from '@/components/base/buttons/button';
 import { useNoticeToast } from './useNoticeToast';
 import type { ConversationRuntime } from '@todex/protocol/conversationRuntime';
+import { agentCallForTurn, agentCallNoticeTurnId } from '@todex/protocol/agentCalling';
+import { providerDisplayName, type ProviderKind } from '@todex/protocol/v2';
 import { formatResetInstant } from '../session/helpers';
 import { useT } from '../i18n';
 
@@ -55,6 +57,14 @@ export function ConversationControls({ runtime, reportedError, running, canUseNa
   const canPause = canPauseBackend && !backendPauseReason && backendItems.length > 0;
   const disabled = Boolean(controlStatus);
   const scope = runtime?.conversationId;
+  // TodeX's notice of a background agent call that ended reads as that,
+  // not as the long result text the agent will get.
+  const queuedNoticeLabel = (id: string) => {
+    const turnId = agentCallNoticeTurnId(id);
+    if (!turnId) return '';
+    const call = agentCallForTurn(turnId, runtime?.agentCalls ?? [])?.call;
+    return t('controls.agentCallNotice', { name: call ? call.title || call.presetName || providerDisplayName(call.agent as ProviderKind, call.agent) : t('agentCalls.unknownAgent') });
+  };
   useNoticeToast(controlStatus === 'unknown' ? t('controls.controlPending')
     : runtime?.configurationError && runtime.configurationError !== reportedError ? t('controls.configNotApplied') : null, {
     description: controlStatus === 'unknown' ? t('controls.controlPendingHint') : runtime?.configurationError,
@@ -83,13 +93,14 @@ export function ConversationControls({ runtime, reportedError, running, canUseNa
           {backendItems.map((item, index) => <li key={item.id} className="flex items-start justify-between gap-2">
             <span aria-hidden className="mt-0.5 w-5 shrink-0 select-none text-end tabular-nums text-text-tertiary">{index + 1}.</span>
             <div className="min-w-0 flex-1">
-              <p className="line-clamp-2 whitespace-pre-wrap break-words" title={item.text}>{item.text.trim() || t('controls.pendingMessage')}</p>
+              <p className="line-clamp-2 whitespace-pre-wrap break-words" title={queuedNoticeLabel(item.id) ? undefined : item.text}>
+                {queuedNoticeLabel(item.id) || item.text.trim() || t('controls.pendingMessage')}</p>
               {item.contentCount || item.skills.length ? <p className="truncate text-text-tertiary">
                 {[item.contentCount ? t('controls.queuedContent', { count: item.contentCount }) : '',
                   item.skills.length ? `Skill · ${item.skills.join(', ')}` : ''].filter(Boolean).join(' · ')}
               </p> : null}
             </div>
-            <button type="button" className={QUIET_ACTION} aria-label={t('controls.removeQueued', { text: item.text })}
+            <button type="button" className={QUIET_ACTION} aria-label={t('controls.removeQueued', { text: queuedNoticeLabel(item.id) || item.text })}
               onClick={() => onRemoveBackend(item.id)}>{t('controls.remove')}</button>
           </li>)}
         </ol>

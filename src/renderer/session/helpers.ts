@@ -1061,6 +1061,9 @@ export type TimelineEntry = {
   detailLocked?: boolean;
   /** With `detailLocked`: the content failed its integrity check. */
   detailCorrupt?: boolean;
+  /** TodeX's notice that a background agent call ended; it opens the turn
+   * it woke instead of a user message. `subtitle` holds the notice. */
+  agentCallNotice?: { childTurnId: string };
   /** Opens a turn the provider started on its own; `subtitle` holds its
    * summary, if any. */
   providerTrigger?: ProviderTurnTrigger;

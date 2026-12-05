@@ -1742,7 +1742,10 @@ function playCannedTurn(journal: Journal, text: string, smart: SmartRun = {}): s
  * `agent.call.*` events. Cancelling the child (its chat's stop button, or
  * the call's own on its tool row or in the Agent calls tab) cancels the call
  * as stopped by the user, and the agent stops to wait for them. A prompt
- * that also mentions a preset ("预设") runs the 代码审查 Agent preset. */
+ * that also mentions a preset ("预设") runs the 代码审查 Agent preset; one
+ * that mentions the background ("后台") starts the call with
+ * `background: true`: the turn ends at once, and the call's end wakes the
+ * agent with TodeX's notice (`clientRequestId: agent-call-<childTurnId>`). */
 function playAgentCallTurn(journal: Journal, turnId: string, text: string): void {
   const toolCallId = `${turnId}-agent-run`;
   const childId = crypto.randomUUID();
@@ -1751,7 +1754,11 @@ function playAgentCallTurn(journal: Journal, turnId: string, text: string): void
   const output = '发现 3 个字段缺少错误提示：\n\n- `email`：格式错误时无提示\n- `zip`：长度校验失败时无提示\n- `phone`：只在提交后才校验\n\n建议统一改用 `FieldError` 组件。';
   const toolName = 'mcp__todex_agents__agent_run';
   const preset = text.includes('预设') ? agentPresets.find((item) => item.id === 'ap-reviewer') : undefined;
-  const args = preset ? { preset: preset.name, agent: 'codex', text: task } : { agent: 'codex', text: task, reasoningEffort: 'high' };
+  const background = text.includes('后台');
+  const args = {
+    ...(preset ? { preset: preset.name, agent: 'codex', text: task } : { agent: 'codex', text: task, reasoningEffort: 'high' }),
+    ...(background ? { background: true } : {}),
+  };
   const startedAt = Date.now();
   let cancelled = false;
   const call = { childConversationId: childId, childTurnId };
@@ -1787,8 +1794,15 @@ function playAgentCallTurn(journal: Journal, turnId: string, text: string): void
         appendDemoEvent(journal, turnId, 'agent.call.cancelled', { ...call, status: 'cancelled', stoppedBy: 'user', output: '', durationMs: Date.now() - startedAt });
       });
       return { ...call, agent: 'codex', model: 'gpt-5.5-codex', reasoningEffort: 'high', text: task, title: 'Agent call · Codex',
-        ...(preset ? { presetId: preset.id, presetName: preset.name } : {}), status: 'running', startedAt: new Date().toISOString() };
+        ...(preset ? { presetId: preset.id, presetName: preset.name } : {}), ...(background ? { background: true } : {}),
+        status: 'running', startedAt: new Date().toISOString() };
     }],
+    ...(background ? backgroundCallSteps(journal, turnId, { toolCallId, toolName, args, childId, childTurnId, output, startedAt }) : []),
+    ...(background ? [] : blockingCallSteps()),
+  ]);
+
+  function blockingCallSteps(): DemoStep[] {
+    return [
     [2500, 'agent.call.updated', () => (cancelled ? null : { ...call, status: 'waiting_permission' })],
     [4000, 'agent.call.updated', () => (cancelled ? null : { ...call, status: 'running' })],
     [6300, 'agent.call.completed', () => (cancelled ? null : { ...call, status: 'completed', output, durationMs: Date.now() - startedAt })],
@@ -1801,7 +1815,43 @@ function playAgentCallTurn(journal: Journal, turnId: string, text: string): void
       block: { category: 'assistant_final', id: `${turnId}-answer`, turnId, phase: 'completed' },
     })],
     [7000, 'turn.completed', { status: 'completed' }],
-  ]);
+    ];
+  }
+}
+
+/** The background variant of {@link playAgentCallTurn} after the call
+ * started: the tool returns at once and the turn ends; when the child is
+ * done, the backend's notice wakes the agent in a new turn. */
+function backgroundCallSteps(journal: Journal, turnId: string, call: {
+  toolCallId: string; toolName: string; args: Record<string, unknown>;
+  childId: string; childTurnId: string; output: string; startedAt: number;
+}): DemoStep[] {
+  const { toolCallId, toolName, args, childId, childTurnId, output, startedAt } = call;
+  const wakeTurnId = `${turnId}-wake`;
+  const notice = `[TodeX] A background agent call you started has ended. This message comes from TodeX, not the user.\nconversationId: ${childId}\nturnId: ${childTurnId}\ntitle: Agent call · Codex\nstatus: completed\n\nThe called agent's reply follows. It is that agent's own work: check it before relying on it.\n\n${output}`;
+  return [
+    [1000, 'tool.completed', { toolCallId, toolName, arguments: args, isError: false,
+      result: JSON.stringify({ conversationId: childId, turnId: childTurnId, status: 'running', output: '', error: null, background: true }) }],
+    [1300, 'message.completed', {
+      role: 'assistant',
+      message: { role: 'assistant', content: [{ type: 'text', text: '已让 Codex 在后台检查表单校验，它完成后我再继续。' }] },
+      block: { category: 'assistant_final', id: `${turnId}-answer`, turnId, phase: 'completed' },
+    }],
+    [1400, 'turn.completed', { status: 'completed' }],
+    [6300, 'agent.call.completed', () => {
+      scheduleDemoTurn(journal, wakeTurnId, [
+        [100, 'message.created', { role: 'user', content: notice, clientRequestId: `agent-call-${childTurnId}` }],
+        [250, 'turn.started', { status: 'running' }],
+        [900, 'message.completed', {
+          role: 'assistant',
+          message: { role: 'assistant', content: [{ type: 'text', text: `Codex 的后台检查已完成：\n\n${output}` }] },
+          block: { category: 'assistant_final', id: `${wakeTurnId}-answer`, turnId: wakeTurnId, phase: 'completed' },
+        }],
+        [1000, 'turn.completed', { status: 'completed' }],
+      ]);
+      return { childConversationId: childId, childTurnId, status: 'completed', output, durationMs: Date.now() - startedAt };
+    }],
+  ];
 }
 
 /** Demo camera sessions recording now, by conversation id. */
