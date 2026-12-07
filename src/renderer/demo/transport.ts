@@ -785,6 +785,25 @@ function demoSshKeyDeploy(name: string, body: Record<string, unknown>): SecureRe
 }
 
 const sockets = new Set<DemoSocket>();
+const demoTerminals = new Map<string, { rows: number; cols: number; cwd: string }>();
+const DEMO_TERMINAL_OUTPUT = [
+  '\x1b[32m✓\x1b[0m 3 modules transformed.',
+  'out/preload/index.cjs   2.16 kB',
+  '',
+  '\x1b[32m✓ built in 4ms\x1b[0m',
+  '\x1b[36mvite v8.4.0 building client environment for production...\x1b[0m',
+  '\x1b[32m✓\x1b[0m 2072 modules transformed.',
+  'out/renderer/index.html                 0.55 kB',
+  'out/renderer/assets/index-Cx35D7d-.css  203.09 kB',
+  'out/renderer/assets/index-CG6VJKM9.js   3,081.58 kB',
+  '',
+  '\x1b[32m✓ built in 205ms\x1b[0m',
+  ...Array.from({ length: 48 }, (_, index) => {
+    const step = String(index + 1).padStart(2, '0');
+    return `  \x1b[34m•\x1b[0m check step ${step}  \x1b[32mok\x1b[0m  src/checkout/step-${step}.ts`;
+  }),
+  'demo@lumen lumen-web % ',
+].join('\r\n');
 
 function json(value: unknown, status = 200): SecureResponse {
   return { status, headers: { 'content-type': 'application/json' }, body: encoder.encode(JSON.stringify(value)) };
@@ -1540,6 +1559,42 @@ class DemoSocket implements SecureSocket {
     } else if (message.type === 'conversation.warm') {
       // The demo has no agent processes to start.
       result = { conversationId: String(payload.conversationId ?? ''), warmed: false, reason: 'demo' };
+    } else if (message.type === 'terminal.attach') {
+      const terminalId = String(payload.terminalId ?? '');
+      const existing = demoTerminals.get(terminalId);
+      if (existing) {
+        this.emit({ type: 'terminal.attached', payload: { terminalId, running: true, rows: existing.rows, cols: existing.cols, cwd: existing.cwd, shell: '/bin/zsh', reset: true, seq: 1, data: DEMO_TERMINAL_OUTPUT } });
+      } else {
+        this.emit({ type: 'terminal.attached', payload: { terminalId, running: false } });
+      }
+      result = { terminalId, attached: Boolean(existing) };
+    } else if (message.type === 'terminal.start') {
+      const terminalId = String(payload.terminalId ?? '');
+      const rows = typeof payload.rows === 'number' && payload.rows > 0 ? payload.rows : 24;
+      const cols = typeof payload.cols === 'number' && payload.cols > 0 ? payload.cols : 80;
+      const cwd = typeof payload.cwd === 'string' && payload.cwd ? payload.cwd : `${fixtures.DEMO_ROOT}/lumen-web`;
+      demoTerminals.set(terminalId, { rows, cols, cwd });
+      this.emit({ type: 'terminal.started', payload: { terminalId, rows, cols, cwd, shell: '/bin/zsh', pid: 4821 } });
+      this.emit({ type: 'terminal.output', payload: { terminalId, seq: 1, data: DEMO_TERMINAL_OUTPUT } });
+      result = { terminalId, started: true };
+    } else if (message.type === 'terminal.resize') {
+      const terminalId = String(payload.terminalId ?? '');
+      const existing = demoTerminals.get(terminalId);
+      if (existing) {
+        if (typeof payload.rows === 'number' && payload.rows > 0) existing.rows = payload.rows;
+        if (typeof payload.cols === 'number' && payload.cols > 0) existing.cols = payload.cols;
+      }
+      result = { terminalId, resized: Boolean(existing) };
+    } else if (message.type === 'terminal.status') {
+      const terminalId = String(payload.terminalId ?? '');
+      const existing = terminalId ? demoTerminals.get(terminalId) : undefined;
+      this.emit({ type: 'terminal.status', payload: { terminalId, terminals: existing ? [{ terminalId, status: 'running', rows: existing.rows, cols: existing.cols, cwd: existing.cwd }] : [] } });
+      result = { terminalId };
+    } else if (message.type === 'terminal.stop') {
+      const terminalId = String(payload.terminalId ?? '');
+      demoTerminals.delete(terminalId);
+      this.emit({ type: 'terminal.exited', payload: { terminalId, exitCode: 0, stoppedByRequest: true } });
+      result = { terminalId, stopped: true };
     }
     if (message.id) this.emit({ type: 'server.result', id: message.id, payload: result });
   }

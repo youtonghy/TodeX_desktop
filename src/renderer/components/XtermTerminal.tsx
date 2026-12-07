@@ -168,6 +168,7 @@ function isOpenGesture(event: MouseEvent) {
 export function XtermTerminal({ stream, isActive, isDisabled = false, ...handlers }: Props) {
   const t = useT();
   const preferences = useTerminalPreferences();
+  const wrapperRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
@@ -284,6 +285,24 @@ export function XtermTerminal({ stream, isActive, isDisabled = false, ...handler
     setFindResult(null);
     searchAddonRef.current?.clearDecorations();
     terminalRef.current?.focus();
+  }, []);
+
+  const fitNow = useCallback(() => {
+    const container = containerRef.current;
+    const terminal = terminalRef.current;
+    const fitAddon = fitAddonRef.current;
+    if (!isActiveRef.current || !container || !terminal || !fitAddon) return;
+    if (container.clientWidth === 0 || container.clientHeight === 0) return;
+    fitAddon.fit();
+    // In the DOM fallback renderer at fractional DPR, cell height can shift
+    // slightly after the first resize; re-check once against the real height.
+    const screen = container.querySelector<HTMLElement>('.xterm-screen');
+    if (screen && screen.offsetHeight > container.clientHeight && terminal.rows > 1) {
+      fitAddon.fit();
+      if (screen.offsetHeight > container.clientHeight && terminal.rows > 1) {
+        terminal.resize(terminal.cols, terminal.rows - 1);
+      }
+    }
   }, []);
 
   // The terminal's key and paste handlers read the latest callbacks here.
@@ -506,8 +525,9 @@ export function XtermTerminal({ stream, isActive, isDisabled = false, ...handler
       if (handlersRef.current.onPasteImages && images.length) void actionsRef.current.pasteImages(images);
       else toast.info(translate('terminal.dropImagesOnly'));
     };
-    container.addEventListener('dragover', onDragOver);
-    container.addEventListener('drop', onDrop);
+    const dropTarget = wrapperRef.current ?? container;
+    dropTarget.addEventListener('dragover', onDragOver);
+    dropTarget.addEventListener('drop', onDrop);
 
     on(terminal.onData((data) => handlersRef.current.onData(data)));
 
@@ -523,16 +543,30 @@ export function XtermTerminal({ stream, isActive, isDisabled = false, ...handler
       }, RESIZE_THROTTLE_MS);
     }));
 
+    let disposed = false;
     let fitFrame = 0;
     const fit = () => {
       window.cancelAnimationFrame(fitFrame);
-      fitFrame = window.requestAnimationFrame(() => {
-        if (!isActiveRef.current || container.clientWidth === 0 || container.clientHeight === 0) return;
-        fitAddon.fit();
-      });
+      fitFrame = window.requestAnimationFrame(fitNow);
     };
     const resizeObserver = new ResizeObserver(fit);
     resizeObserver.observe(container);
+    let dprMedia: MediaQueryList | null = null;
+    const onDprChange = () => {
+      watchDpr();
+      fit();
+    };
+    const watchDpr = () => {
+      dprMedia?.removeEventListener('change', onDprChange);
+      dprMedia = typeof window.matchMedia === 'function'
+        ? window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`)
+        : null;
+      dprMedia?.addEventListener('change', onDprChange);
+    };
+    watchDpr();
+    void document.fonts?.ready.then(() => {
+      if (!disposed) fit();
+    });
     fit();
 
     // Output: what the stream kept, then live updates written once a frame.
@@ -592,13 +626,15 @@ export function XtermTerminal({ stream, isActive, isDisabled = false, ...handler
     });
 
     return () => {
+      disposed = true;
       unsubscribe();
       cancelFlush();
       window.cancelAnimationFrame(fitFrame);
       window.clearTimeout(resizeTimer);
+      dprMedia?.removeEventListener('change', onDprChange);
       container.removeEventListener('paste', onPaste, true);
-      container.removeEventListener('dragover', onDragOver);
-      container.removeEventListener('drop', onDrop);
+      dropTarget.removeEventListener('dragover', onDragOver);
+      dropTarget.removeEventListener('drop', onDrop);
       resizeObserver.disconnect();
       disposables.forEach((disposable) => disposable.dispose());
       webglRef.current?.dispose();
@@ -609,7 +645,7 @@ export function XtermTerminal({ stream, isActive, isDisabled = false, ...handler
       searchAddonRef.current = null;
       promptMarkersRef.current = [];
     };
-  }, [stream]);
+  }, [fitNow, stream]);
 
   // The palette follows the app's light/dark switch.
   useEffect(() => {
@@ -630,8 +666,8 @@ export function XtermTerminal({ stream, isActive, isDisabled = false, ...handler
     terminal.options.fontSize = preferences.fontSize;
     terminal.options.fontFamily = terminalFontFamily(preferences.fontFamily);
     terminal.options.cursorStyle = preferences.cursorStyle;
-    if (isActiveRef.current) fitAddonRef.current?.fit();
-  }, [preferences.cursorStyle, preferences.fontFamily, preferences.fontSize]);
+    fitNow();
+  }, [fitNow, preferences.cursorStyle, preferences.fontFamily, preferences.fontSize]);
 
   useEffect(() => {
     if (terminalRef.current) {
@@ -663,11 +699,11 @@ export function XtermTerminal({ stream, isActive, isDisabled = false, ...handler
     }
     if (!isActive) return;
     const animationFrame = window.requestAnimationFrame(() => {
-      fitAddonRef.current?.fit();
+      fitNow();
       terminal.refresh(0, terminal.rows - 1);
     });
     return () => window.cancelAnimationFrame(animationFrame);
-  }, [isActive, stream]);
+  }, [fitNow, isActive, stream]);
 
   useEffect(() => {
     if (findOpen) runSearch(findQuery, 'next', true);
@@ -676,18 +712,28 @@ export function XtermTerminal({ stream, isActive, isDisabled = false, ...handler
   const shortcut = (key: string) => (IS_MAC ? `⌘${key}` : `Ctrl+Shift+${key}`);
   return (
     <div className="relative h-full min-h-0 w-full">
+      {/* Keep padding off the element FitAddon measures: with border-box sizing,
+          getComputedStyle(parentElement) includes padding that FitAddon never subtracts. */}
       <div
-        ref={containerRef}
-        aria-label={t('xterm.interactive')}
-        className="h-full min-h-0 w-full overflow-hidden px-3 py-2"
-        role="application"
-        title={linkHint ? t('xterm.openLinkHint', { target: linkHint, key: IS_MAC ? '⌘' : 'Ctrl' }) : undefined}
+        ref={wrapperRef}
+        className="h-full min-h-0 w-full px-3 py-2"
         onContextMenu={(event) => {
           event.preventDefault();
           setHasSelection(Boolean(terminalRef.current?.hasSelection()));
           setMenuPosition({ x: event.clientX, y: event.clientY });
         }}
-      />
+        onMouseDown={(event) => {
+          if (event.target === event.currentTarget) terminalRef.current?.focus();
+        }}
+      >
+        <div
+          ref={containerRef}
+          aria-label={t('xterm.interactive')}
+          className="h-full min-h-0 w-full overflow-hidden"
+          role="application"
+          title={linkHint ? t('xterm.openLinkHint', { target: linkHint, key: IS_MAC ? '⌘' : 'Ctrl' }) : undefined}
+        />
+      </div>
       {findOpen ? (
         <div className="absolute end-3 top-2 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-1 rounded-xl border border-border-button-default bg-background-primary-default p-1 shadow-sm">
           <Input

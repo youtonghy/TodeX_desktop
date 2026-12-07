@@ -181,6 +181,49 @@ for (const theme of ['light', 'dark'] as Theme[]) {
       await expect(page).toHaveScreenshot(`workbench-git-diff-${theme}.png`, { mask: volatile(page) });
     });
 
+    // The Terminal tab fits inside its padded card across viewport heights
+    // without clipping the bottom prompt line or overlapping the scrollbar.
+    test('terminal tab', async ({ page, openDemo }) => {
+      await openDemo(theme);
+      await page.getByRole('button', { name: '打开右侧面板' }).click();
+      await settle(page);
+      await page.getByRole('button', { name: '新建工作台标签' }).click();
+      await page.getByRole('menuitem', { name: '终端' }).click();
+      await expect(page.locator('.xterm-screen')).toBeVisible();
+      await expect(page.getByRole('button', { name: '停止终端' })).toBeEnabled();
+      if (theme === 'light') {
+        for (let height = 880; height <= 900; height += 2) {
+          await page.setViewportSize({ width: 1440, height });
+          await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+          const fit = await page.evaluate(() => {
+            const app = document.querySelector<HTMLElement>('[role="application"]');
+            const screen = app?.querySelector<HTMLElement>('.xterm-screen');
+            const card = app?.parentElement?.parentElement?.parentElement;
+            if (!app || !screen || !card) return null;
+            const appRect = app.getBoundingClientRect();
+            const screenRect = screen.getBoundingClientRect();
+            const cardRect = card.getBoundingClientRect();
+            return {
+              bottomOverflow: screenRect.bottom - appRect.bottom,
+              rightOverflow: screenRect.right - appRect.right,
+              bottomPadding: cardRect.bottom - appRect.bottom,
+            };
+          });
+          expect(fit).not.toBeNull();
+          expect(fit!.bottomOverflow, `height=${height}`).toBeLessThanOrEqual(0.5);
+          expect(fit!.rightOverflow, `height=${height}`).toBeLessThanOrEqual(0.5);
+          expect(fit!.bottomPadding, `height=${height}`).toBeGreaterThanOrEqual(7.5);
+        }
+        await page.setViewportSize({ width: 1440, height: 900 });
+      }
+      await page.evaluate(() => {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      });
+      await page.mouse.move(0, 0);
+      await settle(page);
+      await expect(page).toHaveScreenshot(`workbench-terminal-${theme}.png`, { mask: volatile(page) });
+    });
+
     // The + menu offers a chat; picking it opens a new conversation beside
     // the main one that follows the main conversation live.
     test('side chat', async ({ page, openDemo }) => {
