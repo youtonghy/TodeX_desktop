@@ -1,6 +1,8 @@
 import {
+  createContext,
   forwardRef,
   useCallback,
+  useContext,
   useImperativeHandle,
   useLayoutEffect,
   useMemo,
@@ -36,6 +38,7 @@ import { cx } from '@/utils/cx';
 import { useT, type MessageKey } from '../i18n';
 import {
   composerTokenCodec,
+  customAgentLabel,
   formatComposerValue,
   parseComposerText,
   type ComposerTokenData,
@@ -89,13 +92,17 @@ function tokenIcon(token: Token): IconComponent {
   return REFERENCE_ICON[dataOf(token).referenceType ?? 'file'] ?? IconFileTextLine;
 }
 
+/** Names the model of a custom agent's chip; without it the chip shows the model's id. */
+export const AgentModelNameContext = createContext<((agent: string, model: string) => string) | undefined>(undefined);
+
 /** An `@` pick, command or `#` server chip's content: its icon and label. */
 function TokenChipContent({ token }: { token: Token }) {
   const Icon = tokenIcon(token);
+  const modelName = useContext(AgentModelNameContext);
   return (
     <span className="inline-flex min-w-0 items-center gap-1" title={token.value}>
       <Icon aria-hidden className="size-3.5 shrink-0 opacity-80" />
-      <span className="truncate">{token.label}</span>
+      <span className="truncate">{customAgentLabel(token.value, modelName) ?? token.label}</span>
     </span>
   );
 }

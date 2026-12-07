@@ -629,9 +629,11 @@ let sshConnectionSettings = { serverAliveEnabled: false, serverAliveInterval: 15
 // Agent Calling: settings as the daemon reports them; listener changes only
 // take effect "after a restart", so they leave `listening`/`baseUrl` alone.
 const demoListenerRunning = { enabled: true, port: 7346 };
+// `?agent-calling=off` starts with the MCP entry turned off.
+const demoCallingOn = typeof location === 'undefined' || new URLSearchParams(location.search).get('agent-calling') !== 'off';
 let agentCalling: AgentCallingSettings = {
   scope: { agents: null, models: {} },
-  mcp: { enabled: true, approval: 'ask', childPermission: 'full-access', injected: true },
+  mcp: { enabled: demoCallingOn, approval: 'ask', childPermission: 'full-access', injected: demoCallingOn },
   apiListener: { enabled: true, host: '127.0.0.1', port: 7346, listening: true, baseUrl: 'http://127.0.0.1:7346/api/v1', pendingRestart: false },
   limits: { maxConcurrentCalls: 4, maxWaitSecs: 1200, defaultWaitSecs: 300 },
 };

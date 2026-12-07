@@ -8,11 +8,12 @@ import { ConversationGoalBar } from '../components/ConversationGoal';
 import { ConversationPlanBar } from '../components/ConversationPlan';
 import { ConversationScheduleBar } from '../components/ConversationSchedule';
 import { ScheduleConversationDialog } from '../components/ScheduleConversationDialog';
+import { CustomAgentDialog } from '../components/CustomAgentDialog';
 import { RadialMenu, useRadialMenuTrigger, type RadialMenuItem } from '@/components/ui/radial-menu';
 import { useFeatureModes } from '../session/featureToggles';
 import { NoticeToast } from '../components/NoticeToast';
 import { IconArrowDownDoubleLine, IconArrowGoBackLine, IconArrowUpLine, IconAttachment2, IconBarChartBoxLine, IconBrainLine, IconChat3Line, IconCloseLine, IconCodeSSlashLine, IconEditLine, IconGitBranchLine, IconGitMergeLine, IconListCheck2, IconListCheck3, IconRouteLine, IconShieldCheckLine, IconShieldLine, IconSparkling2Line, IconSpeedUpLine, IconSpyLine, IconStopCircleLine, IconStopFill, IconTimerLine, IconUploadCloud2Line } from '@/components/foundations/icons/icons';
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import type { ComponentProps, Dispatch, KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, SetStateAction } from 'react';
 import { Focusable } from 'react-aria-components';
 import { motion, useReducedMotion } from 'motion/react';
@@ -37,7 +38,7 @@ import { baseMarkdownComponents } from '../components/markdownComponents';
 import { providerDisplayName, type AgentPreset, type ProviderKind, type ProviderQuotaSnapshot, type PermissionMode, type SkillCatalogDescriptor } from '@todex/protocol/v2';
 import { ConversationPermissionActions, ConversationPromptInput, ConversationRunStatus, PermissionRequestCard, TurnUsageSummary } from '../components/ConversationRunStatus';
 import { CameraLiveView, CameraRequestCard, cameraRequestDetails } from '../components/AgentCamera';
-import { ComposerMessageText, ReferenceComposer, type ComposerMatch, type ComposerTokenState, type ReferenceComposerHandle } from '../components/ReferenceComposer';
+import { AgentModelNameContext, ComposerMessageText, ReferenceComposer, type ComposerMatch, type ComposerTokenState, type ReferenceComposerHandle } from '../components/ReferenceComposer';
 import type { Token, TokenSuggestion, TokenTrigger } from '@/components/base/token-input/token-input';
 import { capabilityChip, commandChip, referenceChip } from '../session/composerTokens';
 import { PROMPT_UPLOAD_MAX_BYTES, isPromptUploadUnsupported, pastedTextDisposition } from '@todex/protocol/promptUploads';
@@ -113,8 +114,10 @@ import {
   buildEntryReferenceSuggestions,
   buildReferenceTypeSuggestions,
   buildSshReferenceSuggestions,
+  formatCustomAgentMention,
   referenceMenuState,
   TYPED_ENTRY_FETCH_LIMIT,
+  type CustomAgentMention,
   type ReferenceSuggestion,
   type ReferenceType,
 } from '@todex/protocol/referenceMenu';
@@ -1291,7 +1294,7 @@ function RowRenderError() {
 }
 
 /** A composer menu row and what picking it puts in place of the trigger text. */
-type ComposerSuggestion = TokenSuggestion & { pick: () => Omit<Token, 'id'> | string | null | undefined };
+type ComposerSuggestion = TokenSuggestion & { pick: () => ReturnType<NonNullable<TokenTrigger['onChoose']>> };
 /** The composer's lists arrive narrowed to the query already. */
 const matchesAlready = () => true;
 
@@ -1450,6 +1453,28 @@ export function ChatPanel({ session, conversationId, variant = 'main', focused =
       });
     return () => { active = false; };
   }, [referenceType, agentPresets, session.fetchAgentPresets]);
+  // "Custom…" in that list: the composer holds the `@agent:` text while the
+  // dialog is open, and takes the chip (or null, cancelled) once it has closed
+  // and given up the focus it contains.
+  const [pickingAgent, setPickingAgent] = useState(false);
+  const agentPickRef = useRef<{ picked: CustomAgentMention | null; settle: (chip: Omit<Token, 'id'> | null) => void } | null>(null);
+  const settleAgentPick = () => {
+    const pick = agentPickRef.current;
+    agentPickRef.current = null;
+    pick?.settle(pick.picked && referenceChip(formatCustomAgentMention(pick.picked)));
+  };
+  const pickCustomAgent = () => new Promise<Omit<Token, 'id'> | null>((settle) => {
+    agentPickRef.current = { picked: null, settle };
+    setPickingAgent(true);
+  });
+  useEffect(() => { if (!pickingAgent) settleAgentPick(); }, [pickingAgent]);
+  // Another conversation's draft never takes the pick.
+  useEffect(() => () => setPickingAgent(false), [conversation?.id]);
+  const agentModelName = useCallback((agent: string, model: string) => {
+    const live = session.providerModels[agent as ProviderKind];
+    const models = live?.length ? live : session.v2Providers.find((item) => item.id === agent)?.models;
+    return models?.find((item) => item.id === model)?.displayName || modelDisplayLabel(model, session.modelCatalog);
+  }, [session.providerModels, session.v2Providers, session.modelCatalog]);
   // This conversation's rows (and runtime), from the session stores: they
   // keep their identity, and this panel does not re-render, while other
   // conversations stream.
@@ -2283,6 +2308,15 @@ export function ChatPanel({ session, conversationId, variant = 'main', focused =
         ...(referenceType === 'folder' && entryResults.truncated
           ? [{ id: 'folder-search-hint', label: t('chat.folderSearchHint'), isDisabled: true, pick: () => null }]
           : []),
+        // Last, whatever the query: an agent put together on the spot.
+        ...(referenceType === 'agent' && agentPresets && agentPresets.empty !== 'unsupported'
+          ? [{
+            id: 'agent-custom',
+            label: t('chat.customAgent'),
+            description: t(agentPresets.empty === 'failed' ? 'chat.agentPresetsLoadFailed' : 'chat.customAgentHint'),
+            pick: pickCustomAgent,
+          }]
+          : []),
       ],
       onChoose: (item) => item.pick(),
     },
@@ -2406,6 +2440,7 @@ export function ChatPanel({ session, conversationId, variant = 'main', focused =
   };
 
   return (
+    <AgentModelNameContext value={agentModelName}>
     <div
       className="relative flex h-full min-h-0 flex-col"
       // Files dropped anywhere on the conversation become attachments, not
@@ -3021,10 +3056,21 @@ export function ChatPanel({ session, conversationId, variant = 'main', focused =
             }}
             onClose={() => setSchedulingSend(false)}
           />
+          <CustomAgentDialog
+            isOpen={pickingAgent}
+            session={session}
+            initialAgent={currentProvider}
+            onInsert={(picked) => {
+              if (agentPickRef.current) agentPickRef.current.picked = picked;
+              setPickingAgent(false);
+            }}
+            onClose={() => setPickingAgent(false)}
+          />
         </div>
       </div>
       {isDraggingAttachment ? <AttachmentDropOverlay /> : null}
     </div>
+    </AgentModelNameContext>
   );
 }
 

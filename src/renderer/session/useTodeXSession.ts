@@ -8256,6 +8256,12 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     return api.listAgentPresets();
   }, [settings.serverUrl, settings.deviceSecret, settings.encryptionProtocol, settings.encryptionPublicKey, settings.transportVerified]);
 
+  // Stable for the composer's custom agent dialog, like fetchSshHosts.
+  const fetchAgentCalling = useCallback(async () => {
+    const api = backendApi(settings);
+    return api.getAgentCalling();
+  }, [settings.serverUrl, settings.deviceSecret, settings.encryptionProtocol, settings.encryptionPublicKey, settings.transportVerified]);
+
   // Stable for the composer @app: effect, like fetchSshHosts.
   const fetchHostApps = useCallback(async () => {
     const api = backendApi(settings);
@@ -8442,6 +8448,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     fetchSshHosts,
     fetchHostApps,
     fetchAgentPresets,
+    fetchAgentCalling,
     applyConversationModelSelection,
     sendSlashCommand,
     openSlashCommandActionPage,

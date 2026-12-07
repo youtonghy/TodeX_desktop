@@ -1299,6 +1299,72 @@ test('composer @agent: lists agent presets', async ({ page, openDemo }) => {
   await expect(page.getByRole('menu')).toHaveCount(0);
 });
 
+// "Custom…" ends the `@agent:` list: a dialog puts together the agent, model
+// and effort, and the chip lands where `@agent:` was typed. Cancelling keeps
+// the text and gives the caret back.
+test('composer @agent: custom agent dialog', async ({ page, openDemo }) => {
+  await openDemo('light');
+  const composer = page.getByRole('textbox', { name: '消息输入' });
+  await composer.click();
+  await composer.pressSequentially('请  看一下');
+  for (let step = 0; step < 4; step += 1) await page.keyboard.press('ArrowLeft');
+  await page.keyboard.type('@agent:');
+  const items = page.getByRole('menuitem');
+  await expect(items.last()).toHaveText(/自定义…/);
+  await items.last().click();
+  const dialog = page.getByRole('dialog', { name: '自定义 Agent' });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(composer).toBeFocused();
+  await expect(composer).toHaveText('请 @agent: 看一下');
+
+  // Typing goes on where it stopped; no preset matches, Custom… still does.
+  await page.keyboard.type('zzz');
+  await expect(items).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await dialog.getByRole('button', { name: /^Agent|Claude Code/ }).first().click();
+  await page.getByRole('option', { name: 'Codex CLI' }).click();
+  await dialog.getByRole('button', { name: '模型与思考强度' }).click();
+  const card = page.getByRole('dialog', { name: '模型与思考强度' });
+  await card.getByRole('button', { name: '选择模型' }).click();
+  await page.getByText('GPT-5.5 mini', { exact: true }).click();
+  await expect(card.getByRole('button', { name: '选择模型' })).toHaveText(/GPT-5\.5 mini/);
+  await card.getByRole('slider', { name: '思考强度' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Escape');
+  await expect(card).toHaveCount(0);
+  await settle(page);
+  await expect(page).toHaveScreenshot('composer-custom-agent-dialog-light.png', { mask: volatile(page) });
+  await dialog.getByRole('button', { name: '插入' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(composer).toBeFocused();
+  const chip = composer.locator('[data-token-type="reference"]');
+  await expect(chip).toHaveText(/Codex CLI · GPT-5\.5 mini · xhigh/);
+  await expect(chip.locator('[title]')).toHaveAttribute('title', '@agent:"agent=codex model=gpt-5.5-mini reasoningEffort=xhigh"');
+  await page.keyboard.type('X');
+  // Right after the chip, not at the end of the draft.
+  await expect(composer).toHaveText(/xhigh.*X.*看一下$/);
+  await page.keyboard.press('Backspace');
+  await settle(page);
+  await expect(page).toHaveScreenshot('composer-custom-agent-chip-light.png', { mask: volatile(page) });
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-message-id]').filter({ hasText: 'Codex CLI · GPT-5.5 mini · xhigh' })).toBeVisible();
+});
+
+test('composer @agent: custom agent needs Agent Calling', async ({ page, openDemo }) => {
+  await openDemo('light', 'agent-calling=off');
+  const composer = page.getByRole('textbox', { name: '消息输入' });
+  await composer.click();
+  await composer.pressSequentially('@agent:');
+  await page.getByRole('menuitem', { name: /自定义…/ }).click();
+  const dialog = page.getByRole('dialog', { name: '自定义 Agent' });
+  await expect(dialog.getByText('需先开启 Agent 调用')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '插入' })).toBeDisabled();
+  await settle(page);
+  await expect(page).toHaveScreenshot('composer-custom-agent-off-light.png', { mask: volatile(page) });
+});
+
 // `/` at the start lists the agent's commands; `@file:` steps into the
 // workspace files. Picks become chips, and Backspace takes a chip whole.
 test('composer / and @ picks become chips', async ({ page, openDemo }) => {

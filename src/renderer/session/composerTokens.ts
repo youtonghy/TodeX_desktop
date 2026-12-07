@@ -1,5 +1,7 @@
+import { providerDisplayName } from '@todex/protocol/v2';
+import { parseCustomAgentMention } from '@todex/protocol/referenceMenu';
 import type { Token, TokenCodec, TokenInputValue } from '@/components/base/token-input/token-input';
-import { COMPOSER_TOKEN_SOURCE, composerTokenKindFromLabel, type ComposerAttachmentDraft } from './helpers';
+import { COMPOSER_TOKEN_SOURCE, composerTokenKindFromLabel, reasoningEffortLabel, type ComposerAttachmentDraft } from './helpers';
 
 /**
  * The composer's chips (BoardUI TokenInput) and the draft text they stand
@@ -45,6 +47,18 @@ export function attachmentChip(text: string): Omit<Token, 'id'> | null {
   return { type: 'attachment', value: text, label: match[2], data };
 }
 
+/** `Codex · GPT-6 Astra · high` for a custom agent mention, null for other
+ * text. Without `modelName` the model shows its id. */
+export function customAgentLabel(text: string, modelName?: (agent: string, model: string) => string): string | null {
+  const custom = parseCustomAgentMention(text);
+  if (!custom) return null;
+  return [
+    providerDisplayName(custom.agent),
+    custom.model ? modelName?.(custom.agent, custom.model) ?? custom.model : null,
+    custom.reasoningEffort ? reasoningEffortLabel(custom.reasoningEffort) : null,
+  ].filter(Boolean).join(' · ');
+}
+
 /** The chip an `@` pick becomes, from the text it inserts (`@src/a.ts`, `@ssh:host`). */
 export function referenceChip(text: string): Omit<Token, 'id'> {
   const value = text.trim();
@@ -54,7 +68,7 @@ export function referenceChip(text: string): Omit<Token, 'id'> {
   let label: string;
   if (typed) {
     referenceType = typed[1];
-    label = unquote(typed[2]);
+    label = customAgentLabel(value) ?? unquote(typed[2]);
   } else {
     referenceType = body.endsWith('/') ? 'folder' : 'file';
     label = body;
