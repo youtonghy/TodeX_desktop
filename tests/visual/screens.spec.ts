@@ -1521,6 +1521,26 @@ for (const theme of ['light', 'dark'] as Theme[]) {
   });
 }
 
+// `approval=acp`: what an ACP agent asks to do (command, files, arguments),
+// not just that it asks.
+for (const theme of ['light', 'dark'] as Theme[]) {
+  test(`ACP tool approvals (${theme})`, async ({ page, openDemo }) => {
+    await openDemo(theme, 'approval=acp');
+    await page.getByText('清理构建缓存').first().click();
+    for (const [name, detail] of [
+      ['command', 'rm -rf dist .cache && pnpm build'],
+      ['file', '/Users/demo/lumen-web/CHANGELOG.md'],
+      ['tool', '"libraryId": "/vitejs/vite"'],
+    ]) {
+      const card = page.getByText(detail).locator('xpath=ancestor::div[contains(@class, "rounded-2xl")][1]');
+      await expect(card).toBeVisible();
+      await settle(page);
+      await expect(card).toHaveScreenshot(`acp-approval-${name}-${theme}.png`);
+    }
+    await expect(page.getByText('Allow ACP tool call?')).toHaveCount(0);
+  });
+}
+
 test('fork from an earlier reply', async ({ page, openDemo }) => {
   await openDemo('light');
   await page.getByText('design-tokens', { exact: true }).click();

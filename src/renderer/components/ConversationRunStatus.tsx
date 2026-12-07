@@ -768,6 +768,13 @@ export function PermissionRequestCard({ request, fallbackTitle, deviceSecret, pl
     {summary.host ? <p className="font-mono text-caption-2-regular wrap-anywhere text-text-secondary">{t('runStatus.host')}: <bdi>{summary.host}</bdi></p> : null}
     {summary.command ? <pre className="max-h-60 overflow-auto rounded-lg bg-background-secondary-default px-3 py-2 font-mono text-caption-1-regular whitespace-pre-wrap wrap-anywhere text-text-primary select-text">{summary.command}</pre> : null}
     {summary.cwd ? <p className="font-mono text-caption-2-regular wrap-anywhere text-text-secondary">{t('runStatus.cwd')}: {summary.cwd}</p> : null}
+    {summary.paths ? <ul aria-label={t('runStatus.paths')} className="flex max-h-40 flex-col gap-0.5 overflow-auto rounded-lg bg-background-secondary-default px-3 py-2 font-mono text-caption-1-regular text-text-primary select-text">
+      {summary.paths.map(path => <li key={path} className="wrap-anywhere"><bdi>{path}</bdi></li>)}
+    </ul> : null}
+    {summary.input ? <>
+      <p className="text-caption-2-regular text-text-secondary">{t(summary.inputTruncated ? 'runStatus.inputTruncated' : 'runStatus.input')}</p>
+      <pre className="max-h-60 overflow-auto rounded-lg bg-background-secondary-default px-3 py-2 font-mono text-caption-1-regular whitespace-pre-wrap wrap-anywhere text-text-primary select-text">{summary.input}</pre>
+    </> : null}
     {summary.stdin ? <>
       <p className="text-caption-2-regular text-text-secondary">{t('runStatus.stdin')}</p>
       <pre className="max-h-40 overflow-auto rounded-lg bg-background-secondary-default px-3 py-2 font-mono text-caption-1-regular whitespace-pre-wrap wrap-anywhere text-text-primary select-text">{summary.stdin}</pre>

@@ -417,6 +417,26 @@ if (typeof location !== 'undefined') {
   }
 }
 
+// `?approval=acp`: an ACP agent (agy) waits on a command, a file write and an
+// MCP tool at once, with the details the backend lifts from its requests.
+if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('approval') === 'acp') {
+  const options = [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }];
+  const ask = (permissionId: string, details: Record<string, unknown>) => ({ permissionId, kind: 'tool', title: 'Allow ACP tool call?', details, options });
+  demoJournals.push(journal('4f5a6b7c-8d9e-4f0a-9b1c-2d3e4f5a6b7c', lumenWeb, 'antigravity', '清理构建缓存', NOW - 5 * MINUTE, (j) => {
+    j.user('清掉旧的构建缓存，并记录到变更日志。')
+      .event('permission.requested', ask('perm-acp-command', {
+        tool_name: 'run_command', command: 'rm -rf dist .cache && pnpm build', cwd: '/Users/demo/lumen-web/packages/app', description: '清理缓存后重新构建',
+      }))
+      .event('permission.requested', ask('perm-acp-file', {
+        tool_name: 'write_file', description: 'File CHANGELOG.md', paths: ['/Users/demo/lumen-web/CHANGELOG.md'],
+      }))
+      .event('permission.requested', ask('perm-acp-mcp', {
+        tool_name: 'mcp_context7_query-docs', inputPreview: '{\n  "libraryId": "/vitejs/vite",\n  "query": "build cache directory"\n}',
+      }));
+  }));
+  demoJournals.at(-1)!.manifest.status = 'waiting_permission';
+}
+
 /** Two turns of end-to-end encrypted history appended to `target`: one this
  * device holds no key for, and one whose content failed its integrity check
  * (the envelopes the decryptor leaves, `detailLocked` / `detailCorrupt`). */
