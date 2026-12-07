@@ -25,8 +25,9 @@ export function compareChatEntries(left: TimelineEntry, right: TimelineEntry): n
 }
 
 /** `entries` in display order. A runtime projection already arrives in that
- * order, so it is returned as is unless an adjacent pair is out of order —
- * the stable sort would leave such an input unchanged anyway. */
+ * order, so it is returned as is unless an adjacent pair is out of order. Rows
+ * with and without a sequence can compare in a circle; keeping their arrival
+ * order then also keeps the result independent of the engine's sort. */
 export function sortChatEntries(entries: TimelineEntry[]): TimelineEntry[] {
   for (let index = 1; index < entries.length; index += 1) {
     if (compareChatEntries(entries[index - 1], entries[index]) > 0) return entries.slice().sort(compareChatEntries);
