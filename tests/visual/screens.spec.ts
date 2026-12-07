@@ -221,7 +221,10 @@ for (const theme of ['light', 'dark'] as Theme[]) {
       });
       await page.mouse.move(0, 0);
       await settle(page);
-      await expect(page).toHaveScreenshot(`workbench-terminal-${theme}.png`, { mask: volatile(page) });
+      // The toolbar carries the live measured backend latency chip, whose width
+      // shifts with its digits just like the sidebar identity card.
+      const latencyRow = page.getByRole('textbox', { name: '终端路径' }).locator('xpath=ancestor::div[contains(@class,"mb-3")][1]');
+      await expect(page).toHaveScreenshot(`workbench-terminal-${theme}.png`, { mask: [...volatile(page), latencyRow] });
     });
 
     // The + menu offers a chat; picking it opens a new conversation beside
