@@ -1535,6 +1535,45 @@ test('private send from the wheel', async ({ page, openDemo }) => {
   await expect(page).toHaveScreenshot('private-send-light.png', { mask: volatile(page) });
 });
 
+// A new conversation with something typed stays in the list when another one
+// opens, text included; one with an empty composer goes.
+test('an unsent new conversation stays while its composer has content', async ({ page, openDemo }) => {
+  await openDemo('light');
+  const composer = page.getByRole('textbox', { name: '消息输入' });
+  const sidebar = page.getByRole('grid', { name: '对话' });
+  const drafts = sidebar.getByRole('row', { name: /^新对话/ });
+  const other = sidebar.getByRole('row', { name: /重构结账页表单校验/ });
+  const create = page.getByRole('button', { name: '新建对话', exact: true });
+
+  await create.click();
+  await expect(drafts).toHaveCount(1);
+  await other.click();
+  await expect(drafts).toHaveCount(0);
+
+  await create.click();
+  await expect(drafts).toHaveCount(1);
+  await composer.fill('还没写完的需求');
+  await other.click();
+  await expect(composer).toHaveText('');
+  await expect(drafts).toHaveCount(1);
+  await page.mouse.move(900, 300);
+  await settle(page);
+  await expect(sidebar).toHaveScreenshot('sidebar-unsent-conversation-light.png', { mask: volatile(page) });
+
+  // Another new conversation does not take over the one with content.
+  await create.click();
+  await expect(drafts).toHaveCount(2);
+  await expect(composer).toHaveText('');
+  await other.click();
+  await expect(drafts).toHaveCount(1);
+
+  await drafts.click();
+  await expect(composer).toHaveText('还没写完的需求');
+  await composer.fill('');
+  await other.click();
+  await expect(drafts).toHaveCount(0);
+});
+
 // An empty composer: send does nothing, but its hint shows and the wheel opens.
 // Holding send opens the wheel; releasing over an item picks it.
 test('send button hint, hold and keyboard', async ({ page, openDemo }) => {

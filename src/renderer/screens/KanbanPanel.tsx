@@ -84,8 +84,8 @@ export function KanbanPanel({ session, onOpenConversation }: Props) {
   };
 
   /** Starts the task's conversation, prefilled with its draft. It
-   * is created on the backend right away: an unsent local draft is dropped
-   * as soon as another one opens, and only the backend id resolves on other
+   * is created on the backend right away: an unsent local draft does not
+   * outlive the app session, and only the backend id resolves on other
    * devices and for schedules. `schedule` opens the composer's
    * scheduled-send picker for it. */
   const startTaskConversation = (task: KanbanTask, { schedule = false } = {}) => {

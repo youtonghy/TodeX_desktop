@@ -252,7 +252,7 @@ export function WorkbenchPanel({ session, tab, target, onTabChange, scopeKey = s
     rememberSessionSshExecTabs(storageKey, items);
     if (ephemeral) return;
     // A side chat that was never sent has no history to come back to (its
-    // draft is cleaned up once no tab shows it), so only sent ones persist.
+    // composer text is kept in memory only), so only sent ones persist.
     const persisted = items
       .filter(item => WORKBENCH_TYPES.has(item.type) && (item.type !== 'chat' || sentChatIds.has(item.chat?.conversationId ?? '')))
       .map(normalizeWorkbenchItem);

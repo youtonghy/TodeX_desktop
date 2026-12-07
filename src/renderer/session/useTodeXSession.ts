@@ -5806,10 +5806,22 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
   }, [getConversationContext]);
 
 
-  // Only local, never-started placeholders are disposable. A remote ID may
-  // represent history that has not been loaded yet.
+  const composerAttachmentsRef = useRef(composerAttachments);
+  composerAttachmentsRef.current = composerAttachments;
+  const selectedSkillsRef = useRef(selectedSkills);
+  selectedSkillsRef.current = selectedSkills;
+  /** The composer holds something unsent: text, attachments or skills. */
+  const hasComposerContent = useCallback((conversationId: string) => (
+    Boolean(stores.chatDrafts.get()[conversationId]?.trim())
+    || Boolean(composerAttachmentsRef.current[conversationId]?.length)
+    || Boolean(selectedSkillsRef.current[conversationId]?.length)
+  ), [stores]);
+
+  // Only local, never-started placeholders with an empty composer are
+  // disposable. A remote ID may represent history that has not been loaded yet.
   const isUnusedConversation = useCallback((conversation: ConversationRecord) => (
     !conversation.archived
+    && !hasComposerContent(conversation.id)
     && !isPrivateConversation(conversation)
     && !conversation.v2ConversationId
     && !conversation.preview?.trim()
@@ -5820,11 +5832,11 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       timeline: stores.timeline.get(),
       thinking: thinkingConversationsRef.current[conversation.id] === true,
     })
-  ), []);
+  ), [hasComposerContent, stores]);
 
   useEffect(() => {
     if (!hydrated || !conversations.some((item) => item.id === activeConversationId && item.workspaceId === activeWorkspaceId)) return;
-    // A side chat's unsent draft stays while its tab shows it.
+    // A side chat's empty draft stays while its tab shows it.
     const unusedIds = new Set(conversations
       // (the pin ref, not the state: a tab pins in the commit that adds it).
       .filter((item) => item.id !== activeConversationId && !isConversationPinned(item.id) && isUnusedConversation(item))
@@ -5837,7 +5849,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     setComposerSelections(withoutUnused);
     setComposerAttachments(withoutUnused);
     setSelectedSkills(withoutUnused);
-  }, [activeConversationId, activeWorkspaceId, conversations, hydrated, isConversationPinned, isUnusedConversation, pinnedConversations.ids]);
+  }, [activeConversationId, activeWorkspaceId, conversations, hydrated, isConversationPinned, isUnusedConversation, pinnedConversations.ids, composerAttachments, selectedSkills]);
 
   const createConversation = useCallback((
     workspaceId: string,
