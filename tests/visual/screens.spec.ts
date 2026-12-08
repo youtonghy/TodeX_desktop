@@ -329,6 +329,41 @@ for (const theme of ['light', 'dark'] as Theme[]) {
       await expect(page).toHaveScreenshot(`plan-date-range-${theme}.png`, { mask: volatile(page) });
     });
 
+    // Create task modal's workspace picker with search box: filtering, empty
+    // state, and picking a matching workspace.
+    test('plan create task workspace search', async ({ page, openDemo }) => {
+      await openDemo(theme);
+      await page.getByRole('button', { name: '计划', exact: true }).click();
+      await page.getByRole('button', { name: '新建任务', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: '新建任务' });
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole('button', { name: '工作区', exact: true }).click();
+      const search = page.getByRole('searchbox', { name: '搜索工作区…' });
+      await expect(search).toBeFocused();
+      await search.fill('design');
+      const menu = page.getByRole('menu', { name: '工作区' });
+      await expect(menu.getByRole('menuitemradio', { name: 'design-tokens' })).toBeVisible();
+      await expect(menu.getByRole('menuitemradio', { name: 'lumen-web' })).toHaveCount(0);
+      await settle(page);
+      await expect(page).toHaveScreenshot(`plan-create-workspace-search-${theme}.png`, { mask: volatile(page) });
+      await search.fill('no-such-workspace');
+      await expect(menu.getByText('未找到匹配的工作区')).toBeVisible();
+      await search.press('Escape');
+      await expect(search).toHaveValue('');
+      await search.press('Escape');
+      await expect(menu).toBeHidden();
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole('button', { name: '工作区', exact: true }).click();
+      const reopenedSearch = page.getByRole('searchbox', { name: '搜索工作区…' });
+      await expect(reopenedSearch).toBeFocused();
+      await expect(reopenedSearch).toHaveValue('');
+      await reopenedSearch.fill('infra');
+      await menu.getByRole('menuitemradio', { name: 'infra-scripts' }).click();
+      await expect(menu).toBeHidden();
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole('button', { name: '工作区', exact: true })).toContainText('infra-scripts');
+    });
+
     // The Schedule page: the Plan's waiting tasks beside the calendar of the
     // next seven days, the legacy task schedule on it, and the list of
     // scheduled sends under it.

@@ -1639,6 +1639,8 @@ export const ko: Messages = {
   'kanban.draftDue': '마감일: {dueDate}',
   'kanban.draftStart': '시작일: {startDate}',
   'kanban.workspace': '워크스페이스',
+  'kanban.searchWorkspace': '워크스페이스 검색…',
+  'kanban.noMatchingWorkspace': '일치하는 워크스페이스가 없습니다',
   'kanban.descLabel': '설명',
   'kanban.openConversation': '대화 열기',
   'kanban.newConversation': '새 대화',

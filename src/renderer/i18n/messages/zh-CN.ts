@@ -1639,6 +1639,8 @@ export const zhCN = {
   'kanban.draftDue': '截止日期：{dueDate}',
   'kanban.draftStart': '开始日期：{startDate}',
   'kanban.workspace': '工作区',
+  'kanban.searchWorkspace': '搜索工作区…',
+  'kanban.noMatchingWorkspace': '未找到匹配的工作区',
   'kanban.descLabel': '描述',
   'kanban.openConversation': '打开对话',
   'kanban.newConversation': '新建对话',

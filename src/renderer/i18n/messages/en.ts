@@ -1639,6 +1639,8 @@ export const en: Messages = {
   'kanban.draftDue': 'Due date: {dueDate}',
   'kanban.draftStart': 'Start date: {startDate}',
   'kanban.workspace': 'Workspace',
+  'kanban.searchWorkspace': 'Search workspaces…',
+  'kanban.noMatchingWorkspace': 'No matching workspaces',
   'kanban.descLabel': 'Description',
   'kanban.openConversation': 'Open conversation',
   'kanban.newConversation': 'New conversation',
