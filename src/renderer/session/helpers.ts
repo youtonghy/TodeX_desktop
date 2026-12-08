@@ -735,6 +735,18 @@ function normalizeWorkspacePath(path: string): string {
   return `${prefix}${normalized.join('/')}` || prefix || '.';
 }
 
+/** The absolute path of a `file:` URL, without its `#L10-L20` fragment; null
+ * for another host's file or a malformed escape. */
+function fileUrlPath(url: URL): string | null {
+  if (url.host) return null;
+  try {
+    // Windows drives: `file:///C:/x` has the pathname `/C:/x`.
+    return decodeURIComponent(url.pathname).replace(/^\/(?=[A-Za-z]:\/)/, '');
+  } catch {
+    return null;
+  }
+}
+
 export function workspaceLinkTarget(href: string | undefined, workspacePath: string | undefined): WorkspaceLinkTarget {
   if (!href?.trim() || !workspacePath) return null;
   const raw = href.trim();
@@ -744,6 +756,12 @@ export function workspaceLinkTarget(href: string | undefined, workspacePath: str
     // links (and every link where the host has no browser tab) open outside.
     if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && platform.preview && isLoopbackUrl(parsed)) {
       return { kind: 'browser-url', url: parsed.toString() };
+    }
+    if (parsed.protocol === 'file:') {
+      // Agents (agy) link files by absolute URL, also in sibling repositories;
+      // the backend decides which roots it reads.
+      const filePath = fileUrlPath(parsed);
+      return filePath ? { kind: 'file', filePath } : null;
     }
     return null;
   } catch {

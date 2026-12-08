@@ -437,6 +437,15 @@ if (typeof location !== 'undefined' && new URLSearchParams(location.search).get(
   demoJournals.at(-1)!.manifest.status = 'waiting_permission';
 }
 
+// `?links=file`: agy's answer links files with `file:///` URLs, one of them
+// outside the workspace.
+if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('links') === 'file') {
+  demoJournals.push(journal('6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d', lumenWeb, 'antigravity', '梳理结账校验入口', NOW - 5 * MINUTE, (j) => {
+    j.user('结账校验的入口在哪里？')
+      .answer('校验规则集中在 [schema.ts](file:///home/demo/projects/lumen-web/src/checkout/schema.ts#L12-L40)，接口约定见 [结账 接口.md](file:///home/demo/projects/lumen-api/docs/%E7%BB%93%E8%B4%A6%20%E6%8E%A5%E5%8F%A3.md)。', { model: 'gemini', input: 4_000, output: 300, cacheRead: 0, cacheWrite: 0 });
+  }));
+}
+
 /** Two turns of end-to-end encrypted history appended to `target`: one this
  * device holds no key for, and one whose content failed its integrity check
  * (the envelopes the decryptor leaves, `detailLocked` / `detailCorrupt`). */

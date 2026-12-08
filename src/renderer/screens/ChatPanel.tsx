@@ -27,7 +27,7 @@ import { Dropdown, DropdownPopover, DropdownTrigger } from '@/components/base/dr
 import { Tooltip, TooltipTrigger } from '@/components/base/tooltip/tooltip';
 import { Alert } from '@/components/ui/alert';
 import { EmptyState } from '@/components/ui/empty-state';
-import { Markdown, type MarkdownComponents } from '@/components/ui/markdown';
+import { externalHref, Markdown, type MarkdownComponents } from '@/components/ui/markdown';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Spinner } from '@/components/ui/spinner';
 import { ConfirmDialog } from '@/components/ui/modal';
@@ -1578,7 +1578,11 @@ export function ChatPanel({ session, conversationId, variant = 'main', focused =
           href={href}
           {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
           onClick={(event) => {
-            if (!target) return;
+            if (!target) {
+              // A path that resolves to nothing would navigate the app itself.
+              if (!externalHref(href)) event.preventDefault();
+              return;
+            }
             event.preventDefault();
             if (target.kind === 'browser-url') {
               session.openPanel('Browser', { url: target.url });

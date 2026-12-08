@@ -1853,3 +1853,17 @@ test('turn navigator reaches turns that are not loaded', async ({ page, openDemo
   await page.mouse.move(0, 0);
   await expect(navigator).toHaveScreenshot('turn-outline-revealed-light.png');
 });
+
+// `links=file`: agy links files with `file:///` URLs; a click previews the
+// file in the side panel, also one outside the workspace.
+test('agent file:// links open in the Files panel', async ({ page, openDemo }) => {
+  await openDemo('light', 'links=file');
+  await page.getByText('梳理结账校验入口').first().click();
+  await page.getByRole('link', { name: '结账 接口.md' }).click();
+  await expect(page.getByText('// 结账 接口.md')).toBeVisible();
+  await page.getByRole('link', { name: 'schema.ts' }).click();
+  await expect(page.getByText('// schema.ts')).toBeVisible();
+  await page.mouse.move(0, 0);
+  await settle(page);
+  await expect(page).toHaveScreenshot('file-link-preview-light.png', { mask: volatile(page) });
+});

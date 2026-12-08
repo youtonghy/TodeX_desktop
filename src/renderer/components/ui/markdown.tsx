@@ -1,6 +1,6 @@
 import { memo, useId, useMemo, useState } from 'react';
 import { marked } from 'marked';
-import ReactMarkdown, { type Components } from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from 'react-markdown';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
 import { IconImageLine } from '@/components/foundations/icons/icons';
@@ -17,7 +17,8 @@ import { cx } from '@/utils/cx';
  * prose lives under `.markdown` in global.css.
  *
  * The text comes from agents and workspace files, so it is untrusted: raw
- * HTML stays text, links leave the app only for http(s)/mailto, and remote
+ * HTML stays text, links leave the app only for http(s)/mailto (`file:` links
+ * do nothing unless the caller's `a` component opens them), and remote
  * images load on request (an image URL can carry data out without a click).
  */
 
@@ -33,11 +34,17 @@ export interface MarkdownProps {
 
 const REMARK_PLUGINS = [remarkGfm, remarkBreaks];
 
+/** react-markdown blanks `file:` URLs; agents (agy) link files with them, so
+ * links keep theirs for the `a` component. Images do not. */
+const urlTransform: UrlTransform = (url, key, node) => (
+  key === 'href' && node.tagName === 'a' && /^file:/i.test(url) ? url : defaultUrlTransform(url)
+);
+
 function languageOf(className?: string): string {
   return className?.match(/language-([\w+-]+)/)?.[1] ?? 'plaintext';
 }
 
-function externalHref(href: string | undefined): boolean {
+export function externalHref(href: string | undefined): boolean {
   try {
     const { protocol } = new URL(href?.trim() ?? '');
     return protocol === 'http:' || protocol === 'https:' || protocol === 'mailto:';
@@ -110,7 +117,7 @@ const CROSS_BLOCK_REFERENCES = /^ {0,3}\[[^\]\n]+\]:\s|\[\^[^\]\n]+\]/m;
 const Block = memo(function Block({ content, components }: { content: string; components: MarkdownComponents }) {
   return (
     <div className="markdown-block">
-      <ReactMarkdown components={components} remarkPlugins={REMARK_PLUGINS}>{content}</ReactMarkdown>
+      <ReactMarkdown components={components} remarkPlugins={REMARK_PLUGINS} urlTransform={urlTransform}>{content}</ReactMarkdown>
     </div>
   );
 });
