@@ -1,35 +1,33 @@
 import { useSyncExternalStore } from 'react';
 import { backendWallClockToIso, type KanbanTimeZone } from '@todex/protocol/todex';
-import type { ScheduledTask } from '@/components/application/scheduled-runs/scheduled-runs';
+import { DAY_MINUTES, SCHEDULE_STEP } from '@/components/application/schedule-week/schedule-week-layout';
 import type { ConversationRecord } from './helpers';
 import { kanbanTaskCanStartConversation, kanbanTaskConversationIds, type KanbanTask } from './kanbanTasks';
 
-/** The Schedule page: Plan tasks sorted into a week of sessions, where each
- * placed task becomes a scheduled conversation (`conversation.schedule`).
- * Everything here is pure, apart from the per-device session sizes. */
+/** The Schedule page: Plan tasks placed on a calendar of the next seven days,
+ * where each placed task becomes a scheduled conversation
+ * (`conversation.schedule`). Times on the calendar are minutes since the
+ * backend's midnight of day 0. Everything here is pure, apart from the
+ * per-device durations. */
 
-/** Days the week grid shows, from today. */
+/** Days the calendar shows, from today. */
 export const ARRANGE_DAYS = 7;
-/** When each session starts, in the backend's wall-clock hours. A time
- * between two starts belongs to the earlier one; before the first, to the
- * first. */
-export const ARRANGE_SESSION_HOURS = [7, 12, 17, 22] as const;
-/** A drop into the running session sends this long from now at the earliest. */
+/** A start must be at least this far away to be offered. */
 export const ARRANGE_LEAD_MS = 2 * 60_000;
+/** Auto places tasks between this time of day and midnight. */
+export const ARRANGE_AUTO_FROM = 7 * 60;
 
-const HOUR = 3_600_000;
-const DAY = 24 * HOUR;
-
-export type ArrangeSlot = { day: number; session: number };
+const MINUTE = 60_000;
+const DAY = DAY_MINUTES * MINUTE;
 
 export type ArrangeWeek = {
   zone: KanbanTimeZone;
   /** Backend wall-clock midnight of day 0, as a UTC-based millisecond value. */
   startWall: number;
   days: Array<{ name: string; date: number }>;
-  sessions: string[];
-  /** The running session; the ones before it are over. */
-  now: ArrangeSlot;
+  now: number;
+  /** The first half hour a task can still be placed at. */
+  earliest: number;
 };
 
 /** This device's zone, until the backend has told its own. */
@@ -37,17 +35,7 @@ export function localTimeZone(now = Date.now()): KanbanTimeZone {
   return { offsetMinutes: -new Date(now).getTimezoneOffset() };
 }
 
-const wallOf = (instant: number, zone: KanbanTimeZone) => instant + zone.offsetMinutes * 60_000;
-
-function slotOfOffset(offset: number): ArrangeSlot | null {
-  if (!Number.isFinite(offset) || offset < 0) return null;
-  const day = Math.floor(offset / DAY);
-  if (day >= ARRANGE_DAYS) return null;
-  const hour = (offset % DAY) / HOUR;
-  let session = 0;
-  ARRANGE_SESSION_HOURS.forEach((start, index) => { if (hour >= start) session = index; });
-  return { day, session };
-}
+const wallOf = (instant: number, zone: KanbanTimeZone) => instant + zone.offsetMinutes * MINUTE;
 
 /** The seven days from today in the backend's zone, with weekday names in `locale`. */
 export function arrangeWeek(zone: KanbanTimeZone, locale: string, now = Date.now()): ArrangeWeek {
@@ -63,22 +51,43 @@ export function arrangeWeek(zone: KanbanTimeZone, locale: string, now = Date.now
     zone,
     startWall,
     days,
-    sessions: ARRANGE_SESSION_HOURS.map((hour) => `${String(hour).padStart(2, '0')}:00`),
-    now: slotOfOffset(wallNow - startWall) ?? { day: 0, session: 0 },
+    now: Math.floor((wallNow - startWall) / MINUTE),
+    earliest: Math.ceil((wallNow + ARRANGE_LEAD_MS - startWall) / (SCHEDULE_STEP * MINUTE)) * SCHEDULE_STEP,
   };
 }
 
-/** The session an instant falls in, or null outside the week. */
-export function arrangeSlotOf(week: ArrangeWeek, iso: string): ArrangeSlot | null {
-  return slotOfOffset(wallOf(Date.parse(iso), week.zone) - week.startWall);
+/** Where an instant falls on the calendar, or null outside the week. */
+export function arrangeMinutesOf(week: ArrangeWeek, iso: string): number | null {
+  const minutes = Math.floor((wallOf(Date.parse(iso), week.zone) - week.startWall) / MINUTE);
+  return minutes >= 0 && minutes < ARRANGE_DAYS * DAY_MINUTES ? minutes : null;
 }
 
-/** When a task dropped into `slot` is sent: the session's start, or shortly
- * from now when that start has passed (the running session). */
-export function arrangeSlotInstant(week: ArrangeWeek, slot: ArrangeSlot, now = Date.now()): string {
-  const wall = week.startWall + slot.day * DAY + ARRANGE_SESSION_HOURS[slot.session] * HOUR;
-  const instant = wall - week.zone.offsetMinutes * 60_000;
-  return new Date(Math.max(instant, now + ARRANGE_LEAD_MS)).toISOString();
+/** The instant of a place on the calendar. */
+export function arrangeInstant(week: ArrangeWeek, minutes: number): string {
+  return new Date(week.startWall + (minutes - week.zone.offsetMinutes) * MINUTE).toISOString();
+}
+
+/** Auto: each task at the first half hour from `earliest` on where nothing
+ * else runs, in order and within the day's hours. Tasks without one are left
+ * out. */
+export function arrangeAuto(
+  waiting: ReadonlyArray<{ id: string; duration: number }>,
+  booked: ReadonlyArray<{ at: number; duration: number }>,
+  earliest: number,
+): Map<string, number> {
+  const taken = booked.map(({ at, duration }) => ({ at, duration }));
+  const placed = new Map<string, number>();
+  for (const { id, duration } of waiting) {
+    for (let at = earliest; at < ARRANGE_DAYS * DAY_MINUTES; at += SCHEDULE_STEP) {
+      const time = at % DAY_MINUTES;
+      if (time < ARRANGE_AUTO_FROM || time + duration > DAY_MINUTES) continue;
+      if (taken.some((other) => at < other.at + other.duration && other.at < at + duration)) continue;
+      taken.push({ at, duration });
+      placed.set(id, at);
+      break;
+    }
+  }
+  return placed;
 }
 
 export type ArrangeEntry = {
@@ -164,61 +173,46 @@ export function arrangeEntries({ tasks, conversations, taskInView, conversationI
   return { waiting, scheduled };
 }
 
-/** What the week grid shows: scheduled entries in it (interrupted ones hold
- * nothing, so they are left out), then the waiting stack. */
-export function arrangeRunTasks(
-  entries: { waiting: readonly ArrangeEntry[]; scheduled: readonly ArrangeEntry[] },
-  week: ArrangeWeek,
-  usageOf: (entry: ArrangeEntry) => number,
-  labelOf: (entry: ArrangeEntry) => { agent?: string; detail?: string },
-): ScheduledTask[] {
-  const booked: ScheduledTask[] = [];
-  for (const entry of entries.scheduled) {
-    if (entry.interrupted || !entry.at) continue;
-    const at = arrangeSlotOf(week, entry.at);
-    if (!at) continue;
-    booked.push({ id: entry.id, title: entry.title, usage: usageOf(entry), ...labelOf(entry), at, ...(entry.kind === 'legacy' ? { locked: true } : {}) });
-  }
-  const waiting = entries.waiting.map((entry): ScheduledTask => ({ id: entry.id, title: entry.title, usage: usageOf(entry), ...labelOf(entry) }));
-  return [...booked, ...waiting];
-}
+// How long each task is expected to take, per device. It only sizes the card
+// and keeps Auto from overlapping tasks; nothing stops a run at its end.
 
-// How much of a session each task takes, per device.
+/** Minutes a task can be set to take. */
+export const ARRANGE_DURATIONS: readonly number[] = [15, 30, 60, 120];
+export const ARRANGE_DEFAULT_DURATION = 15;
 
-export type ArrangeSize = 'small' | 'medium' | 'large';
-export const ARRANGE_SIZES: readonly ArrangeSize[] = ['small', 'medium', 'large'];
-export const ARRANGE_SIZE_USAGE: Record<ArrangeSize, number> = { small: 25, medium: 50, large: 100 };
-export const ARRANGE_DEFAULT_SIZE: ArrangeSize = 'medium';
-
-/** The size key of an entry: its Plan task when it has one, so a task keeps
- * its size once scheduled; else its conversation. */
-export function arrangeSizeKey(entry: ArrangeEntry): string {
+/** The duration key of an entry: its Plan task when it has one, so a task
+ * keeps its duration once scheduled; else its conversation. */
+export function arrangeDurationKey(entry: ArrangeEntry): string {
   return entry.task ? `task:${entry.task.id}` : entry.id;
 }
 
-const SIZES_KEY = 'todex.arrangeSizes.v1';
-const isSize = (value: unknown): value is ArrangeSize => ARRANGE_SIZES.includes(value as ArrangeSize);
+export function formatArrangeDuration(minutes: number, locale: string): string {
+  const hours = minutes >= 60;
+  return new Intl.NumberFormat(locale, { style: 'unit', unit: hours ? 'hour' : 'minute', unitDisplay: 'short' }).format(hours ? minutes / 60 : minutes);
+}
 
-function readSizes(): Record<string, ArrangeSize> {
+const DURATIONS_KEY = 'todex.arrangeDurations.v1';
+
+function readDurations(): Record<string, number> {
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(SIZES_KEY) || '{}');
+    const saved: unknown = JSON.parse(localStorage.getItem(DURATIONS_KEY) || '{}');
     if (!saved || typeof saved !== 'object') return {};
-    return Object.fromEntries(Object.entries(saved).filter((pair): pair is [string, ArrangeSize] => isSize(pair[1])));
+    return Object.fromEntries(Object.entries(saved).filter((pair): pair is [string, number] => ARRANGE_DURATIONS.includes(pair[1] as number)));
   } catch {
     return {};
   }
 }
 
 // One shared snapshot, so every window agrees.
-let sizes = readSizes();
+let durations = readDurations();
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
-  // Another window (or tab, on the web) changed a size.
+  // Another window (or tab, on the web) changed a duration.
   const onStorage = (event: StorageEvent) => {
-    if (event.key !== SIZES_KEY) return;
-    sizes = readSizes();
+    if (event.key !== DURATIONS_KEY) return;
+    durations = readDurations();
     listener();
   };
   window.addEventListener('storage', onStorage);
@@ -228,16 +222,16 @@ function subscribe(listener: () => void) {
   };
 }
 
-export function useArrangeSizes(): Record<string, ArrangeSize> {
-  return useSyncExternalStore(subscribe, () => sizes);
+export function useArrangeDurations(): Record<string, number> {
+  return useSyncExternalStore(subscribe, () => durations);
 }
 
-export function setArrangeSize(key: string, size: ArrangeSize) {
-  if ((sizes[key] ?? ARRANGE_DEFAULT_SIZE) === size) return;
-  const next = { ...sizes };
-  if (size === ARRANGE_DEFAULT_SIZE) delete next[key];
-  else next[key] = size;
-  sizes = next;
-  try { localStorage.setItem(SIZES_KEY, JSON.stringify(sizes)); } catch { /* Storage may be disabled. */ }
+export function setArrangeDuration(key: string, minutes: number) {
+  if ((durations[key] ?? ARRANGE_DEFAULT_DURATION) === minutes) return;
+  const next = { ...durations };
+  if (minutes === ARRANGE_DEFAULT_DURATION) delete next[key];
+  else next[key] = minutes;
+  durations = next;
+  try { localStorage.setItem(DURATIONS_KEY, JSON.stringify(durations)); } catch { /* Storage may be disabled. */ }
   listeners.forEach((listener) => listener());
 }

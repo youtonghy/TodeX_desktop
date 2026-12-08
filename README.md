@@ -83,7 +83,7 @@ Pick the model from a searchable list and drag the reasoning effort; Codex also 
 | :---: | :---: |
 | ![Task board](docs/screenshots/task-board-en.png) | ![Plan calendar](docs/screenshots/plan-calendar-en.png) |
 
-**Schedule** sorts the Plan's waiting tasks into the next seven days' sessions (starting 07:00, 12:00, 17:00 and 22:00 in the backend's time zone): drop a task into a session and a new conversation sends its draft then; drag a booked card to move it; **Auto** places everything as a draft that only **Apply** schedules. The **Scheduled** list below collects every scheduled send on that backend, with send now, cancel and open.
+**Schedule** places the Plan's waiting tasks on a calendar of the next seven days, in the backend's time zone: drop a task at any time and a new conversation sends its draft then; drag a card to move it. Starts snap to the half hour, and tasks at the same time run in parallel. A task takes up 15 minutes unless you right-click its card and pick 30 minutes, 1 hour or 2 hours; this only sizes the card and spaces out Auto, it never stops a run. **Auto** places everything one after another between 07:00 and midnight, as a draft that only **Apply** schedules. The **Scheduled** list below collects every scheduled send on that backend, with send now, cancel and open.
 
 ## Private conversations and scheduled send
 

@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState, type MouseEvent } from 'react';
 import { IconFolder3Line, IconSparklingLine } from '@/components/foundations/icons/icons';
-import { ScheduledRuns, planWeek, type ScheduledPart, type ScheduledRunsLabels, type ScheduledTask } from '@/components/application/scheduled-runs/scheduled-runs';
+import { ScheduleWeek, type ScheduleWeekItem, type ScheduleWeekLabels } from '@/components/application/schedule-week/schedule-week';
 import { Button } from '@/components/base/buttons/button';
 import { Alert } from '@/components/ui/alert';
 import { BackendSelect } from '@/components/ui/backend-select';
@@ -11,21 +11,19 @@ import { toast } from '@/components/ui/toast-store';
 import { ArrangeList } from '../components/arrange/ArrangeList';
 import { useNow } from '../components/useNow';
 import {
-  ARRANGE_DAYS,
-  ARRANGE_DEFAULT_SIZE,
-  ARRANGE_SESSION_HOURS,
-  ARRANGE_SIZE_USAGE,
-  ARRANGE_SIZES,
+  ARRANGE_DEFAULT_DURATION,
+  ARRANGE_DURATIONS,
+  arrangeAuto,
+  arrangeDurationKey,
   arrangeEntries,
-  arrangeRunTasks,
-  arrangeSizeKey,
-  arrangeSlotInstant,
+  arrangeInstant,
+  arrangeMinutesOf,
   arrangeWeek,
+  formatArrangeDuration,
   localTimeZone,
-  setArrangeSize,
-  useArrangeSizes,
+  setArrangeDuration,
+  useArrangeDurations,
   type ArrangeEntry,
-  type ArrangeSize,
 } from '../session/arrange';
 import { formatResetInstant, isNoneWorkspaceId, isPrivateConversation, workspaceDisplayName } from '../session/helpers';
 import { cancelKanbanTaskSchedule, kanbanTimeZoneLabel, useKanbanTasks, useKanbanTimeZone } from '../session/kanbanTasks';
@@ -35,23 +33,17 @@ import { useLocale, useT } from '../i18n';
 
 type Props = { session: TodeXSession; onOpenConversation: () => void };
 
-const SIZE_LABELS: Record<ArrangeSize, 'arrange.sizeSmall' | 'arrange.sizeMedium' | 'arrange.sizeLarge'> = {
-  small: 'arrange.sizeSmall',
-  medium: 'arrange.sizeMedium',
-  large: 'arrange.sizeLarge',
-};
-
-/** The Schedule page: Plan tasks sorted into the next seven days' sessions.
- * Dropping a task into a session schedules it (a fresh conversation sends
- * the task's draft at the session's start); moving a card moves its
- * schedule; Auto places the whole stack as a draft that Apply schedules.
- * Below the week, every scheduled send of the backend in view. */
+/** The Schedule page: Plan tasks placed on a calendar of the next seven days.
+ * Dropping a task on a half hour schedules it (a fresh conversation sends the
+ * task's draft then), next to whatever else starts at that time; moving a
+ * card moves its schedule; Auto places the whole stack as a draft that Apply
+ * schedules. Below the week, every scheduled send of the backend in view. */
 export function ArrangePanel({ session, onOpenConversation }: Props) {
   const t = useT();
   const locale = useLocale();
   const { backendId, setBackendId, providers } = usePanelBackend(session);
   const allTasks = useKanbanTasks();
-  const sizes = useArrangeSizes();
+  const durations = useArrangeDurations();
   const backendZone = useKanbanTimeZone(backendId);
   const now = useNow(true);
   const zone = useMemo(() => backendZone ?? localTimeZone(), [backendZone]);
@@ -85,50 +77,88 @@ export function ArrangePanel({ session, onOpenConversation }: Props) {
   const entryById = useMemo(() => new Map([...entries.waiting, ...entries.scheduled].map((entry) => [entry.id, entry])), [entries]);
 
   const week = useMemo(() => arrangeWeek(zone, locale, now), [zone, locale, now]);
-  const sizeOf = useCallback((entry: ArrangeEntry) => sizes[arrangeSizeKey(entry)] ?? ARRANGE_DEFAULT_SIZE, [sizes]);
-  // The board starts over whenever its tasks change identity, so they only
-  // change when what it shows does (not on every conversation-list refresh).
-  const signature = JSON.stringify(arrangeRunTasks(
-    entries,
-    week,
-    (entry) => ARRANGE_SIZE_USAGE[sizeOf(entry)],
-    (entry) => ({ agent: agentName(entry.provider), detail: workspaceName(entry.workspaceId) || undefined }),
-  ));
-  const runTasks = useMemo(() => JSON.parse(signature) as ScheduledTask[], [signature]);
-  const summary = useMemo(() => {
-    const plan = planWeek(runTasks, ARRANGE_DAYS, ARRANGE_SESSION_HOURS.length, week.now);
-    return { waiting: entries.waiting.length, fits: plan.placed.length, left: plan.unplaced.length };
-  }, [runTasks, week.now, entries.waiting.length]);
+  const durationOf = useCallback((entry: ArrangeEntry) => durations[arrangeDurationKey(entry)] ?? ARRANGE_DEFAULT_DURATION, [durations]);
 
-  // A new key remounts the board: back to Manual with only what is scheduled.
-  const [boardKey, setBoardKey] = useState(0);
-  const resetBoard = () => setBoardKey((key) => key + 1);
-  const [draft, setDraft] = useState<ScheduledPart[] | null>(null);
+  // Where Auto would place each waiting task (entry id to instant); null in Manual.
+  const [draft, setDraft] = useState<Record<string, string> | null>(null);
   const [applying, setApplying] = useState(false);
-  const [sizeMenu, setSizeMenu] = useState<{ x: number; y: number; entry: ArrangeEntry } | null>(null);
+  // Entries on their way to the backend already show at their new time.
+  const [pending, setPending] = useState<Record<string, { entry: ArrangeEntry; at: string }>>({});
+  const [durationMenu, setDurationMenu] = useState<{ x: number; y: number; entry: ArrangeEntry } | null>(null);
+  const drafted = entries.waiting.filter((entry) => draft?.[entry.id] && !pending[entry.id]);
 
-  const scheduledToast = (title: string, at: string) => toast.success(t('arrange.scheduled', { title, at: formatResetInstant(Date.parse(at)) }));
+  const items = useMemo(() => {
+    const itemOf = (entry: ArrangeEntry, at: string | undefined): ScheduleWeekItem | null => {
+      const minutes = at === undefined ? undefined : arrangeMinutesOf(week, at);
+      if (minutes === null) return null;
+      return {
+        id: entry.id,
+        title: entry.title,
+        agent: agentName(entry.provider),
+        detail: workspaceName(entry.workspaceId) || undefined,
+        duration: durationOf(entry),
+        at: minutes,
+      };
+    };
+    const list: Array<ScheduleWeekItem | null> = [];
+    for (const entry of entries.scheduled) {
+      const moving = pending[entry.id];
+      // Interrupted schedules hold nothing.
+      if (entry.interrupted && !moving) continue;
+      const item = itemOf(entry, moving?.at ?? entry.at);
+      list.push(item && (moving || entry.kind === 'legacy') ? { ...item, locked: true } : item);
+    }
+    // A placed task stays on the calendar until its conversation takes over.
+    const scheduledTasks = new Set(entries.scheduled.map((entry) => entry.task?.id));
+    for (const { entry, at } of Object.values(pending)) {
+      if (entry.kind !== 'task' || scheduledTasks.has(entry.task?.id)) continue;
+      const item = itemOf(entry, at);
+      list.push(item && { ...item, locked: true });
+    }
+    for (const entry of entries.waiting) {
+      if (pending[entry.id]) continue;
+      const at = draft?.[entry.id];
+      const item = itemOf(entry, at);
+      list.push(item && at ? { ...item, draft: true } : item);
+    }
+    return list.filter((item) => item !== null);
+  }, [entries, pending, draft, week, durationOf, agentName, workspaceName]);
 
-  const place = async (task: ScheduledTask, parts: ScheduledPart[]) => {
-    const entry = entryById.get(task.id);
-    const slot = parts[0];
-    if (!entry?.task || entry.kind !== 'task' || !slot) return resetBoard();
-    const at = arrangeSlotInstant(week, slot);
-    if (await session.scheduleTaskAt(entry.task, at)) scheduledToast(entry.title, at);
-    else resetBoard();
+  /** Sends `entry` at `at`, showing it there meanwhile. */
+  const schedule = async (entry: ArrangeEntry, at: string): Promise<boolean> => {
+    setPending((current) => ({ ...current, [entry.id]: { entry, at } }));
+    try {
+      if (entry.kind === 'task' && entry.task) return await session.scheduleTaskAt(entry.task, at);
+      if (entry.kind === 'conversation' && entry.conversation) return await session.scheduleConversation(entry.conversation.id, at);
+      return false;
+    } finally {
+      setPending(({ [entry.id]: _done, ...rest }) => rest);
+    }
   };
 
-  const move = async (part: ScheduledPart, to: { day: number; session: number }) => {
-    const entry = entryById.get(part.task.id);
+  const place = async (id: string, minutes: number) => {
+    const entry = entryById.get(id);
+    if (!entry || applying) return;
+    const at = arrangeInstant(week, minutes);
     // A card Auto placed is still a draft: it moves within the draft.
-    if (draft && entry?.kind === 'task') {
-      setDraft((current) => current?.map((item) => item.task.id === part.task.id ? { ...item, ...to } : item) ?? null);
+    if (draft && entry.kind === 'task') {
+      setDraft({ ...draft, [id]: at });
       return;
     }
-    if (entry?.kind !== 'conversation' || !entry.conversation) return resetBoard();
-    const at = arrangeSlotInstant(week, to);
-    if (await session.scheduleConversation(entry.conversation.id, at)) scheduledToast(entry.title, at);
-    else resetBoard();
+    if (await schedule(entry, at)) toast.success(t('arrange.scheduled', { title: entry.title, at: formatResetInstant(Date.parse(at)) }));
+  };
+
+  const changeMode = (mode: 'auto' | 'manual') => {
+    if (applying) return;
+    if (mode === 'manual') {
+      setDraft(null);
+      return;
+    }
+    const booked = items.flatMap((item) => item.at === undefined ? [] : [{ at: item.at, duration: item.duration }]);
+    const waiting = entries.waiting.filter((entry) => !pending[entry.id]).map((entry) => ({ id: entry.id, duration: durationOf(entry) }));
+    const placed = arrangeAuto(waiting, booked, week.earliest);
+    setDraft(Object.fromEntries([...placed].map(([id, minutes]) => [id, arrangeInstant(week, minutes)])));
+    if (placed.size < waiting.length) toast.info(t('arrange.noRoom', { count: waiting.length - placed.size }));
   };
 
   const applyDraft = async () => {
@@ -137,21 +167,18 @@ export function ArrangePanel({ session, onOpenConversation }: Props) {
     let done = 0;
     let failed = 0;
     // One after another: each creates a conversation on the backend.
-    for (const part of draft) {
-      const entry = entryById.get(part.task.id);
-      if (entry?.kind === 'task' && entry.task && await session.scheduleTaskAt(entry.task, arrangeSlotInstant(week, part))) done += 1;
+    for (const entry of drafted) {
+      // A draft left open past its time goes at the next half hour.
+      const current = arrangeWeek(zone, locale);
+      const earliest = arrangeInstant(current, current.earliest);
+      const at = Date.parse(draft[entry.id]) < Date.parse(earliest) ? earliest : draft[entry.id];
+      if (await schedule(entry, at)) done += 1;
       else failed += 1;
     }
     setApplying(false);
     setDraft(null);
-    resetBoard();
     if (done) toast.success(t('arrange.applied', { count: done }));
     if (failed) toast.danger(t('arrange.applyFailed', { count: failed }));
-  };
-
-  const discardDraft = () => {
-    setDraft(null);
-    resetBoard();
   };
 
   const cancel = async (entry: ArrangeEntry) => {
@@ -170,58 +197,38 @@ export function ArrangePanel({ session, onOpenConversation }: Props) {
     onOpenConversation();
   };
 
-  // Right-click a card for how much of a session it takes.
-  const openSizeMenu = (event: MouseEvent<HTMLDivElement>) => {
-    const card = (event.target as HTMLElement).closest<HTMLElement>('[data-card], [data-task]');
-    const entry = entryById.get(card?.dataset.card ?? card?.dataset.task ?? '');
+  // Right-click a card for how long it takes.
+  const openDurationMenu = (id: string, event: MouseEvent<HTMLElement>) => {
+    const entry = entryById.get(id);
     if (!entry) return;
     event.preventDefault();
-    setSizeMenu({ x: event.clientX, y: event.clientY, entry });
+    setDurationMenu({ x: event.clientX, y: event.clientY, entry });
   };
 
-  const labels = useMemo<Partial<ScheduledRunsLabels>>(() => ({
-    auto: t('arrange.srn.auto'),
-    manual: t('arrange.srn.manual'),
-    modes: t('arrange.srn.modes'),
-    showAgent: t('arrange.srn.showAgent'),
-    tasks: (count) => t('arrange.srn.tasks', { count }),
-    toSchedule: t('arrange.srn.toSchedule'),
-    allScheduled: t('arrange.srn.allScheduled'),
-    noRoom: t('arrange.srn.noRoom'),
-    noUsage: t('arrange.srn.noUsage'),
-    agent: t('arrange.srn.agent'),
-    session: t('arrange.srn.session'),
-    needs: t('arrange.srn.needs'),
-    notScheduled: t('arrange.srn.notScheduled'),
-    partOfSession: (part, parts, share) => t('arrange.srn.partOfSession', { part, parts, share }),
-    ofSession: (share) => t('arrange.srn.ofSession', { share }),
-    splitOver: (share, count) => t('arrange.srn.splitOver', { share, count }),
-    hintPast: t('arrange.srn.hintPast'),
-    hintMove: t('arrange.srn.hintMove'),
-    hintLocked: t('arrange.srn.hintLocked'),
-    hintNoRoom: t('arrange.srn.hintNoRoom'),
-    hintPlace: t('arrange.srn.hintPlace'),
-    over: t('arrange.srn.over'),
-    full: t('arrange.srn.full'),
-    onlyLeft: (share) => t('arrange.srn.onlyLeft', { share }),
-    booked: (share) => t('arrange.srn.booked', { share }),
-    part: (part, parts) => t('arrange.srn.part', { part, parts }),
-    more: (count) => t('arrange.srn.more', { count }),
-    help: t('arrange.srn.help'),
-    helpPast: t('arrange.srn.helpPast'),
-    autoDone: t('arrange.srn.autoDone'),
-    pickedUp: (title, place) => t('arrange.srn.pickedUp', { title, place }),
-    roomToDrop: t('arrange.srn.roomToDrop'),
-    cantDrop: (why) => t('arrange.srn.cantDrop', { why }),
-    movedTo: (place) => t('arrange.srn.movedTo', { place }),
-    cantDropHere: (why) => t('arrange.srn.cantDropHere', { why }),
-    cancelled: t('arrange.srn.cancelled'),
-    whyHere: t('arrange.srn.whyHere'),
-    whyOver: t('arrange.srn.whyOver'),
-    whyFull: t('arrange.srn.whyFull'),
-    whyLimit: t('arrange.srn.whyLimit'),
-    theTask: t('arrange.srn.theTask'),
-  }), [t]);
+  const labels = useMemo<ScheduleWeekLabels>(() => ({
+    auto: t('arrange.board.auto'),
+    manual: t('arrange.board.manual'),
+    modes: t('arrange.board.modes'),
+    showAgent: t('arrange.board.showAgent'),
+    tasks: (count) => t('arrange.board.tasks', { count }),
+    toSchedule: t('arrange.board.toSchedule'),
+    allScheduled: t('arrange.board.allScheduled'),
+    agent: t('arrange.board.agent'),
+    time: t('arrange.board.time'),
+    duration: t('arrange.duration'),
+    formatDuration: (minutes) => formatArrangeDuration(minutes, locale),
+    notScheduled: t('arrange.board.notScheduled'),
+    hintMove: t('arrange.board.hintMove'),
+    hintLocked: t('arrange.board.hintLocked'),
+    hintPlace: t('arrange.board.hintPlace'),
+    past: t('arrange.board.past'),
+    more: (count) => t('arrange.board.more', { count }),
+    help: t('arrange.board.help'),
+    helpLocked: t('arrange.board.helpLocked'),
+    pickedUp: (title, at) => t('arrange.board.pickedUp', { title, place: at }),
+    movedTo: (at) => t('arrange.board.movedTo', { place: at }),
+    cancelled: t('arrange.board.cancelled'),
+  }), [t, locale]);
 
   if (!hasWorkspaces) {
     return (
@@ -240,7 +247,7 @@ export function ArrangePanel({ session, onOpenConversation }: Props) {
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <p className="text-body-regular text-text-secondary">{t('arrange.hint')}</p>
             <p className="text-caption-1-regular text-text-tertiary">
-              {t('arrange.summary', summary)}
+              {t('arrange.summary', { waiting: entries.waiting.length, scheduled: entries.scheduled.length })}
             </p>
           </div>
           <BackendSelect
@@ -253,14 +260,14 @@ export function ArrangePanel({ session, onOpenConversation }: Props) {
 
         {!supported ? <Alert status="warning" title={t('sess.scheduleNeedsUpgrade')} /> : null}
 
-        {draft ? (
+        {drafted.length ? (
           <Alert
             status="info"
             icon={IconSparklingLine}
-            title={t('arrange.draft', { count: draft.length })}
+            title={t('arrange.draft', { count: drafted.length })}
             actions={(
               <>
-                <Button size="xs" variant="ghost" onClick={discardDraft} disabled={applying}>{t('arrange.discard')}</Button>
+                <Button size="xs" variant="ghost" onClick={() => setDraft(null)} disabled={applying}>{t('arrange.discard')}</Button>
                 <Button size="xs" onClick={() => { void applyDraft(); }} disabled={applying}>{t('arrange.apply')}</Button>
               </>
             )}
@@ -268,27 +275,20 @@ export function ArrangePanel({ session, onOpenConversation }: Props) {
         ) : null}
 
         {supported ? (
-          <div onContextMenu={openSizeMenu}>
-            <ScheduledRuns
-              key={`${backendId}:${boardKey}`}
-              tasks={runTasks}
-              days={week.days}
-              sessions={week.sessions}
-              now={week.now}
-              defaultMode="manual"
-              title={t('arrange.title')}
-              note={backendZone ? t('arrange.zone', { zone: kanbanTimeZoneLabel(backendZone) }) : t('arrange.zoneLocal')}
-              labels={labels}
-              locale={locale}
-              onPlace={(task, parts) => { void place(task, parts); }}
-              onMove={(part, to) => { void move(part, to); }}
-              onScheduled={(parts) => {
-                const placed = parts.filter((part) => !part.task.at);
-                setDraft(placed.length ? placed : null);
-              }}
-              onModeChange={(mode) => { if (mode === 'manual') setDraft(null); }}
-            />
-          </div>
+          <ScheduleWeek
+            key={backendId}
+            items={items}
+            days={week.days}
+            now={week.now}
+            earliest={week.earliest}
+            mode={draft ? 'auto' : 'manual'}
+            onModeChange={changeMode}
+            onPlace={(id, minutes) => { void place(id, minutes); }}
+            onItemContextMenu={openDurationMenu}
+            title={t('arrange.title')}
+            note={backendZone ? t('arrange.zone', { zone: kanbanTimeZoneLabel(backendZone) }) : t('arrange.zoneLocal')}
+            labels={labels}
+          />
         ) : null}
 
         <ArrangeList
@@ -301,21 +301,22 @@ export function ArrangePanel({ session, onOpenConversation }: Props) {
         />
       </div>
 
-      <ContextMenu position={sizeMenu} onClose={() => setSizeMenu(null)}>
+      <ContextMenu position={durationMenu} onClose={() => setDurationMenu(null)}>
         <Menu
-          aria-label={t('arrange.size')}
+          aria-label={t('arrange.duration')}
           selectionMode="single"
           disallowEmptySelection
-          selectedKeys={sizeMenu ? [sizeOf(sizeMenu.entry)] : []}
+          selectedKeys={durationMenu ? [String(durationOf(durationMenu.entry))] : []}
           onSelectionChange={(keys) => {
             const [key] = keys === 'all' ? [] : [...keys];
-            if (sizeMenu && ARRANGE_SIZES.includes(key as ArrangeSize)) setArrangeSize(arrangeSizeKey(sizeMenu.entry), key as ArrangeSize);
-            setSizeMenu(null);
+            if (durationMenu && ARRANGE_DURATIONS.includes(Number(key))) setArrangeDuration(arrangeDurationKey(durationMenu.entry), Number(key));
+            setDurationMenu(null);
           }}
         >
-          {ARRANGE_SIZES.map((size) => (
-            <MenuItem key={size} id={size} textValue={t(SIZE_LABELS[size])}>{t(SIZE_LABELS[size])}</MenuItem>
-          ))}
+          {ARRANGE_DURATIONS.map((minutes) => {
+            const label = formatArrangeDuration(minutes, locale);
+            return <MenuItem key={minutes} id={String(minutes)} textValue={label}>{label}</MenuItem>;
+          })}
         </Menu>
       </ContextMenu>
     </ScrollArea>

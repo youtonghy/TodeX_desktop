@@ -58,6 +58,12 @@ const SETTINGS_TABS = {
   关于: 'about',
 };
 
+/** Scrolls the Schedule page's calendar to 08:30: `settle` leaves scrolled
+ * containers at their end, which is midnight there. */
+async function showMorning(page: Page) {
+  await page.locator('[data-schedule-hours]').evaluate((element) => { element.scrollTop = 17 * 32; });
+}
+
 for (const theme of ['light', 'dark'] as Theme[]) {
   test.describe(`${theme} theme`, () => {
     test('workbench with an open conversation', async ({ page, openDemo }) => {
@@ -323,36 +329,52 @@ for (const theme of ['light', 'dark'] as Theme[]) {
       await expect(page).toHaveScreenshot(`plan-date-range-${theme}.png`, { mask: volatile(page) });
     });
 
-    // The Schedule page: the Plan's waiting tasks beside the next seven
-    // days' sessions, the legacy task schedule booked in it, and the list of
+    // The Schedule page: the Plan's waiting tasks beside the calendar of the
+    // next seven days, the legacy task schedule on it, and the list of
     // scheduled sends under it.
     test('schedule page', async ({ page, openDemo }) => {
       await openDemo(theme);
       await page.getByRole('button', { name: '安排', exact: true }).click();
       await expect(page.getByText('待安排 4 项', { exact: false })).toBeVisible();
       await settle(page);
+      await showMorning(page);
       await expect(page).toHaveScreenshot(`schedule-page-${theme}.png`, { mask: volatile(page) });
     });
 
-    // Dropping a waiting task into a session schedules it on the (demo)
-    // backend: it stays booked there and joins the list.
-    test('schedule page: task dropped into a session', async ({ page, openDemo }) => {
+    // A task dropped off the grid lands on the nearest half hour (the preview
+    // names it), and a second one at the same time sits beside it.
+    test('schedule page: tasks dropped at the same time', async ({ page, openDemo }) => {
       await openDemo(theme);
       await page.getByRole('button', { name: '安排', exact: true }).click();
-      const from = await page.locator('[data-card="task:task-3"]').boundingBox();
-      const to = await page.locator('[data-cell="5"]').boundingBox();
-      if (!from || !to) throw new Error('schedule board not laid out');
-      await page.mouse.move(from.x + 20, from.y + 10);
-      await page.mouse.down();
-      await page.mouse.move(from.x + 40, from.y + 20, { steps: 4 });
-      await page.mouse.move(to.x + 30, to.y + 20, { steps: 8 });
+      await showMorning(page);
+      const drag = async () => {
+        const from = await page.locator('[data-schedule-item^="task:"]').first().boundingBox();
+        const day = await page.locator('[data-schedule-day="1"]').boundingBox();
+        if (!from || !day) throw new Error('schedule board not laid out');
+        await page.mouse.move(from.x + 20, from.y + 10);
+        await page.mouse.down();
+        // 32px a half hour; the pointer holds the task 16px below its start,
+        // so this is 10:37.
+        await page.mouse.move(day.x + 30, day.y + 21 * 32 + 8 + 16, { steps: 8 });
+        await expect(page.locator(`[data-schedule-target="${1440 + 630}"]`)).toHaveText('周三 21 10:30');
+      };
+      const close = () => page.getByLabel('通知', { exact: true }).getByRole('button', { name: '关闭通知' }).click();
+      const cards = page.locator('[data-schedule-day="1"] [data-schedule-item^="conv:"]');
+      await drag();
       await page.mouse.up();
-      await page.getByLabel('通知', { exact: true }).getByRole('button', { name: '关闭通知' }).click();
-      await expect(page.locator('[data-chip][data-task^="conv:"]')).toBeVisible();
-      // The list under the week, where the new schedule joins the legacy one.
-      await page.getByText('已安排', { exact: true }).scrollIntoViewIfNeeded();
+      await close();
+      await expect(cards).toHaveCount(1);
+      await drag();
+      await settle(page);
+      await showMorning(page);
+      await expect(page).toHaveScreenshot(`schedule-dragging-${theme}.png`, { mask: volatile(page) });
+      await page.mouse.up();
+      await close();
+      await expect(cards).toHaveCount(2);
+      await expect(page.getByText('10月21日 10:30')).toHaveCount(2);
       await page.mouse.move(0, 0);
       await settle(page);
+      await showMorning(page);
       await expect(page).toHaveScreenshot(`schedule-dropped-${theme}.png`, { mask: volatile(page) });
     });
 
@@ -364,6 +386,7 @@ for (const theme of ['light', 'dark'] as Theme[]) {
       await expect(page.getByText('已自动排入 4 项', { exact: false })).toBeVisible();
       await page.mouse.move(0, 0);
       await settle(page);
+      await showMorning(page);
       await expect(page).toHaveScreenshot(`schedule-auto-draft-${theme}.png`, { mask: volatile(page) });
     });
 
