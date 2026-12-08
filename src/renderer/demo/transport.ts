@@ -533,8 +533,15 @@ function demoInstructionsRoute(method: string, path: string, body: Record<string
   return json({ preset: demoPresetView(preset), sync });
 }
 
+function nextDailyCleanupIso(): string {
+  const next = new Date();
+  next.setHours(4, 0, 0, 0);
+  if (next.getTime() <= Date.now()) next.setDate(next.getDate() + 1);
+  return next.toISOString();
+}
+
 function demoCleanupPolicy() {
-  return { policy: cleanupPolicy, lastRun: null, nextRunAt: cleanupPolicy.enabled ? new Date(Date.now() + 3_600_000).toISOString() : null };
+  return { policy: cleanupPolicy, lastRun: null, nextRunAt: cleanupPolicy.enabled ? nextDailyCleanupIso() : null };
 }
 
 type DemoNativeSession = { id: string; title: string | null; cwd: string | null; createdAt: string | null; updatedAt: string; bytes: number | null; referencedBy: string[]; running: boolean };
@@ -585,7 +592,7 @@ function demoNativeList(provider: string) {
 
 function demoNativePolicy(provider: string) {
   const policy = demoNativePolicies[provider];
-  return { policy, lastRun: null, nextRunAt: policy.enabled ? new Date(Date.now() + 3_600_000).toISOString() : null };
+  return { policy, lastRun: null, nextRunAt: policy.enabled ? nextDailyCleanupIso() : null };
 }
 
 function demoNativeDelete(provider: string, ids: string[]) {
