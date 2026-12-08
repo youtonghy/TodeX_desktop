@@ -15,7 +15,6 @@ import {
   kanbanTaskCanStartConversation,
   kanbanTaskDraftText,
   kanbanTasksForWorkspace,
-  replaceKanbanTaskConversation,
   useKanbanTasks,
   type KanbanTask,
 } from '../session/kanbanTasks';
@@ -83,11 +82,10 @@ export function KanbanPanel({ session, onOpenConversation }: Props) {
     onOpenConversation();
   };
 
-  /** Starts the task's conversation, prefilled with its draft. It
-   * is created on the backend right away: an unsent local draft does not
-   * outlive the app session, and only the backend id resolves on other
-   * devices and for schedules. `schedule` opens the composer's
-   * scheduled-send picker for it. */
+  /** Starts the task's conversation as a local draft prefilled with its text.
+   * Keeping it unmaterialized lets the user pick agent, model, modes and edit
+   * the prompt freely before sending or scheduling; materialization upgrades
+   * the task link automatically. */
   const startTaskConversation = (task: KanbanTask, { schedule = false } = {}) => {
     if (!kanbanTaskCanStartConversation(task, getKanbanTasks())) return;
     const created = session.createConversation(task.workspaceId, { title: task.title, fresh: true });
@@ -96,9 +94,6 @@ export function KanbanPanel({ session, onOpenConversation }: Props) {
     attachKanbanTask(task.id, created.id);
     session.setConversationChatDraft(created.id, kanbanTaskDraftText(task));
     openConversation(task.workspaceId, created.id);
-    void session.materializeConversation(created.id, task.title).then((record) => {
-      if (record?.v2ConversationId) replaceKanbanTaskConversation(task.id, created.id, record.v2ConversationId);
-    });
   };
 
   const handlers: TaskBoardHandlers = {

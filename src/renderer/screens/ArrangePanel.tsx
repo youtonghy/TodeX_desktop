@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { ContextMenu, Menu, MenuItem } from '@/components/ui/menu';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { toast } from '@/components/ui/toast-store';
+import { ArrangeDetailModal } from '../components/arrange/ArrangeDetailModal';
 import { ArrangeList } from '../components/arrange/ArrangeList';
 import { useNow } from '../components/useNow';
 import {
@@ -25,7 +26,14 @@ import {
   useArrangeDurations,
   type ArrangeEntry,
 } from '../session/arrange';
-import { formatResetInstant, isNoneWorkspaceId, isPrivateConversation, workspaceDisplayName } from '../session/helpers';
+import {
+  formatResetInstant,
+  isNoneWorkspaceId,
+  isPrivateConversation,
+  modelDisplayLabel,
+  reasoningEffortLabel,
+  workspaceDisplayName,
+} from '../session/helpers';
 import { cancelKanbanTaskSchedule, kanbanTimeZoneLabel, useKanbanTasks, useKanbanTimeZone } from '../session/kanbanTasks';
 import { usePanelBackend } from '../session/panelBackend';
 import type { TodeXSession } from '../session/useTodeXSession';
@@ -63,6 +71,29 @@ export function ArrangePanel({ session, onOpenConversation }: Props) {
   ), [providers]);
   // Providers are listed once the backend answers; until then nothing is refused.
   const supported = providers.length === 0 || providers.some((provider) => provider.capabilities.scheduledConversations === true);
+  const defaultConfig = useMemo(
+    () => session.resolveDefaultScheduleConfig(backendId),
+    [
+      session,
+      backendId,
+      session.v2ProvidersByBackend,
+      session.conversations,
+      session.activeConversation,
+      session.providerModelsByBackend,
+    ],
+  );
+  const defaultSummary = useMemo(() => {
+    if (!defaultConfig) return '';
+    const agent = agentName(defaultConfig.provider) ?? defaultConfig.provider;
+    const models = session.providerModelsByBackend[backendId]?.[defaultConfig.provider]
+      ?? providers.find((item) => item.id === defaultConfig.provider)?.models
+      ?? [];
+    const modelLabel = defaultConfig.model
+      ? models.find((item) => item.id === defaultConfig.model)?.displayName || modelDisplayLabel(defaultConfig.model, session.modelCatalog)
+      : '';
+    const effortLabel = defaultConfig.reasoningEffort ? reasoningEffortLabel(defaultConfig.reasoningEffort) : '';
+    return [agent, modelLabel, effortLabel].filter(Boolean).join(' · ');
+  }, [agentName, backendId, defaultConfig, providers, session.modelCatalog, session.providerModelsByBackend]);
 
   const entries = useMemo(() => arrangeEntries({
     tasks: allTasks,
@@ -73,7 +104,9 @@ export function ArrangePanel({ session, onOpenConversation }: Props) {
     conversationInView: (conversation) => !isPrivateConversation(conversation)
       && (conversation.backendConnectionId ?? backendOfWorkspace(conversation.workspaceId)) === backendId,
     zone,
-  }), [allTasks, session.conversations, workspaceById, backendOfWorkspace, backendId, zone]);
+    defaultProvider: defaultConfig?.provider,
+    hasConversationHistory: session.hasConversationHistory,
+  }), [allTasks, session.conversations, session.hasConversationHistory, workspaceById, backendOfWorkspace, backendId, zone, defaultConfig?.provider]);
   const entryById = useMemo(() => new Map([...entries.waiting, ...entries.scheduled].map((entry) => [entry.id, entry])), [entries]);
 
   const week = useMemo(() => arrangeWeek(zone, locale, now), [zone, locale, now]);
@@ -85,6 +118,9 @@ export function ArrangePanel({ session, onOpenConversation }: Props) {
   // Entries on their way to the backend already show at their new time.
   const [pending, setPending] = useState<Record<string, { entry: ArrangeEntry; at: string }>>({});
   const [durationMenu, setDurationMenu] = useState<{ x: number; y: number; entry: ArrangeEntry } | null>(null);
+  const [detail, setDetail] = useState<{ id: string; revision: number } | null>(null);
+  const detailEntry = detail ? entryById.get(detail.id) ?? null : null;
+  const openDetail = (id: string) => setDetail((current) => ({ id, revision: (current?.revision ?? 0) + 1 }));
   const drafted = entries.waiting.filter((entry) => draft?.[entry.id] && !pending[entry.id]);
 
   const items = useMemo(() => {
@@ -128,7 +164,9 @@ export function ArrangePanel({ session, onOpenConversation }: Props) {
   const schedule = async (entry: ArrangeEntry, at: string): Promise<boolean> => {
     setPending((current) => ({ ...current, [entry.id]: { entry, at } }));
     try {
-      if (entry.kind === 'task' && entry.task) return await session.scheduleTaskAt(entry.task, at);
+      if (entry.kind === 'task' && entry.task) {
+        return await session.scheduleTaskAt(entry.task, at, { conversationId: entry.conversation?.id });
+      }
       if (entry.kind === 'conversation' && entry.conversation) return await session.scheduleConversation(entry.conversation.id, at);
       return false;
     } finally {
@@ -248,6 +286,7 @@ export function ArrangePanel({ session, onOpenConversation }: Props) {
             <p className="text-body-regular text-text-secondary">{t('arrange.hint')}</p>
             <p className="text-caption-1-regular text-text-tertiary">
               {t('arrange.summary', { waiting: entries.waiting.length, scheduled: entries.scheduled.length })}
+              {defaultSummary ? ` · ${t('arrange.defaultConfig', { config: defaultSummary })}` : ''}
             </p>
           </div>
           <BackendSelect
@@ -284,6 +323,7 @@ export function ArrangePanel({ session, onOpenConversation }: Props) {
             mode={draft ? 'auto' : 'manual'}
             onModeChange={changeMode}
             onPlace={(id, minutes) => { void place(id, minutes); }}
+            onItemClick={openDetail}
             onItemContextMenu={openDurationMenu}
             title={t('arrange.title')}
             note={backendZone ? t('arrange.zone', { zone: kanbanTimeZoneLabel(backendZone) }) : t('arrange.zoneLocal')}
@@ -295,11 +335,35 @@ export function ArrangePanel({ session, onOpenConversation }: Props) {
           entries={entries.scheduled}
           workspaceName={workspaceName}
           agentName={agentName}
+          onSelect={(entry) => openDetail(entry.id)}
           onSendNow={(entry) => { if (entry.conversation) void session.sendScheduledNow(entry.conversation.id); }}
           onCancel={(entry) => { void cancel(entry); }}
           onOpen={openConversation}
         />
       </div>
+
+      <ArrangeDetailModal
+        isOpen={Boolean(detailEntry)}
+        entry={detailEntry}
+        revision={detail?.revision ?? 0}
+        backendId={backendId}
+        zone={zone}
+        hasZone={Boolean(backendZone)}
+        providers={providers}
+        workspaceName={detailEntry ? workspaceName(detailEntry.workspaceId) : ''}
+        defaultConfig={defaultConfig}
+        duration={detailEntry ? durationOf(detailEntry) : ARRANGE_DEFAULT_DURATION}
+        onChangeDuration={(minutes) => {
+          if (detailEntry) setArrangeDuration(arrangeDurationKey(detailEntry), minutes);
+        }}
+        session={session}
+        onOpenConversation={(workspaceId, conversationId) => {
+          session.selectConversation(workspaceId, conversationId);
+          onOpenConversation();
+        }}
+        onCancelSchedule={cancel}
+        onClose={() => setDetail(null)}
+      />
 
       <ContextMenu position={durationMenu} onClose={() => setDurationMenu(null)}>
         <Menu

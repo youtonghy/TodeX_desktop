@@ -14,10 +14,11 @@ import { useScheduleTimeLeft } from '../useScheduleTimeLeft';
 /** Every scheduled send in view, soonest first, with send now / cancel /
  * open. Interrupted ones (the backend restarted and lost what it held) can
  * only be cancelled or opened; legacy task schedules only cancelled. */
-export function ArrangeList({ entries, workspaceName, agentName, onSendNow, onCancel, onOpen }: {
+export function ArrangeList({ entries, workspaceName, agentName, onSelect, onSendNow, onCancel, onOpen }: {
   entries: readonly ArrangeEntry[];
   workspaceName: (workspaceId: string) => string;
   agentName: (provider: string | undefined) => string | undefined;
+  onSelect?: (entry: ArrangeEntry) => void;
   onSendNow: (entry: ArrangeEntry) => void;
   onCancel: (entry: ArrangeEntry) => void;
   onOpen: (entry: ArrangeEntry) => void;
@@ -46,10 +47,21 @@ export function ArrangeList({ entries, workspaceName, agentName, onSendNow, onCa
               ].filter(Boolean).join(' · ');
               return (
                 <li key={entry.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0">
-                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="truncate text-body-medium text-text-primary" title={entry.title}>{entry.title}</span>
-                    <span className="truncate text-caption-1-regular text-text-tertiary">{meta}</span>
-                  </div>
+                  {onSelect ? (
+                    <button
+                      type="button"
+                      onClick={() => onSelect(entry)}
+                      className="-mx-2 flex min-w-0 flex-1 cursor-pointer flex-col gap-0.5 rounded-lg px-2 py-1 text-start outline-none transition-colors duration-150 hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                    >
+                      <span className="truncate text-body-medium text-text-primary" title={entry.title}>{entry.title}</span>
+                      <span className="truncate text-caption-1-regular text-text-tertiary">{meta}</span>
+                    </button>
+                  ) : (
+                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span className="truncate text-body-medium text-text-primary" title={entry.title}>{entry.title}</span>
+                      <span className="truncate text-caption-1-regular text-text-tertiary">{meta}</span>
+                    </div>
+                  )}
                   <div className={cx('flex shrink-0 flex-col items-end gap-0.5 text-end', entry.interrupted ? 'text-text-error-primary' : 'text-text-secondary')}>
                     <span className="text-body-2-medium">{Number.isFinite(at) ? formatResetInstant(at) : ''}</span>
                     <span className="text-caption-1-regular">

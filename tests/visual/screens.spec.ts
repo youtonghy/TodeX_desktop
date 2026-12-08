@@ -425,6 +425,68 @@ for (const theme of ['light', 'dark'] as Theme[]) {
       await expect(page).toHaveScreenshot(`schedule-auto-draft-${theme}.png`, { mask: volatile(page) });
     });
 
+    test('schedule page: edit waiting task details', async ({ page, openDemo }) => {
+      await openDemo(theme);
+      await page.getByRole('button', { name: '安排', exact: true }).click();
+      const firstWaiting = page.locator('[data-schedule-item^="task:"]').first();
+      await firstWaiting.click();
+      const dialog = page.getByRole('dialog', { name: '夜间备份告警接入飞书' });
+      await expect(dialog).toBeVisible();
+      const promptBox = dialog.getByRole('textbox', { name: '提示词' });
+      await expect(promptBox).toHaveValue('任务：夜间备份告警接入飞书\n截止日期：2026-10-19');
+      await dialog.getByRole('button', { name: /Agent/ }).click();
+      await page.getByRole('option', { name: 'Codex CLI' }).click();
+      await promptBox.fill('巡检夜间备份日志并发送飞书告警');
+      await page.mouse.move(0, 0);
+      await settle(page);
+      await expect(page).toHaveScreenshot(`schedule-detail-waiting-${theme}.png`, { mask: volatile(page) });
+      await dialog.getByRole('button', { name: '保存', exact: true }).click();
+      await expect(dialog).toBeHidden();
+      await expect(firstWaiting).toContainText('Codex CLI');
+    });
+
+    test('schedule page: edit scheduled conversation details', async ({ page, openDemo }) => {
+      await openDemo(theme);
+      await page.getByRole('button', { name: '安排', exact: true }).click();
+      await showMorning(page);
+      const from = await page.locator('[data-schedule-item^="task:"]').first().boundingBox();
+      const day = await page.locator('[data-schedule-day="1"]').boundingBox();
+      if (!from || !day) throw new Error('schedule board not laid out');
+      await page.mouse.move(from.x + 20, from.y + 10);
+      await page.mouse.down();
+      await page.mouse.move(day.x + 30, day.y + 21 * 32 + 8 + 16, { steps: 8 });
+      await page.mouse.up();
+      await page.getByLabel('通知', { exact: true }).getByRole('button', { name: '关闭通知' }).click();
+      const scheduledCard = page.locator('[data-schedule-day="1"] [data-schedule-item^="conv:"]').first();
+      await expect(scheduledCard).toBeVisible();
+      await scheduledCard.click();
+      const dialog = page.getByRole('dialog', { name: '夜间备份告警接入飞书' });
+      await expect(dialog).toBeVisible();
+      const promptBox = dialog.getByRole('textbox', { name: '提示词' });
+      await expect(promptBox).toHaveValue('任务：夜间备份告警接入飞书\n截止日期：2026-10-19');
+      await page.mouse.move(0, 0);
+      await settle(page);
+      await expect(page).toHaveScreenshot(`schedule-detail-scheduled-${theme}.png`, { mask: volatile(page) });
+      await promptBox.fill('更新后的夜间备份告警指令');
+      await dialog.getByRole('button', { name: '保存', exact: true }).click();
+      await expect(dialog).toBeHidden();
+      await scheduledCard.click();
+      await expect(page.getByRole('dialog', { name: '夜间备份告警接入飞书' }).getByRole('textbox', { name: '提示词' }))
+        .toHaveValue('更新后的夜间备份告警指令');
+    });
+
+    test('plan start conversation allows agent switching', async ({ page, openDemo }) => {
+      await openDemo(theme);
+      await page.getByRole('button', { name: '计划', exact: true }).click();
+      await page.getByRole('button', { name: '开始对话' }).first().click();
+      await expect(page.getByRole('textbox', { name: '消息输入' })).toContainText('任务：');
+      const agentButton = page.getByRole('button', { name: /选择 Agent/ });
+      await expect(agentButton).toBeEnabled();
+      await agentButton.click();
+      await page.getByRole('option', { name: 'Codex CLI' }).click();
+      await expect(agentButton).toContainText('Codex CLI');
+    });
+
     test('profile page', async ({ page, openDemo }) => {
       await openDemo(theme);
       await page.getByRole('button', { name: '个人主页' }).click();

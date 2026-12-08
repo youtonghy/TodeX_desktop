@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { backendWallClockToIso, type KanbanTimeZone } from '@todex/protocol/todex';
 import { DAY_MINUTES, SCHEDULE_STEP } from '@/components/application/schedule-week/schedule-week-layout';
 import type { ConversationRecord } from './helpers';
-import { kanbanTaskCanStartConversation, kanbanTaskConversationIds, type KanbanTask } from './kanbanTasks';
+import { kanbanTaskConversationIds, type KanbanTask } from './kanbanTasks';
 
 /** The Schedule page: Plan tasks placed on a calendar of the next seven days,
  * where each placed task becomes a scheduled conversation
@@ -99,7 +99,9 @@ export type ArrangeEntry = {
   /** The Plan task behind it, if any. */
   task?: KanbanTask;
   conversation?: ConversationRecord;
-  /** Provider id of the conversation that runs it. */
+  /** True when a waiting task already holds a local unscheduled draft conversation. */
+  isDraft?: boolean;
+  /** Provider id of the conversation that runs it (or the default for waiting tasks). */
   provider?: string;
   /** ISO instant it is sent at; absent while waiting. */
   at?: string;
@@ -115,6 +117,10 @@ export type ArrangeInput = {
   /** Whether a conversation belongs to the backend in view (private ones never do). */
   conversationInView: (conversation: ConversationRecord) => boolean;
   zone: KanbanTimeZone;
+  /** Default agent provider when dragging an unlinked waiting task. */
+  defaultProvider?: string;
+  /** Whether a conversation has sent/received messages or started a turn. */
+  hasConversationHistory?: (conversationId: string) => boolean;
 };
 
 function compareTasks(a: KanbanTask, b: KanbanTask): number {
@@ -123,20 +129,69 @@ function compareTasks(a: KanbanTask, b: KanbanTask): number {
     || a.id.localeCompare(b.id);
 }
 
-/** Waiting: planned tasks that can start a conversation and have no
- * schedule. Scheduled: every scheduled conversation in view (with its task's
- * title when one holds it), and legacy kanban schedules still pending. */
-export function arrangeEntries({ tasks, conversations, taskInView, conversationInView, zone }: ArrangeInput) {
+/** Waiting: planned tasks without subtasks that can start a conversation or
+ * currently hold only a local unstarted, unscheduled draft conversation.
+ * Scheduled: every scheduled conversation in view (with its task's title when
+ * one holds it), and legacy kanban schedules still pending. */
+export function arrangeEntries({
+  tasks,
+  conversations,
+  taskInView,
+  conversationInView,
+  zone,
+  defaultProvider,
+  hasConversationHistory,
+}: ArrangeInput) {
   const live = tasks.filter((task) => !task.deletedAt);
   const taskOfConversation = new Map<string, KanbanTask>();
   for (const task of live) for (const id of kanbanTaskConversationIds(task)) taskOfConversation.set(id, task);
 
-  const waiting: ArrangeEntry[] = live
-    .filter((task) => task.status === 'planned' && taskInView(task)
-      && task.schedule?.status !== 'pending'
-      && kanbanTaskCanStartConversation(task, live))
-    .sort(compareTasks)
-    .map((task) => ({ id: `task:${task.id}`, kind: 'task', title: task.title, workspaceId: task.workspaceId, task }));
+  const conversationById = new Map<string, ConversationRecord>();
+  for (const conversation of conversations) {
+    conversationById.set(conversation.id, conversation);
+    if (conversation.v2ConversationId) conversationById.set(conversation.v2ConversationId, conversation);
+  }
+  const parents = new Set(live.map((task) => task.parentId).filter((id): id is string => Boolean(id)));
+
+  const waiting: ArrangeEntry[] = [];
+  for (const task of live.filter((item) => item.status === 'planned' && taskInView(item) && item.schedule?.status !== 'pending' && !parents.has(item.id)).sort(compareTasks)) {
+    const linkedIds = kanbanTaskConversationIds(task);
+    if (linkedIds.length === 0) {
+      waiting.push({
+        id: `task:${task.id}`,
+        kind: 'task',
+        title: task.title,
+        workspaceId: task.workspaceId,
+        task,
+        ...(defaultProvider ? { provider: defaultProvider } : {}),
+      });
+      continue;
+    }
+    if (linkedIds.length === 1) {
+      const draft = conversationById.get(linkedIds[0]);
+      if (
+        draft
+        && !draft.v2ConversationId
+        && !draft.schedule
+        && !draft.archived
+        && !draft.ephemeral
+        && !draft.preview?.trim()
+        && conversationInView(draft)
+        && !(hasConversationHistory?.(draft.id))
+      ) {
+        waiting.push({
+          id: `task:${task.id}`,
+          kind: 'task',
+          title: task.title,
+          workspaceId: task.workspaceId,
+          task,
+          conversation: draft,
+          isDraft: true,
+          ...(draft.provider ? { provider: draft.provider } : defaultProvider ? { provider: defaultProvider } : {}),
+        });
+      }
+    }
+  }
 
   const scheduled: ArrangeEntry[] = [];
   for (const conversation of conversations) {

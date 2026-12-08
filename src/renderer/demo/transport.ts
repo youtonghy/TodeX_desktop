@@ -1524,20 +1524,83 @@ class DemoSocket implements SecureSocket {
       const journal = journals.get(String(payload.conversationId));
       if (journal?.manifest.schedule) {
         const items = demoQueues.get(journal.manifest.id) ?? [];
-        demoQueues.set(journal.manifest.id, [...items, {
+        const content = Array.isArray(payload.content)
+          ? payload.content.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && !Array.isArray(item))
+          : [];
+        const skills = Array.isArray(payload.skills)
+          ? payload.skills.flatMap((entry) => {
+            if (!entry || typeof entry !== 'object') return [];
+            const item = entry as Record<string, unknown>;
+            const resourceId = typeof item.resourceId === 'string' ? item.resourceId : '';
+            const name = typeof item.name === 'string' && item.name ? item.name : resourceId;
+            return resourceId ? [{ resourceId, name }] : [];
+          })
+          : [];
+        const item: DemoQueuedItem = {
           id: String(payload.itemId ?? crypto.randomUUID()),
           text: String(payload.text ?? ''),
           status: 'queued',
           queuedAt: new Date().toISOString(),
-          contentCount: Array.isArray(payload.content) ? payload.content.length : 0,
-          skills: [],
-        }]);
+          content,
+          skills,
+        };
+        const nextItems = payload.front === true ? [item, ...items] : [...items, item];
+        demoQueues.set(journal.manifest.id, nextItems);
         const queue = demoQueueSnapshot(journal);
         appendDemoEvent(journal, '', 'followups.updated', queue);
         result = { conversationId: journal.manifest.id, status: 'queued', queue };
       } else if (journal) {
         playCannedTurn(journal, String(payload.text ?? ''), smartRun(payload));
         result = { conversationId: journal.manifest.id, status: 'started' };
+      }
+    } else if (message.type === 'conversation.queue.list') {
+      const journal = journals.get(String(payload.conversationId));
+      if (journal) result = { conversationId: journal.manifest.id, queue: demoQueueSnapshot(journal) };
+    } else if (message.type === 'conversation.queue.remove') {
+      const journal = journals.get(String(payload.conversationId));
+      if (journal) {
+        const itemId = String(payload.itemId ?? '');
+        demoQueues.set(journal.manifest.id, (demoQueues.get(journal.manifest.id) ?? []).filter((item) => item.id !== itemId));
+        const queue = demoQueueSnapshot(journal);
+        appendDemoEvent(journal, '', 'followups.updated', queue);
+        result = { conversationId: journal.manifest.id, queue };
+      }
+    } else if (message.type === 'conversation.queue.take') {
+      const journal = journals.get(String(payload.conversationId));
+      if (journal) {
+        const itemId = String(payload.itemId ?? '');
+        const items = demoQueues.get(journal.manifest.id) ?? [];
+        const taken = items.find((item) => item.id === itemId);
+        if (taken) {
+          demoQueues.set(journal.manifest.id, items.filter((item) => item.id !== itemId));
+          const queue = demoQueueSnapshot(journal);
+          appendDemoEvent(journal, '', 'followups.updated', queue);
+          result = {
+            conversationId: journal.manifest.id,
+            itemId: taken.id,
+            item: { id: taken.id, text: taken.text, content: taken.content, skills: taken.skills },
+            queue,
+          };
+        }
+      }
+    } else if (message.type === 'conversation.queue.clear') {
+      const journal = journals.get(String(payload.conversationId));
+      if (journal) {
+        demoQueues.delete(journal.manifest.id);
+        const queue = demoQueueSnapshot(journal);
+        appendDemoEvent(journal, '', 'followups.updated', queue);
+        result = { conversationId: journal.manifest.id, queue };
+      }
+    } else if (message.type === 'conversation.queue.resume') {
+      const journal = journals.get(String(payload.conversationId));
+      if (journal) {
+        delete journal.manifest.schedule;
+        const items = demoQueues.get(journal.manifest.id) ?? [];
+        demoQueues.delete(journal.manifest.id);
+        const queue = demoQueueSnapshot(journal);
+        appendDemoEvent(journal, '', 'followups.updated', queue);
+        if (items[0]?.text) playCannedTurn(journal, items[0].text, {});
+        result = { conversationId: journal.manifest.id, queue };
       }
     } else if (message.type === 'conversation.rollback') {
       const journal = journals.get(String(payload.conversationId));
@@ -1684,12 +1747,28 @@ const demoRuns = new Map<string, DemoRun>();
 /** The demo backend runs in the screenshots' zone (`FIXED_NOW` is +08:00). */
 const DEMO_TIME_ZONE = { name: 'Asia/Shanghai', offsetMinutes: 480 };
 
+type DemoQueuedItem = {
+  id: string;
+  text: string;
+  status: string;
+  queuedAt: string;
+  content: Record<string, unknown>[];
+  skills: Array<{ resourceId: string; name: string }>;
+};
+
 /** Messages the demo daemon holds for a scheduled conversation, by id. */
-const demoQueues = new Map<string, Array<Record<string, unknown>>>();
+const demoQueues = new Map<string, DemoQueuedItem[]>();
 
 /** The `followups.updated` snapshot of a demo conversation's queue. */
 function demoQueueSnapshot(journal: Journal): Record<string, unknown> {
-  const items = demoQueues.get(journal.manifest.id) ?? [];
+  const items = (demoQueues.get(journal.manifest.id) ?? []).map((item) => ({
+    id: item.id,
+    text: item.text,
+    status: item.status,
+    queuedAt: item.queuedAt,
+    contentCount: item.content.length,
+    skills: item.skills.map((skill) => skill.name || skill.resourceId),
+  }));
   const schedule = journal.manifest.schedule;
   return { items, paused: Boolean(schedule), pauseReason: schedule ? 'scheduled' : '', pauseMessage: '', resumeAt: schedule?.at ?? '' };
 }

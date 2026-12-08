@@ -489,6 +489,34 @@ export function replaceKanbanTaskConversation(id: string, from: string, to: stri
   }));
 }
 
+/** Upgrades a local conversation id to its materialized backend id across all tasks. */
+export function replaceKanbanTaskConversationById(from: string, to: string): void {
+  if (!from || !to || from === to) return;
+  let changed = false;
+  const next = tasks.map((task) => {
+    if (task.deletedAt) return task;
+    const ids = kanbanTaskConversationIds(task);
+    if (!ids.includes(from)) return task;
+    changed = true;
+    return withConversations(task, [...new Set(ids.map((item) => (item === from ? to : item)))]);
+  });
+  if (changed) commit(next);
+}
+
+/** Detaches a conversation id (e.g. a discarded empty local draft) from any task holding it. */
+export function detachKanbanConversation(conversationId: string): void {
+  if (!conversationId) return;
+  let changed = false;
+  const next = tasks.map((task) => {
+    if (task.deletedAt) return task;
+    const ids = kanbanTaskConversationIds(task);
+    if (!ids.includes(conversationId)) return task;
+    changed = true;
+    return withConversations(task, ids.filter((item) => item !== conversationId));
+  });
+  if (changed) commit(next);
+}
+
 export function setKanbanTaskConversations(id: string, conversationIds: string[]): void {
   const unique = [...new Set(conversationIds.filter(Boolean))];
   commit(tasks.map((task) => {

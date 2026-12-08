@@ -27,14 +27,17 @@ import {
   attachKanbanTask,
   configureKanbanRouting,
   configureKanbanSync,
+  detachKanbanConversation,
   detachKanbanTask,
   getKanbanTasks,
   kanbanTaskCanStartConversation,
+  kanbanTaskConversationIds,
   kanbanTaskDraftText,
-  replaceKanbanTaskConversation,
+  replaceKanbanTaskConversationById,
   syncKanbanTasksFromBackend,
   type KanbanTask,
 } from './kanbanTasks';
+import { resolveScheduleAgentConfig, type ScheduleAgentConfig, type ScheduleWorkMode } from './scheduleConfig';
 import { t } from '../i18n';
 import { toast } from '../components/ui/toast-store';
 import { piExtensionPlainText } from '../components/piExtensionPresentation';
@@ -53,7 +56,7 @@ import {
   type AgentBrowserFrame,
 } from '@todex/protocol/agentDesktop';
 import type { AgentCallSession } from '@todex/protocol/agentCalling';
-import { parseFollowUpQueue, type ConversationRuntime, type ExtensionEditorRequest, type FollowUpQueueState } from '@todex/protocol/conversationRuntime';
+import { parseFollowUpQueue, parseTakenFollowUp, type ConversationRuntime, type ExtensionEditorRequest, type FollowUpQueueState, type TakenFollowUp } from '@todex/protocol/conversationRuntime';
 import { conversationRollbackFrame, conversationScheduleFrame, followUpQueueFrame } from '@todex/protocol/conversationCommands';
 import { conversationTranscriptMarkdown, fetchConversationTranscriptTail, transcriptEntries } from '@todex/protocol/conversationExport';
 import { canonicalConversationEventType, type CheckpointPreview, type ConversationEvent, type ConversationTurnsPage, type RollbackMode, type RollbackResult } from '@todex/protocol/v2';
@@ -1209,7 +1212,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
   }, [v2Conversations]);
 
   const queueV2FollowUpRef = useRef<(conversationId: string, item: QueuedChatSubmission) => Promise<'queued' | 'started' | false>>(async () => false);
-  const refreshFollowUpQueueRef = useRef<(conversationId: string) => Promise<void>>(async () => undefined);
+  const refreshFollowUpQueueRef = useRef<(conversationId: string) => Promise<FollowUpQueueState | null>>(async () => null);
   const editFollowUpQueueRef = useRef<(conversationId: string, operation: 'remove' | 'clear' | 'resume' | 'pause', itemId?: string) => Promise<boolean>>(async () => false);
   const flushHeldFollowUpsRef = useRef<(conversationId: string) => Promise<void>>(async () => undefined);
 
@@ -5842,6 +5845,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       .filter((item) => item.id !== activeConversationId && !isConversationPinned(item.id) && isUnusedConversation(item))
       .map((item) => item.id));
     if (unusedIds.size === 0) return;
+    for (const id of unusedIds) detachKanbanConversation(id);
     setConversations((current) => current.filter((item) => !unusedIds.has(item.id)));
     const withoutUnused = <T,>(current: Record<string, T>): Record<string, T> =>
       Object.fromEntries(Object.entries(current).filter(([id]) => !unusedIds.has(id)));
@@ -6573,6 +6577,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
           )),
         ];
         setConversations(replaceConversation);
+        replaceKanbanTaskConversationById(conversationId, created.id);
         if (backendConnectionId) {
           setV2ConversationsByBackend((current) => ({
             ...current,
@@ -7019,15 +7024,22 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
 
   /** Reads the backend queue into the runtime: the loaded window may not
    * hold its latest `followups.updated`. */
-  const refreshFollowUpQueue = useCallback(async (conversationId: string) => {
+  const refreshFollowUpQueue = useCallback(async (conversationId: string): Promise<FollowUpQueueState | null> => {
     const conversation = stores.conversations.get().find((item) => item.id === conversationId);
     const v2Id = conversation?.v2ConversationId;
-    if (!conversation || !v2Id || !hasBackendQueue(providersForConversation(conversation), conversation)) return;
+    if (!conversation || !v2Id || !hasBackendQueue(providersForConversation(conversation), conversation)) return null;
     try {
-      const result = await sendProtocolCommand({ id: createRequestId('queue-list'), ...followUpQueueFrame('list', v2Id) });
-      conversationRecoveryRef.current?.adoptFollowUpQueue(v2Id, parseFollowUpQueue(result.queue));
+      const result = await sendProtocolCommand(
+        { id: createRequestId('queue-list'), ...followUpQueueFrame('list', v2Id) },
+        undefined,
+        backendIdForConversation(conversationId),
+      );
+      const queue = parseFollowUpQueue(result.queue);
+      conversationRecoveryRef.current?.adoptFollowUpQueue(v2Id, queue);
+      return queue;
     } catch (error) {
       setLastError(error instanceof Error ? error.message : t('sess.requestFailed', { method: 'conversation.queue.list' }));
+      return null;
     }
   }, [sendProtocolCommand, setLastError]);
 
@@ -7161,28 +7173,178 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     return true;
   }, [addFollowUp, composerAttachments, ensureConversationAgent, getConversationContext, materializeV2Conversation, rememberMentionReferences, scheduleConversation, selectedSkills, setConversationAttachments, setConversationChatDraft, setConversationComposerSelection, setConversationSelectedSkills, setLastError, thinkingConversations, stores]);
 
-  /** Schedules a Plan task without opening it (the Schedule page): a fresh
-   * conversation in its workspace takes the task's draft as its message,
-   * held until `at` (ISO instant), with the workspace's default agent and
-   * modes. Resolves whether it was scheduled. A refusal before the
-   * conversation reached the backend leaves the task as it was. */
-  const scheduleTaskAt = useCallback(async (task: KanbanTask, at: string): Promise<boolean> => {
-    if (!kanbanTaskCanStartConversation(task, getKanbanTasks())) return false;
-    const created = createConversation(task.workspaceId, { title: task.title, fresh: true, select: false });
+  /** Whether a conversation already holds real message or turn history
+   * (distinct from metadata/queue events that advance `lastSequence`). */
+  const hasConversationHistory = useCallback((conversationId: string): boolean => {
+    const conversation = stores.conversations.get().find((item) => item.id === conversationId);
+    if (!conversation) return false;
+    if (conversation.preview?.trim() || turnIdsRef.current[conversation.id] || thinkingConversationsRef.current[conversation.id] === true) {
+      return true;
+    }
+    return stores.timeline.get().some(
+      (entry) => entry.conversationId === conversation.id && (entry.kind === 'outgoing' || entry.kind === 'incoming'),
+    );
+  }, [stores]);
+
+  /** Resolves the current default Agent and model capabilities for scheduling on
+   * `backendConnectionId` (preferring the active conversation on that backend). */
+  const resolveDefaultScheduleConfig = useCallback((
+    backendConnectionId: string,
+    workspaceId?: string,
+    providerOverride?: ProviderKind,
+  ): ScheduleAgentConfig | null => {
+    const resolvedBackend = backendConnectionId || activeBackendConnectionIdRef.current;
+    const providers = v2ProvidersByBackendRef.current[resolvedBackend] ?? v2ProvidersRef.current;
+    return resolveScheduleAgentConfig({
+      backendConnectionId: resolvedBackend,
+      workspaceId,
+      providerOverride,
+      providers,
+      conversations: stores.conversations.get(),
+      activeConversationId: activeConversationRef.current,
+      workspaceBackendOf: (wsId) => stores.workspaces.get().find((item) => item.id === wsId)?.backendConnectionId ?? activeBackendConnectionIdRef.current,
+      modelsOf: (provider) => providerModelsFor(resolvedBackend, provider),
+      preferenceOf: (provider) => providerModelPreferencesRef.current[providerModelPreferenceKey(resolvedBackend, provider)],
+    });
+  }, [providerModelsFor, stores]);
+
+  /** Updates an existing unstarted local draft linked to `task`, or creates a
+   * fresh unmaterialized local draft carrying `config` and `prompt`. */
+  const prepareTaskDraft = useCallback((
+    task: KanbanTask,
+    config: ScheduleAgentConfig & { prompt: string; open?: boolean },
+  ): ConversationRecord | null => {
+    const allTasks = getKanbanTasks();
+    const linkedIds = kanbanTaskConversationIds(task);
+    const existing = linkedIds.length === 1
+      ? stores.conversations.get().find((item) => item.id === linkedIds[0])
+      : undefined;
+    const isReusableLocalDraft = Boolean(
+      existing
+      && !existing.v2ConversationId
+      && !existing.schedule
+      && !existing.archived
+      && !isPrivateConversation(existing)
+      && !hasConversationHistory(existing.id),
+    );
+    const target = isReusableLocalDraft
+      ? existing!
+      : kanbanTaskCanStartConversation(task, allTasks)
+        ? createConversation(task.workspaceId, {
+            title: task.title,
+            provider: config.provider,
+            providerProfile: config.providerProfile,
+            fresh: true,
+            select: Boolean(config.open),
+          })
+        : null;
+    if (!target) return null;
+
+    const patch: Partial<ConversationRecord> = {
+      provider: config.provider,
+      providerProfile: config.providerProfile,
+      model: config.model || undefined,
+      reasoningEffort: config.reasoningEffort ?? null,
+      permissionMode: config.permissionMode,
+      mode: config.mode,
+      updatedAt: Date.now(),
+    };
+    const nextRecord: ConversationRecord = { ...target, ...patch };
+    setConversations((current) => current.map((item) => item.id === target.id ? nextRecord : item));
+    if (!isReusableLocalDraft) attachKanbanTask(task.id, target.id);
+    setConversationChatDraft(target.id, config.prompt);
+    if (config.open) {
+      selectConversation(task.workspaceId, target.id);
+    }
+    return nextRecord;
+  }, [createConversation, hasConversationHistory, selectConversation, setConversationChatDraft, stores]);
+
+  /** Schedules a Plan task without opening it (the Schedule page): uses an
+   * existing unstarted local draft if present, or creates a fresh conversation
+   * with the resolved default agent/capabilities and task draft. Resolves
+   * whether it was scheduled. */
+  const scheduleTaskAt = useCallback(async (
+    task: KanbanTask,
+    at: string,
+    options?: { conversationId?: string; config?: Partial<ScheduleAgentConfig>; prompt?: string },
+  ): Promise<boolean> => {
+    const allTasks = getKanbanTasks();
+    const candidateId = options?.conversationId
+      ?? (kanbanTaskConversationIds(task).length === 1 ? kanbanTaskConversationIds(task)[0] : undefined);
+    const existingDraft = candidateId
+      ? stores.conversations.get().find((item) => (
+          item.id === candidateId
+          && !item.v2ConversationId
+          && !item.schedule
+          && !item.archived
+          && !isPrivateConversation(item)
+          && !hasConversationHistory(item.id)
+        ))
+      : undefined;
+
+    if (existingDraft) {
+      if (options?.config) {
+        const patch: Partial<ConversationRecord> = {
+          ...(options.config.provider !== undefined ? { provider: options.config.provider } : {}),
+          ...(options.config.providerProfile !== undefined ? { providerProfile: options.config.providerProfile } : {}),
+          ...('model' in options.config ? { model: options.config.model || undefined } : {}),
+          ...('reasoningEffort' in options.config ? { reasoningEffort: options.config.reasoningEffort ?? null } : {}),
+          ...(options.config.permissionMode !== undefined ? { permissionMode: options.config.permissionMode } : {}),
+          ...(options.config.mode !== undefined ? { mode: options.config.mode } : {}),
+          updatedAt: Date.now(),
+        };
+        setConversations((current) => current.map((item) => item.id === existingDraft.id ? { ...item, ...patch } : item));
+      }
+      const currentDraft = (stores.chatDrafts.get()[existingDraft.id] ?? '').trim();
+      const hasContent = Boolean(
+        currentDraft
+        || composerAttachmentsRef.current[existingDraft.id]?.length
+        || selectedSkillsRef.current[existingDraft.id]?.length,
+      );
+      if (options?.prompt !== undefined) {
+        setConversationChatDraft(existingDraft.id, options.prompt);
+      } else if (!hasContent) {
+        setConversationChatDraft(existingDraft.id, kanbanTaskDraftText(task));
+      }
+      const scheduled = await scheduleChat(existingDraft.id, at);
+      const record = stores.conversations.get().find((item) => item.id === existingDraft.id);
+      if (record?.v2ConversationId) replaceKanbanTaskConversationById(existingDraft.id, record.v2ConversationId);
+      return scheduled;
+    }
+
+    if (!kanbanTaskCanStartConversation(task, allTasks)) return false;
+    const workspace = stores.workspaces.get().find((item) => item.id === task.workspaceId);
+    const backendId = task.backendConnectionId || workspace?.backendConnectionId || activeBackendConnectionIdRef.current;
+    const defaults = resolveDefaultScheduleConfig(backendId, task.workspaceId);
+    const created = createConversation(task.workspaceId, {
+      title: task.title,
+      provider: options?.config?.provider ?? defaults?.provider,
+      providerProfile: options?.config?.providerProfile ?? defaults?.providerProfile,
+      fresh: true,
+      select: false,
+    });
     if (!created) return false;
+    const patch: Partial<ConversationRecord> = {
+      model: (options?.config && 'model' in options.config ? options.config.model : defaults?.model) || undefined,
+      reasoningEffort: (options?.config && 'reasoningEffort' in options.config ? options.config.reasoningEffort : defaults?.reasoningEffort) ?? null,
+      ...(options?.config?.permissionMode ?? defaults?.permissionMode ? { permissionMode: options?.config?.permissionMode ?? defaults?.permissionMode } : {}),
+      mode: options?.config?.mode ?? defaults?.mode ?? 'implement',
+    };
+    setConversations((current) => current.map((item) => item.id === created.id ? { ...item, ...patch } : item));
     attachKanbanTask(task.id, created.id);
-    setConversationChatDraft(created.id, kanbanTaskDraftText(task));
+    setConversationChatDraft(created.id, options?.prompt ?? kanbanTaskDraftText(task));
     const scheduled = await scheduleChat(created.id, at);
     const record = stores.conversations.get().find((item) => item.id === created.id);
-    if (record?.v2ConversationId) replaceKanbanTaskConversation(task.id, created.id, record.v2ConversationId);
+    if (record?.v2ConversationId) replaceKanbanTaskConversationById(created.id, record.v2ConversationId);
     else if (!scheduled) {
       // Nothing reached the backend: the task waits again, and the unused
-      // draft is recycled by the next new conversation.
+      // draft is removed cleanly.
       detachKanbanTask(task.id, created.id);
       setConversationChatDraft(created.id, '');
+      setConversations((current) => current.filter((item) => item.id !== created.id));
     }
     return scheduled;
-  }, [createConversation, scheduleChat, setConversationChatDraft, stores]);
+  }, [createConversation, hasConversationHistory, resolveDefaultScheduleConfig, scheduleChat, setConversationChatDraft, stores]);
 
   /** A conversation whose composer should open its schedule picker once
    * shown (a kanban task scheduled from the board). */
@@ -7525,6 +7687,175 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     forgetDeletedConversations(children, backendId);
     return { status: 'deleted' };
   }, [forgetDeletedConversations, purgeConversations, removeConversation]);
+
+  /** Updates a scheduled conversation's agent/model/mode settings, schedule
+   * time, and head prompt. Switching agents is allowed when the conversation
+   * has no real turn history yet: a replacement scheduled conversation is
+   * created and verified before deleting the old one. */
+  const updateScheduledConversation = useCallback(async (
+    conversationId: string,
+    update: {
+      provider: ProviderKind;
+      providerProfile?: string;
+      model?: string;
+      reasoningEffort?: string | null;
+      permissionMode?: PermissionMode;
+      mode: ScheduleWorkMode;
+      prompt: string;
+      at?: string;
+      taskId?: string;
+    },
+  ): Promise<{ ok: boolean; conversationId?: string }> => {
+    const context = getConversationContext(conversationId);
+    const conversation = context?.conversation;
+    const workspace = context?.workspace;
+    const v2Id = conversation?.v2ConversationId;
+    if (!context || !conversation || !workspace || !v2Id) return { ok: false };
+    if (isPrivateConversation(conversation)) {
+      setLastError(t('private.scheduleRefused'));
+      return { ok: false };
+    }
+    if (refuseReadOnlyWrite(conversation)) return { ok: false };
+    const nextPrompt = update.prompt.trim();
+    if (!nextPrompt) return { ok: false };
+    const backendId = backendIdForConversation(conversationId);
+    const providers = providersForConversation(conversation);
+    const targetProvider = providers.find((item) => item.id === update.provider && item.available);
+    if (!targetProvider || targetProvider.capabilities.scheduledConversations !== true) {
+      setLastError(t('sess.scheduleNeedsUpgrade'));
+      return { ok: false };
+    }
+    const targetAt = update.at ?? conversation.schedule?.at;
+    if (!targetAt || !(Date.parse(targetAt) > Date.now())) {
+      setLastError(t('kanban.schedulePast'));
+      return { ok: false };
+    }
+
+    if (update.provider !== conversation.provider) {
+      if (hasConversationHistory(conversationId)) {
+        setLastError(t('alert.cannotSwitchAgentBody'));
+        return { ok: false };
+      }
+      const created = createConversation(conversation.workspaceId, {
+        title: conversation.title,
+        provider: update.provider,
+        providerProfile: update.providerProfile && targetProvider.profiles.includes(update.providerProfile)
+          ? update.providerProfile
+          : targetProvider.profiles[0],
+        fresh: true,
+        select: false,
+      });
+      if (!created) return { ok: false };
+      const patch: Partial<ConversationRecord> = {
+        model: update.model || undefined,
+        reasoningEffort: update.reasoningEffort ?? null,
+        permissionMode: update.permissionMode,
+        mode: update.mode,
+      };
+      setConversations((current) => current.map((item) => item.id === created.id ? { ...item, ...patch } : item));
+      setConversationChatDraft(created.id, nextPrompt);
+      const scheduled = await scheduleChat(created.id, targetAt);
+      const newRecord = stores.conversations.get().find((item) => item.id === created.id);
+      if (!scheduled || !newRecord?.v2ConversationId) {
+        setConversationChatDraft(created.id, '');
+        setConversations((current) => current.filter((item) => item.id !== created.id));
+        return { ok: false };
+      }
+      replaceKanbanTaskConversationById(conversation.id, newRecord.v2ConversationId);
+      replaceKanbanTaskConversationById(v2Id, newRecord.v2ConversationId);
+      if (update.taskId) attachKanbanTask(update.taskId, newRecord.v2ConversationId);
+      await deleteConversation(conversationId).catch(() => undefined);
+      return { ok: true, conversationId: newRecord.id };
+    }
+
+    if (refuseClaudeOperation(conversation)) return { ok: false };
+    if (update.at && (update.at !== conversation.schedule?.at || conversation.schedule?.interrupted)) {
+      if (!await scheduleConversation(conversationId, update.at)) return { ok: false };
+    }
+    const permMode = update.permissionMode ?? resolvePermissionMode(conversation, workspace);
+    if (!permMode) {
+      setLastError(t('sess.permissionSelectRequired'));
+      return { ok: false };
+    }
+    const updatedRecord: ConversationRecord = {
+      ...conversation,
+      providerProfile: update.providerProfile ?? conversation.providerProfile,
+      model: update.model || undefined,
+      reasoningEffort: update.reasoningEffort ?? null,
+      permissionMode: permMode,
+      mode: update.mode,
+      updatedAt: Date.now(),
+    };
+    setConversations((current) => current.map((item) => item.id === conversationId ? { ...item, ...updatedRecord, schedule: item.schedule } : item));
+
+    const queue = await refreshFollowUpQueue(conversationId);
+    const first = queue?.items[0];
+    const hadMore = (queue?.items.length ?? 0) > 1;
+    let taken: TakenFollowUp | undefined;
+    if (first) {
+      try {
+        const takeRes = await sendProtocolCommand(
+          { id: createRequestId('queue-take'), ...followUpQueueFrame('take', v2Id, { itemId: first.id }) },
+          undefined,
+          backendId,
+        );
+        taken = parseTakenFollowUp(takeRes.item);
+        if (takeRes.queue !== undefined) conversationRecoveryRef.current?.adoptFollowUpQueue(v2Id, parseFollowUpQueue(takeRes.queue));
+      } catch {
+        const removed = await editFollowUpQueue(conversationId, 'remove', first.id);
+        if (!removed) return { ok: false };
+      }
+    }
+
+    try {
+      const baseFields = v2PromptFields(updatedRecord, workspace, permMode, nextPrompt, [], []);
+      const addPayload: Record<string, unknown> = {
+        ...baseFields,
+        itemId: createRequestId('queued'),
+        ...(taken?.content.length ? { content: taken.content } : {}),
+        ...(taken?.skills.length ? { skills: taken.skills } : {}),
+        ...(hadMore ? { front: true } : {}),
+      };
+      const frame = followUpQueueFrame('add', v2Id, addPayload);
+      await sendProtocolCommand({ id: createRequestId('queue-add'), ...frame }, undefined, backendId);
+      await refreshFollowUpQueue(conversationId);
+      return { ok: true, conversationId };
+    } catch (error) {
+      if (taken) {
+        try {
+          const oldPerm = resolvePermissionMode(conversation, workspace) ?? permMode;
+          const rollbackFields = v2PromptFields(conversation, workspace, oldPerm, taken.text, [], []);
+          const rollbackFrame = followUpQueueFrame('add', v2Id, {
+            ...rollbackFields,
+            itemId: taken.id,
+            ...(taken.content.length ? { content: taken.content } : {}),
+            ...(taken.skills.length ? { skills: taken.skills } : {}),
+            front: true,
+          });
+          await sendProtocolCommand({ id: createRequestId('queue-add'), ...rollbackFrame }, undefined, backendId);
+          await refreshFollowUpQueue(conversationId);
+        } catch { /* ignore rollback error */ }
+      }
+      if (!claudeRegionError(error)) {
+        setLastError(error instanceof Error ? error.message : t('sess.requestFailed', { method: 'conversation.queue.add' }));
+      }
+      return { ok: false };
+    }
+  }, [
+    createConversation,
+    deleteConversation,
+    editFollowUpQueue,
+    getConversationContext,
+    hasConversationHistory,
+    refreshFollowUpQueue,
+    scheduleChat,
+    scheduleConversation,
+    sendProtocolCommand,
+    setConversationChatDraft,
+    setLastError,
+    stores,
+    v2PromptFields,
+  ]);
 
   const capabilityManager = useMemo<CapabilityManager>(() => ({
     createSkill: (provider, input) => mutateCapabilityCatalog(provider, (api, workspace) => api.createSkill(provider, workspace, input)),
@@ -8338,11 +8669,16 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     /** Composer text per conversation right now. Not reactive: render through
      * `useConversationDraft` so typing re-renders only the composer. */
     get chatDrafts() { return stores.chatDrafts.get(); },
+    refreshFollowUpQueue,
     editFollowUpQueue,
     scheduleConversation,
     sendScheduledNow,
     scheduleChat,
     scheduleTaskAt,
+    prepareTaskDraft,
+    updateScheduledConversation,
+    resolveDefaultScheduleConfig,
+    hasConversationHistory,
     composerScheduleRequest,
     requestComposerSchedule: setComposerScheduleRequest,
     composerSendModes,
@@ -8367,6 +8703,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     v2Conversations,
     capabilityCatalogs,
     providerModels,
+    providerModelsByBackend,
     providerCommands,
     getProviderCommandCatalog,
     refreshProviderCommands,
