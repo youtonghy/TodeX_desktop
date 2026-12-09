@@ -195,6 +195,14 @@ class JournalBuilder {
     return this;
   }
 
+  /** A call a subagent made, tagged with its run (`subagentId`). */
+  subagentTool(subagentId: string, toolName: string, args: Record<string, unknown>, result: string) {
+    const toolCallId = `${subagentId}:call${this.events.length}`;
+    this.push('tool.started', { toolCallId, toolName, arguments: args, subagentId }, 2_500);
+    this.push('tool.completed', { toolCallId, toolName, arguments: args, result, isError: false, subagentId }, 4_000);
+    return this;
+  }
+
   /** Ends the turn on `text`; `waitingOn` lists background tasks the agent
    * still waits on afterwards (`background_tasks_pending`). */
   answer(text: string, usage: { model: string; input: number; output: number; cacheRead: number; cacheWrite: number }, waitingOn?: Record<string, unknown>[]) {
@@ -443,6 +451,28 @@ if (typeof location !== 'undefined' && new URLSearchParams(location.search).get(
   demoJournals.push(journal('6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d', lumenWeb, 'antigravity', '梳理结账校验入口', NOW - 5 * MINUTE, (j) => {
     j.user('结账校验的入口在哪里？')
       .answer('校验规则集中在 [schema.ts](file:///home/demo/projects/lumen-web/src/checkout/schema.ts#L12-L40)，接口约定见 [结账 接口.md](file:///home/demo/projects/lumen-api/docs/%E7%BB%93%E8%B4%A6%20%E6%8E%A5%E5%8F%A3.md)。', { model: 'gemini', input: 4_000, output: 300, cacheRead: 0, cacheWrite: 0 });
+  }));
+}
+
+// `?subagents=agy`: agy delegates a review to two subagents whose own calls
+// stream into the turn; the trace folds each subagent's steps into one row.
+if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('subagents') === 'agy') {
+  const metal = 'c5d1c2ec-362e-40d1-a2a0-f713260b44b8';
+  const core = '457f2657-7f5d-4cf3-9712-af0d771142e4';
+  demoJournals.push(journal('3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f', lumenApi, 'antigravity', '审查引擎内存占用', NOW - 5 * MINUTE, (j) => {
+    j.user('审查当前引擎的实现，有没有能节省内存占用的地方？')
+      .tool('invoke_subagent', { Prompt: '审查 siforge-metal 的缓冲区分配', Role: 'Metal Reviewer', TypeName: 'self' }, 'Subagent started.')
+      .event('subagent.started', { subagentId: metal, agentId: metal, title: 'Metal Reviewer', status: 'running' })
+      .subagentTool(metal, 'run_command', { CommandLine: 'cargo bench -p siforge-metal --bench alloc' }, 'alloc/256MiB  time: [41.2 ms 41.6 ms 42.1 ms]')
+      .tool('invoke_subagent', { Prompt: '审查 siforge-core 的张量生命周期', Role: 'Core Reviewer', TypeName: 'self' }, 'Subagent started.')
+      .event('subagent.started', { subagentId: core, agentId: core, status: 'running' })
+      .subagentTool(core, 'view_file', { AbsolutePath: '/Users/demo/lumen-api/crates/siforge-core/src/tensor.rs' }, 'pub struct Tensor { … }')
+      .subagentTool(metal, 'view_file', { AbsolutePath: '/Users/demo/lumen-api/crates/siforge-metal/src/buffer.rs' }, 'pub struct BufferPool { … }')
+      .subagentTool(core, 'grep_search', { Query: 'clone()', SearchPath: '/Users/demo/lumen-api/crates/siforge-core/src' }, '12 results')
+      .tool('run_command', { CommandLine: 'git log --oneline -5' }, 'a1b2c3d perf(metal): reuse staging buffers')
+      .event('subagent.completed', { subagentId: metal, agentId: metal, status: 'completed' })
+      .event('subagent.completed', { subagentId: core, agentId: core, status: 'completed' })
+      .answer('两处可以省内存：`BufferPool` 释放后没有回收 staging 缓冲区；`Tensor` 在算子之间多拷贝了一次中间结果。', { model: 'gemini', input: 21_000, output: 900, cacheRead: 38_000, cacheWrite: 0 });
   }));
 }
 

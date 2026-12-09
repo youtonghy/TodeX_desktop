@@ -172,6 +172,34 @@ export function buildChatRenderItems(entries: readonly TimelineEntry[]): ChatRen
   return items;
 }
 
+/** A folded trace's steps as listed when it opens: the main agent's steps in
+ * order, and each subagent's steps gathered into one item where its first step
+ * appeared. */
+export type ChatProcessStep =
+  | { type: 'step'; entry: TimelineEntry }
+  | { type: 'subagent'; subagentId: string; entries: TimelineEntry[] };
+
+export function foldSubagentSteps(entries: readonly TimelineEntry[]): ChatProcessStep[] {
+  const steps: ChatProcessStep[] = [];
+  const runs = new Map<string, TimelineEntry[]>();
+  for (const entry of entries) {
+    const id = entry.subagentId;
+    if (!id) {
+      steps.push({ type: 'step', entry });
+      continue;
+    }
+    const run = runs.get(id);
+    if (run) {
+      run.push(entry);
+    } else {
+      const started = [entry];
+      runs.set(id, started);
+      steps.push({ type: 'subagent', subagentId: id, entries: started });
+    }
+  }
+  return steps;
+}
+
 /// The execution group that is still live for the running turn. A group the
 /// agent has already replied after is finished — its tools may still run in
 /// the background, but the live status belongs below the newest reply.

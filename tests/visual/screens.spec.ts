@@ -1641,6 +1641,31 @@ for (const theme of ['light', 'dark'] as Theme[]) {
   });
 }
 
+// `subagents=agy`: a subagent's own steps fold into one row per subagent and
+// stay out of the trace's tally, which counts them as agents run.
+for (const theme of ['light', 'dark'] as Theme[]) {
+  test(`subagent steps fold in the trace (${theme})`, async ({ page, openDemo }) => {
+    await openDemo(theme, 'subagents=agy');
+    await page.getByText('lumen-api', { exact: true }).click();
+    await page.getByText('审查引擎内存占用').first().click();
+    const header = page.getByRole('button', { name: '运行 1 条命令 · 运行 2 个代理' });
+    const group = header.locator('xpath=ancestor::section[1]');
+    await expect(header).toBeVisible();
+    await settle(page);
+    await expect(group).toHaveScreenshot(`subagent-trace-folded-${theme}.png`);
+    await header.click();
+    const metal = page.getByRole('button', { name: '子代理 · Metal Reviewer · 2 个工具' });
+    await expect(metal).toBeVisible();
+    await expect(page.getByRole('button', { name: '子代理 · 2 个工具' })).toBeVisible();
+    // The subagent's own calls only show once its row opens.
+    await expect(page.getByText('cargo bench -p siforge-metal --bench alloc')).toHaveCount(0);
+    await metal.click();
+    await expect(page.getByText('cargo bench -p siforge-metal --bench alloc')).toBeVisible();
+    await settle(page);
+    await expect(group).toHaveScreenshot(`subagent-trace-expanded-${theme}.png`);
+  });
+}
+
 // `approval=acp`: what an ACP agent asks to do (command, files, arguments),
 // not just that it asks.
 for (const theme of ['light', 'dark'] as Theme[]) {

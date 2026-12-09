@@ -12,7 +12,7 @@ import { CustomAgentDialog } from '../components/CustomAgentDialog';
 import { RadialMenu, useRadialMenuTrigger, type RadialMenuItem } from '@/components/ui/radial-menu';
 import { useFeatureModes } from '../session/featureToggles';
 import { NoticeToast } from '../components/NoticeToast';
-import { IconArrowDownDoubleLine, IconArrowGoBackLine, IconArrowUpLine, IconAttachment2, IconBarChartBoxLine, IconBrainLine, IconChat3Line, IconCloseLine, IconCodeSSlashLine, IconEditLine, IconGitBranchLine, IconGitMergeLine, IconListCheck2, IconListCheck3, IconRouteLine, IconShieldCheckLine, IconShieldLine, IconSparkling2Line, IconSpeedUpLine, IconSpyLine, IconStopCircleLine, IconStopFill, IconTimerLine, IconUploadCloud2Line } from '@/components/foundations/icons/icons';
+import { IconArrowDownDoubleLine, IconArrowGoBackLine, IconArrowUpLine, IconAttachment2, IconBarChartBoxLine, IconBrainLine, IconChat3Line, IconCloseLine, IconCodeSSlashLine, IconEditLine, IconGitBranchLine, IconGitMergeLine, IconListCheck2, IconListCheck3, IconRobot2Line, IconRouteLine, IconShieldCheckLine, IconShieldLine, IconSparkling2Line, IconSpeedUpLine, IconSpyLine, IconStopCircleLine, IconStopFill, IconTimerLine, IconUploadCloud2Line } from '@/components/foundations/icons/icons';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import type { ComponentProps, Dispatch, KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, SetStateAction } from 'react';
 import { Focusable } from 'react-aria-components';
@@ -35,7 +35,7 @@ import { toast } from '@/components/ui/toast-store';
 import { IconAction } from '@/components/ui/icon-action';
 import { cx } from '@/utils/cx';
 import { baseMarkdownComponents } from '../components/markdownComponents';
-import { providerDisplayName, type AgentPreset, type ProviderKind, type ProviderQuotaSnapshot, type PermissionMode, type SkillCatalogDescriptor } from '@todex/protocol/v2';
+import { providerDisplayName, type AgentPreset, type ProviderKind, type SubagentRun, type ProviderQuotaSnapshot, type PermissionMode, type SkillCatalogDescriptor } from '@todex/protocol/v2';
 import { ConversationPermissionActions, ConversationPromptInput, ConversationRunStatus, PermissionRequestCard, TurnUsageSummary } from '../components/ConversationRunStatus';
 import { CameraLiveView, CameraRequestCard, cameraRequestDetails } from '../components/AgentCamera';
 import { AgentModelNameContext, ComposerMessageText, ReferenceComposer, type ComposerMatch, type ComposerTokenState, type ReferenceComposerHandle } from '../components/ReferenceComposer';
@@ -59,7 +59,7 @@ import { ToolCallCard, type ToolCallState } from '../components/chat/ToolCallCar
 import { PlanReviewCard } from '../components/chat/PlanReviewCard';
 import { ToolElapsed } from '../components/chat/ToolRunStatus';
 import { TurnNavigator, type ChatTurn } from '../components/chat/TurnNavigator';
-import { activeChatProcessId, buildChatRenderItems, isChatTimelineEntry, isChatToolEntry, latestIncomingEntryIds, sortChatEntries } from '../components/conversationTimeline';
+import { activeChatProcessId, buildChatRenderItems, foldSubagentSteps, isChatTimelineEntry, isChatToolEntry, latestIncomingEntryIds, sortChatEntries } from '../components/conversationTimeline';
 import type { ChatRenderItem } from '../components/conversationTimeline';
 import { awaitedBackgroundTasks, type BackgroundTask } from '@todex/protocol/conversationRuntime';
 import { outlineTurns } from '@todex/protocol/turnOutline';
@@ -486,15 +486,32 @@ function runningActionLabel(tool: ToolCardPresentation): string | undefined {
 }
 
 /** A finished run, tallied by what it did ("Edited 2 files · Ran 3 commands").
- * Runs still holding unloaded summary stubs keep the generic title. */
+ * Subagents' own steps count once per subagent, as agents run, not as the
+ * main agent's work. Runs still holding unloaded summary stubs keep the
+ * generic title. */
 function finishedGroupLabel(entries: readonly TimelineEntry[]): string {
   const calls: ToolCardPresentation[] = [];
+  const subagents = new Set<string>();
   for (const entry of entries) {
+    if (entry.subagentId) {
+      subagents.add(entry.subagentId);
+      continue;
+    }
     if (!isChatToolEntry(entry)) continue;
     if (entry.detailStub) return t('chat.workProcess');
     calls.push(toolCardPresentation(entry, false));
   }
   const actions = summarizeToolActions(calls);
+  // The calls that started the subagents usually count them already.
+  const agents = actions.find(({ action }) => action === 'agent');
+  if (subagents.size > (agents?.count ?? 0)) {
+    if (agents) {
+      agents.count = subagents.size;
+    } else {
+      const other = actions.findIndex(({ action }) => action === 'other');
+      actions.splice(other === -1 ? actions.length : other, 0, { action: 'agent', count: subagents.size });
+    }
+  }
   if (!actions.length) return t('chat.workProcess');
   const parts = actions.slice(0, MAX_SUMMARY_ACTIONS).map(({ action, count }) => t(ACTION_DONE_KEYS[action], { count }));
   const rest = actions.slice(MAX_SUMMARY_ACTIONS).reduce((sum, { count }) => sum + count, 0);
@@ -605,6 +622,8 @@ function progressGroupLabel(entries: readonly TimelineEntry[], active: boolean, 
   if (pendingCount > 0) return t('chat.pendingApproval');
   if (!active) return finishedGroupLabel(entries);
   const latest = entries[entries.length - 1];
+  // A subagent's step is not what the main agent is doing.
+  if (latest?.subagentId) return t(ACTION_RUNNING_KEYS.agent);
   if (latest?.category === 'reasoning') return t('chat.thinking');
   if (latest && isChatToolEntry(latest) && !latest.detailStub) {
     return runningActionLabel(toolCardPresentation(latest, true)) ?? t('chat.executing');
@@ -889,6 +908,9 @@ type ChatTimelineItemProps = {
   /** The conversation's agent calls, for rows with Agent Calling tools
    * (others get an empty list, so call updates leave them alone). */
   agentCalls: readonly AgentCallSession[];
+  /** The conversation's subagent runs, for rows folding subagent steps
+   * (others get an empty list). */
+  subagentRuns: readonly SubagentRun[];
   // Excluded from the memo comparison: its members are stable useCallbacks,
   // and the stats AgentMessageActions reads self-correct on the next entry
   // update.
@@ -896,6 +918,30 @@ type ChatTimelineItemProps = {
 };
 
 const NO_AGENT_CALLS: readonly AgentCallSession[] = [];
+const NO_SUBAGENT_RUNS: readonly SubagentRun[] = [];
+
+/** Whether a row folds subagent steps, so it needs the conversation's
+ * subagent runs to name them. */
+function rowHasSubagentSteps(item: ChatRenderItem): boolean {
+  return item.type === 'executionGroup' && item.entries.some((entry) => entry.subagentId);
+}
+
+/** The status of a folded subagent row: its run's when the runtime knows
+ * it, otherwise whether one of its calls still runs. */
+function subagentStepState(run: SubagentRun | undefined, entries: readonly TimelineEntry[], streaming: boolean): ToolCallState {
+  if (run?.status === 'failed') return 'failed';
+  if (run?.status === 'running') return 'running';
+  if (run && run.status !== 'queued') return 'completed';
+  return entries.some((entry) => isChatToolEntry(entry) && !entry.detailStub && toolCardPresentation(entry, streaming).state === 'running')
+    ? 'running' : 'completed';
+}
+
+/** The run's name; the runtime falls back to "Subagent" when it has none. */
+function subagentRunName(run: SubagentRun | undefined): string {
+  const title = run?.title?.trim();
+  if (title && title !== 'Subagent') return title;
+  return run?.agentKind?.trim() || '';
+}
 
 /** Whether a row shows an Agent Calling tool call, so it needs the
  * conversation's agent calls to render. */
@@ -1025,6 +1071,7 @@ const ChatTimelineItem = memo(function ChatTimelineItem({
   setProcessGroupLoad,
   animateEntrance,
   agentCalls,
+  subagentRuns,
   session,
 }: ChatTimelineItemProps) {
   const t = useT();
@@ -1075,6 +1122,38 @@ const ChatTimelineItem = memo(function ChatTimelineItem({
     const foldedElapsed = !groupExpanded && lastEntry && isChatToolEntry(lastEntry)
       && toolCardPresentation(lastEntry, isStreamingGroup, launchesBackgroundTask(lastEntry, backgroundToolIds)).state === 'running'
       ? toolElapsed(lastEntry, true) : undefined;
+    /** One step's content, on the group's guide or inside a subagent's row. */
+    const renderStepBody = (entry: TimelineEntry): ReactNode => {
+      if (!isChatToolEntry(entry)) {
+        // The protocol titles every reasoning row "思考中", even after
+        // the turn ends; only the step still streaming is thinking.
+        const streaming = isStreamingGroup && entry === lastEntry;
+        const label = isThinkingProgressEntry(entry)
+          ? t(streaming ? 'progress.thinking' : 'progress.thought')
+          : entry.title;
+        return (
+          <div className="flex min-w-0 flex-col gap-0.5 py-1">
+            <span className="text-body-regular text-text-secondary">{streaming ? <ShimmerText>{label}</ShimmerText> : label}</span>
+            <p className="max-w-full overflow-x-auto whitespace-pre-wrap wrap-anywhere text-caption-1-regular text-text-tertiary">{entry.subtitle || entry.title}</p>
+          </div>
+        );
+      }
+      const tool = toolCardPresentation(entry, isStreamingGroup, launchesBackgroundTask(entry, backgroundToolIds));
+      const step = toolStepTitle(tool);
+      const callParts = agentCallRowParts(tool, agentCalls, conversationId, session, t('agentCalls.stoppedByUser'));
+      return (
+        <ToolCallCard
+          state={tool.state}
+          meta={<>{callParts.note}{toolElapsed(entry, tool.state === 'running')}</>}
+          action={callParts.action}
+          title={step.title}
+          chips={step.chips}
+          argsText={tool.argsText}
+          output={tool.output}
+          errorText={tool.errorText}
+        />
+      );
+    };
     return (
       <RowEntrance enter={animateEntrance}>
         <ProcessDisclosure
@@ -1112,39 +1191,31 @@ const ChatTimelineItem = memo(function ChatTimelineItem({
             )
           ) : (
             <ProcessSteps>
-              {item.entries.map((entry, index) => {
-                const last = index === lastIndex;
-                if (!isChatToolEntry(entry)) {
-                  // The protocol titles every reasoning row "思考中", even after
-                  // the turn ends; only the step still streaming is thinking.
-                  const streaming = isStreamingGroup && last;
-                  const label = isThinkingProgressEntry(entry)
-                    ? t(streaming ? 'progress.thinking' : 'progress.thought')
-                    : entry.title;
-                  return (
-                    <ProcessStep key={entry.id} last={last}>
-                      <div className="flex min-w-0 flex-col gap-0.5 py-1">
-                        <span className="text-body-regular text-text-secondary">{streaming ? <ShimmerText>{label}</ShimmerText> : label}</span>
-                        <p className="max-w-full overflow-x-auto whitespace-pre-wrap wrap-anywhere text-caption-1-regular text-text-tertiary">{entry.subtitle || entry.title}</p>
-                      </div>
-                    </ProcessStep>
-                  );
+              {foldSubagentSteps(item.entries).map((step, index, steps) => {
+                const last = index === steps.length - 1;
+                if (step.type === 'step') {
+                  return <ProcessStep key={step.entry.id} last={last}>{renderStepBody(step.entry)}</ProcessStep>;
                 }
-                const tool = toolCardPresentation(entry, isStreamingGroup, launchesBackgroundTask(entry, backgroundToolIds));
-                const step = toolStepTitle(tool);
-                const callParts = agentCallRowParts(tool, agentCalls, conversationId, session, t('agentCalls.stoppedByUser'));
+                const run = subagentRuns.find((candidate) => candidate.id === step.subagentId);
+                const name = subagentRunName(run);
+                const count = step.entries.filter(isChatToolEntry).length;
+                const state = subagentStepState(run, step.entries, isStreamingGroup);
                 return (
-                  <ProcessStep key={entry.id} last={last}>
+                  <ProcessStep key={`subagent-${step.subagentId}`} last={last}>
                     <ToolCallCard
-                      state={tool.state}
-                      meta={<>{callParts.note}{toolElapsed(entry, tool.state === 'running')}</>}
-                      action={callParts.action}
-                      title={step.title}
-                      chips={step.chips}
-                      argsText={tool.argsText}
-                      output={tool.output}
-                      errorText={tool.errorText}
-                    />
+                      state={state}
+                      leading={<IconRobot2Line aria-hidden className="size-4 shrink-0 text-foreground-icon-tertiary" />}
+                      title={name ? t('chat.subagentStep.named', { name, count }) : t('chat.subagentStep.unnamed', { count })}
+                      // From the subagent's first step to its latest.
+                      meta={<ToolElapsed startedAt={step.entries[0].firstAt ?? step.entries[0].at} endedAt={step.entries[step.entries.length - 1].at} running={state === 'running'} />}
+                      isExpandable
+                    >
+                      <ProcessSteps className="ms-0">
+                        {step.entries.map((entry, entryIndex) => (
+                          <ProcessStep key={entry.id} last={entryIndex === step.entries.length - 1}>{renderStepBody(entry)}</ProcessStep>
+                        ))}
+                      </ProcessSteps>
+                    </ToolCallCard>
                   </ProcessStep>
                 );
               })}
@@ -1275,7 +1346,8 @@ const ChatTimelineItem = memo(function ChatTimelineItem({
   && prev.markdownComponents === next.markdownComponents
   && prev.onHydrateGroup === next.onHydrateGroup
   && prev.onApprove === next.onApprove
-  && prev.agentCalls === next.agentCalls);
+  && prev.agentCalls === next.agentCalls
+  && prev.subagentRuns === next.subagentRuns);
 
 /** One row that failed to render; the rest of the conversation stays usable. */
 /** The scheduled time on the send-mode chip: the time today, else month and day too. */
@@ -1486,6 +1558,7 @@ export function ChatPanel({ session, conversationId, variant = 'main', focused =
   const items = useMemo(() => buildChatRenderItems(chatEntries), [chatEntries]);
   // Rows with Agent Calling tools, the only ones that read agent calls.
   const agentCallRowKeys = useMemo(() => new Set(items.filter(rowHasAgentCallTool).map(chatRenderItemKey)), [items]);
+  const subagentRowKeys = useMemo(() => new Set(items.filter(rowHasSubagentSteps).map(chatRenderItemKey)), [items]);
   // Loaded user rows plus the prompts of the turn outline whose history is
   // not loaded, so the navigator reaches every turn of the conversation.
   const turnOutline = conversation?.id ? session.turnOutlines?.[conversation.id] : undefined;
@@ -1523,6 +1596,8 @@ export function ChatPanel({ session, conversationId, variant = 'main', focused =
   const runtimeBackgroundTasks = conversationRuntime?.backgroundTasks;
   // Agent calls give their tool rows a stop button.
   const agentCalls = conversationRuntime?.agentCalls ?? NO_AGENT_CALLS;
+  // Subagent runs name the subagent rows folded into a trace.
+  const subagentRuns = conversationRuntime?.subagents ?? NO_SUBAGENT_RUNS;
   const backgroundTasks = useMemo(() => awaitedBackgroundTasks(runtimeBackgroundTasks ?? []), [runtimeBackgroundTasks]);
   const backgroundToolIds = useMemo(() => {
     const ids = backgroundTasks.flatMap(task => task.toolUseId ? [task.toolUseId] : []);
@@ -2549,6 +2624,7 @@ export function ChatPanel({ session, conversationId, variant = 'main', focused =
               setProcessGroupLoad={setProcessGroupLoad}
               animateEntrance={animateEntrance}
               agentCalls={agentCallRowKeys.has(chatRenderItemKey(item)) ? agentCalls : NO_AGENT_CALLS}
+              subagentRuns={subagentRowKeys.has(chatRenderItemKey(item)) ? subagentRuns : NO_SUBAGENT_RUNS}
               session={session}
             />
             </ErrorBoundary>

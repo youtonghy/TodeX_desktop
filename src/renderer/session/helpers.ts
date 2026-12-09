@@ -1052,6 +1052,8 @@ export function extractProtocolError(eventType: string, data: Record<string, unk
 export type TimelineEntry = {
   sentAttachments?: import('./sentAttachments').SentAttachment[];
   id: string;
+  /** The subagent run this step belongs to; unset for the main agent's own. */
+  subagentId?: string;
   kind: 'incoming' | 'outgoing' | 'system';
   title: string;
   subtitle: string;
