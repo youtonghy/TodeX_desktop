@@ -2,9 +2,9 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="src/renderer/assets/brand/t-icon-dark-beige.png" />
+    <source media="(prefers-color-scheme: dark)" srcset="src/renderer/assets/brand/t-icon-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="src/renderer/assets/brand/t-icon-light.png" />
-    <img src="src/renderer/assets/brand/t-icon-dark-beige.png" alt="TodeX" width="120" height="120" />
+    <img src="src/renderer/assets/brand/t-icon-dark.png" alt="TodeX" width="120" height="120" />
   </picture>
 </p>
 

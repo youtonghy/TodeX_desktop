@@ -1,5 +1,5 @@
 import { cx } from '@/utils/cx';
-import darkIcon from '../assets/brand/t-icon-dark-beige.png';
+import darkIcon from '../assets/brand/t-icon-dark.png';
 import lightIcon from '../assets/brand/t-icon-light.png';
 
 // Decorative brand mark: each placement already includes the TodeX name.

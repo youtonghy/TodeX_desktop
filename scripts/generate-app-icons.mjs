@@ -12,7 +12,7 @@ if (process.platform !== 'darwin') {
 
 const projectRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const brandDir = join(projectRoot, 'src/renderer/assets/brand');
-const sourcePath = join(brandDir, 't-icon-dark-beige.png');
+const sourcePath = join(brandDir, 't-icon-dark.png');
 const lightSourcePath = join(brandDir, 't-icon-light.png');
 const source = readFileSync(sourcePath);
 const lightSource = readFileSync(lightSourcePath);

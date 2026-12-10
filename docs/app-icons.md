@@ -2,11 +2,11 @@
 
 两张 1024 × 1024 透明 PNG 是图标源文件，保留用户提供的原始设计与色彩：
 
-| 深色米金 | 浅色 |
+| 深色 | 浅色 |
 | --- | --- |
-| ![TodeX 深色图标](../src/renderer/assets/brand/t-icon-dark-beige.png) | ![TodeX 浅色图标](../src/renderer/assets/brand/t-icon-light.png) |
+| ![TodeX 深色图标](../src/renderer/assets/brand/t-icon-dark.png) | ![TodeX 浅色图标](../src/renderer/assets/brand/t-icon-light.png) |
 
-桌面安装包、窗口及 macOS Dock 固定使用深色米金版。应用界面、网页 favicon 和 README 展示根据对应的明暗主题选择版本；浅色源图不覆盖原生应用图标。
+桌面安装包、窗口及 macOS Dock 固定使用深色版。应用界面、网页 favicon 和 README 展示根据对应的明暗主题选择版本；浅色源图不覆盖原生应用图标。
 
 ## 原生资源
 
