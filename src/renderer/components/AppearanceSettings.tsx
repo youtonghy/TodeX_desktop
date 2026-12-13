@@ -34,6 +34,7 @@ import {
   type SidebarLayout,
   type SidebarPaging,
 } from '../session/sidebarLayout';
+import { setWorkbenchTabAxis, useWorkbenchTabAxis, type WorkbenchTabAxis } from '../session/workbenchTabAxis';
 import { useT, type MessageKey } from '../i18n';
 
 const DEFAULT_FONT_KEY = '__default__';
@@ -85,6 +86,7 @@ export function AppearanceSettings() {
   const iconStyle = useAppIconStyle();
   const sidebarIconMotion = useSidebarIconMotion();
   const sidebarPaging = useSidebarPaging();
+  const workbenchTabAxis = useWorkbenchTabAxis();
   // undefined: not requested yet; null: the platform cannot list fonts.
   const [fonts, setFonts] = useState<string[] | null | undefined>(undefined);
   const defaultLabel = t('settings.fontDefault');
@@ -154,6 +156,19 @@ export function AppearanceSettings() {
           >
             <SegmentedControlItem id="pages">{t('settings.sidebarPagingPages')}</SegmentedControlItem>
             <SegmentedControlItem id="more">{t('settings.sidebarPagingMore')}</SegmentedControlItem>
+          </SegmentedControl>
+        </SettingsRow>
+        <SettingsRow label={t('settings.workbenchTabs')} description={t('settings.workbenchTabsHint')}>
+          <SegmentedControl
+            aria-label={t('settings.workbenchTabs')}
+            selectedKeys={[workbenchTabAxis]}
+            onSelectionChange={(keys) => {
+              const [next] = [...keys] as WorkbenchTabAxis[];
+              if (next) setWorkbenchTabAxis(next);
+            }}
+          >
+            <SegmentedControlItem id="vertical">{t('settings.workbenchTabsVertical')}</SegmentedControlItem>
+            <SegmentedControlItem id="horizontal">{t('settings.workbenchTabsHorizontal')}</SegmentedControlItem>
           </SegmentedControl>
         </SettingsRow>
         <SettingsRow label={t('settings.iconStyle')} description={t('settings.iconStyleHint')}>

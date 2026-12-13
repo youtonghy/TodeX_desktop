@@ -1909,6 +1909,25 @@ test('sidebar: show-more paging setting', async ({ page, openDemo }) => {
   await expect(sidebar).toHaveScreenshot('sidebar-paging-more-light.png', { mask: volatile(page) });
 });
 
+// Settings > Appearance > Workbench tabs moves the right panel's tabs from
+// its side to its top; the panel itself has no toggle.
+test('workbench: horizontal tabs setting', async ({ page, openDemo }) => {
+  await openDemo('light');
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await settingsSection(page, '外观').click();
+  await expect(page.getByRole('radio', { name: '竖排' })).toBeChecked();
+  await page.getByRole('radio', { name: '横向' }).click();
+  await page.getByRole('button', { name: '关闭', exact: true }).click();
+  await page.getByRole('button', { name: '打开右侧面板' }).click();
+  await settle(page);
+  await page.getByRole('button', { name: '新建工作台标签' }).click();
+  await page.getByRole('menuitem', { name: 'Git Diff' }).click();
+  await expect(page.getByText('+++ b/src/checkout/schema.ts')).toBeVisible();
+  await page.mouse.move(0, 0);
+  await settle(page);
+  await expect(page).toHaveScreenshot('workbench-horizontal-tabs-light.png', { mask: volatile(page) });
+});
+
 // Removing a backend no other profile of its daemon takes over lists the
 // workspaces that leave the sidebar with it; confirming drops them.
 test('settings: removing a backend lists the workspaces that go with it', async ({ page, openDemo }) => {

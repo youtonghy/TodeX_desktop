@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes, ComponentType, MouseEvent as ReactMouseEvent, ReactNode, RefObject } from 'react';
-import { IconAppsLine, IconComputerLine, IconCloseLine, IconDeleteBinLine, IconDownload2Line, IconEdit2Line, IconFolderAddLine, IconLinksLine, IconLink, IconServerLine, IconTerminalBoxLine, IconTerminalWindowLine, IconUpload2Line, IconGitBranchLine, IconAddLine, IconArrowLeftDoubleLine, IconArrowRightDoubleLine, IconExternalLinkLine, IconBracesLine, IconFileCodeLine, IconFileLine, IconFilePdf2Line, IconFileSettingsLine, IconFileTextLine, IconFileZipLine, IconImageLine, IconLockLine, IconMarkdownLine, IconFolder3Line, IconFolderOpenLine, IconGlobalLine, IconLayoutColumnLine, IconLayoutRowLine, IconRefreshLine, IconRobot2Line, IconStopCircleLine, IconTeamLine, IconChat3Line } from '@/components/foundations/icons/icons';
+import { IconAppsLine, IconComputerLine, IconCloseLine, IconDeleteBinLine, IconDownload2Line, IconEdit2Line, IconFolderAddLine, IconLinksLine, IconLink, IconServerLine, IconTerminalBoxLine, IconTerminalWindowLine, IconUpload2Line, IconGitBranchLine, IconAddLine, IconArrowLeftDoubleLine, IconArrowRightDoubleLine, IconExternalLinkLine, IconBracesLine, IconFileCodeLine, IconFileLine, IconFilePdf2Line, IconFileSettingsLine, IconFileTextLine, IconFileZipLine, IconImageLine, IconLockLine, IconMarkdownLine, IconFolder3Line, IconFolderOpenLine, IconGlobalLine, IconRefreshLine, IconRobot2Line, IconStopCircleLine, IconTeamLine, IconChat3Line } from '@/components/foundations/icons/icons';
 import { Focusable, Pressable } from 'react-aria-components';
 import type { Key, Selection } from 'react-aria-components';
 import { Badge } from '@/components/base/badges/badge';
@@ -42,6 +42,7 @@ import { isSystemWorkbenchTab, type OpenPanelOptions, type WorkbenchItem, type W
 import { ShortcutHint } from '../components/ShortcutHint';
 import { useAppShortcuts, workbenchTabShortcut, type ShortcutId } from '../lib/shortcuts';
 import { normalizeWorkbenchLayout } from '../session/workbenchLayout';
+import { useWorkbenchTabAxis } from '../session/workbenchTabAxis';
 import { SETTINGS_STORAGE_KEY, attachmentId, backendApi, referenceToken, uniqueReferenceName } from '../session/helpers';
 import { isConflictError } from '@todex/protocol/connectionError';
 import { isLocalTerminalHost, isNotFoundError, type SshExecRun } from '@todex/protocol/ssh';
@@ -128,11 +129,7 @@ const REMOTE_ICONS = {
   files: IconFolder3Line,
 };
 
-type WorkbenchTabAxis = 'horizontal' | 'vertical';
-
 type IconComponent = ComponentType<{ className?: string; 'aria-hidden'?: boolean | 'true' | 'false' }>;
-
-const WORKBENCH_TAB_AXIS_KEY = `${SETTINGS_STORAGE_KEY}.workbenchTabAxis.v1`;
 
 /** `sessionItems` are this app session's session-only tabs for the scope; they
  * follow the stored tabs and may hold the stored active tab. */
@@ -210,7 +207,7 @@ export function WorkbenchPanel({ session, tab, target, onTabChange, scopeKey = s
   const [items, setItems] = useState<WorkbenchItem[]>([]);
   const [activeId, setActiveId] = useState('');
   const [restored, setRestored] = useState(false);
-  const [axis, setAxis] = useState<WorkbenchTabAxis>('vertical');
+  const vertical = useWorkbenchTabAxis() === 'vertical';
   const sshBackendId = sshBackendProp || session.activeBackendConnectionId;
   const sshSettings = session.settingsForBackend(sshBackendId);
   const requestedTargetRef = useRef(target);
@@ -506,29 +503,6 @@ export function WorkbenchPanel({ session, tab, target, onTabChange, scopeKey = s
     return () => { closeRequestRef.current = () => false; };
   }, [closeRequestRef, closeActiveTab]);
 
-  useEffect(() => {
-    let cancelled = false;
-    void platform.store.get(WORKBENCH_TAB_AXIS_KEY)
-      .then((value) => {
-        if (!cancelled && (value === 'horizontal' || value === 'vertical')) setAxis(value);
-      })
-      .catch((reason) => {
-        console.error('Failed to restore workbench tab axis', reason);
-      });
-    return () => { cancelled = true; };
-  }, []);
-
-  const vertical = axis === 'vertical';
-  const axisLabel = vertical ? t('workbench.tabsHorizontal') : t('workbench.tabsVertical');
-  const toggleAxis = () => {
-    const next: WorkbenchTabAxis = vertical ? 'horizontal' : 'vertical';
-    setAxis(next);
-    void platform.store.set(WORKBENCH_TAB_AXIS_KEY, next)
-      .catch((reason) => {
-        console.error('Failed to persist workbench tab axis', reason);
-      });
-  };
-
   const selectTab = (item: WorkbenchItem) => {
     setActiveId(item.id);
     onTabChange(item.type);
@@ -638,16 +612,6 @@ export function WorkbenchPanel({ session, tab, target, onTabChange, scopeKey = s
     </MenuTrigger>
   );
 
-  const axisToggle = (
-    <IconAction
-      icon={vertical ? IconLayoutRowLine : IconLayoutColumnLine}
-      aria-label={axisLabel}
-      tooltip
-      tooltipPlacement={vertical ? 'right' : 'bottom'}
-      onClick={toggleAxis}
-    />
-  );
-
   // Remounts when nothing is selected so the sliding pill does not linger.
   const tabList = items.length ? (
     <PillTabList key={active ? 'tabs' : 'none'} className={vertical ? 'flex-col gap-0.5' : 'gap-1'}>
@@ -669,14 +633,7 @@ export function WorkbenchPanel({ session, tab, target, onTabChange, scopeKey = s
         ) : (
           <div className="flex min-w-0 flex-1 items-center overflow-x-auto py-1">{tabList}</div>
         )}
-        {vertical ? (
-          <div className="flex items-center justify-center py-1.5">{axisToggle}</div>
-        ) : (
-          <>
-            {sshMode ? null : newTabDropdown}
-            {axisToggle}
-          </>
-        )}
+        {vertical || sshMode ? null : newTabDropdown}
       </div>
       <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
         {!active ? (
