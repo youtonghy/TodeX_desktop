@@ -62,6 +62,19 @@ test('a voice recording joins the draft as text and is not sent', async ({ page,
   await expect(composer).toHaveText('请把结账页的错误提示改成行内显示');
 });
 
+test('a recording left behind in another conversation still reaches its own draft', async ({ page, openDemo }) => {
+  await openDemo();
+  const composer = page.getByRole('textbox', { name: '消息输入' });
+  await page.getByRole('button', { name: '语音输入' }).click();
+  await expect(page.getByRole('button', { name: '停止并转写' })).toContainText('0:01');
+  const conversations = page.getByRole('grid', { name: '对话' });
+  await conversations.getByRole('row', { name: '为订单列表加分页' }).click();
+  await expect(page.getByRole('button', { name: '停止并转写' })).toHaveCount(0);
+  await expect(composer).toHaveText('');
+  await conversations.getByRole('row', { name: '重构结账页表单校验' }).click();
+  await expect(composer).toHaveText('把结账页的错误提示改成行内显示');
+});
+
 test('voice input without a speech service leads to its settings', async ({ page, openDemo }) => {
   await openDemo('light', 'voice=off');
   await page.getByRole('button', { name: '语音输入' }).click();

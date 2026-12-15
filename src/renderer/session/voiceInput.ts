@@ -185,8 +185,9 @@ export function useVoiceInput({ target, api, onTranscript }: {
   const stop = useCallback(() => recordingRef.current?.end(true), []);
   const cancel = useCallback(() => recordingRef.current?.end(false), []);
 
-  useEffect(() => () => recordingRef.current?.end(true), [target]);
+  // In this order: an unmount runs both cleanups, and the first one decides.
   useEffect(() => () => recordingRef.current?.end(false), []);
+  useEffect(() => () => recordingRef.current?.end(true), [target]);
 
   return { phase, startedAt, start, stop, cancel };
 }
