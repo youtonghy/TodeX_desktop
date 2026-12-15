@@ -1074,6 +1074,9 @@ test('new workspace: each backend listed once, by its group name', async ({ page
   await settingsSection(page, '后端连接').click();
   await expect(page.locator('[data-backend-id="default-backend"]')).toContainText('MBP');
   await page.keyboard.press('Escape');
+  // While Settings is still closing it covers the sidebar, and Playwright
+  // scrolls the sidebar as it retries the click.
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('complementary').getByRole('button', { name: '新建工作区' }).first().click();
   const dialog = page.getByRole('dialog');
   // It starts on an offered backend, not the active disabled standby.
