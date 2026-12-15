@@ -50,6 +50,7 @@ import { ShortcutHint } from './components/ShortcutHint';
 import { useAppShortcuts, useShortcutHintTracking } from './lib/shortcuts';
 import { useT } from './i18n';
 import type { SettingsSectionRequest } from './screens/SettingsPanel';
+import { VOICE_SETTINGS_EVENT } from './session/voiceInput';
 import { useAppearance } from './lib/appearance';
 import { featureModeOf, useFeatureModes } from './session/featureToggles';
 
@@ -436,6 +437,15 @@ export function App() {
     setSettingsSectionRequest({ section, at: Date.now() });
     setPanel('settings');
   });
+
+  useEffect(() => {
+    const openVoiceSettings = () => {
+      setSettingsSectionRequest({ section: 'voice-input', at: Date.now() });
+      setPanel('settings');
+    };
+    window.addEventListener(VOICE_SETTINGS_EVENT, openVoiceSettings);
+    return () => window.removeEventListener(VOICE_SETTINGS_EVENT, openVoiceSettings);
+  }, [setPanel]);
 
   useEffect(() => {
     const reportStorageFailure = () => toast.danger(t('app.storageQuota'));

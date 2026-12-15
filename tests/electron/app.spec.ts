@@ -34,7 +34,7 @@ async function launch() {
     cwd: root,
     // e.g. `--ozone-platform=wayland` on a Wayland desktop; CI runs under xvfb.
     // The labels below are Chinese; pin the UI language whatever the host's is.
-    args: [...(process.env.TODEX_E2E_ELECTRON_ARGS?.split(' ').filter(Boolean) ?? []), '--lang=zh-CN', '.'],
+    args: [...(process.env.TODEX_E2E_ELECTRON_ARGS?.split(' ').filter(Boolean) ?? []), '--lang=zh-CN', '--use-fake-device-for-media-stream', '.'],
     env: {
       ...process.env,
       LANG: 'zh_CN.UTF-8',
@@ -129,6 +129,24 @@ test('exposes a frozen preload bridge whose calls reach main', async () => {
   expect(bridge.frozen).toBe(true);
   expect(bridge.namespaces).toEqual(expect.arrayContaining(['app', 'dialog', 'secureStore', 'store', 'theme']));
   expect(bridge.windowState).toEqual({ maximized: expect.any(Boolean), fullScreen: false });
+});
+
+test('lets the page record the microphone but never the camera', async () => {
+  // macOS would show its own permission prompt for the real app bundle.
+  test.skip(process.platform === 'darwin', 'needs the macOS microphone prompt answered');
+  const ask = (constraints: MediaStreamConstraints) => page.evaluate(async (wanted) => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia(wanted);
+      const kinds = stream.getTracks().map((track) => track.kind);
+      stream.getTracks().forEach((track) => track.stop());
+      return kinds.join();
+    } catch (error) {
+      return (error as DOMException).name;
+    }
+  }, constraints);
+  expect(await ask({ audio: true })).toBe('audio');
+  expect(await ask({ video: true })).toBe('NotAllowedError');
+  expect(await ask({ audio: true, video: true })).toBe('NotAllowedError');
 });
 
 test('persists renderer store writes in the sandboxed profile', async () => {

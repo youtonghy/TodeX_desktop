@@ -32,7 +32,13 @@ export default defineConfig({
     {
       name: 'visual',
       testDir: './tests/visual',
-      use: { browserName: 'chromium', viewport: { width: 1440, height: 900 }, contextOptions: { reducedMotion: 'reduce' } },
+      use: {
+        browserName: 'chromium',
+        viewport: { width: 1440, height: 900 },
+        contextOptions: { reducedMotion: 'reduce' },
+        // Voice input records Chromium's built-in test tone.
+        launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] },
+      },
     },
     {
       name: 'electron',

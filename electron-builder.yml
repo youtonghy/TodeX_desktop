@@ -28,6 +28,12 @@ publish:
 
 mac:
   icon: build/icon.icns
+  # Voice input: the hardened runtime refuses the microphone without the
+  # audio-input entitlement, and macOS shows this text when it asks.
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  extendInfo:
+    NSMicrophoneUsageDescription: TodeX records your voice only while you use voice input, to turn it into text.
   target:
     - target: dmg
       arch:

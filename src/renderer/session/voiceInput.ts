@@ -1,0 +1,192 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { encodeVoiceWav, VOICE_SAMPLE_RATE } from '@todex/protocol/transcription';
+import type { V2ApiClient } from '@todex/protocol/v2';
+import { toast } from '../components/ui/toast-store';
+import { t } from '../i18n';
+
+/**
+ * Voice input: records the microphone, sends the clip to the backend and
+ * hands back the transcript. The backend calls the speech service the user
+ * picked (Settings → Voice input), so no API key is ever on this device.
+ */
+
+export type VoicePhase = 'idle' | 'starting' | 'recording' | 'transcribing';
+
+/** Opens Settings → Voice input; `App` listens. */
+export const VOICE_SETTINGS_EVENT = 'todex-open-voice-settings';
+
+/** Browsers only offer the microphone to secure pages (HTTPS or localhost). */
+export function voiceInputSupported(): boolean {
+  return typeof MediaRecorder !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function';
+}
+
+/** What goes between `before` and a transcript: a space, except at the start,
+ * after whitespace, and after Chinese or Japanese text or punctuation. */
+export function transcriptSeparator(before: string): '' | ' ' {
+  return !before || /[\s\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u3000-\u303f\uff00-\uffef]$/u.test(before) ? '' : ' ';
+}
+
+type Recording = {
+  phase: 'starting' | 'recording' | 'done';
+  /** Ends the recording; `keep` transcribes it, otherwise it is dropped. */
+  end: (keep: boolean) => void;
+};
+
+/** The recorded clip (whatever container the browser records) as 16 kHz mono WAV. */
+async function clipToWav(clip: Blob, maxDurationMs: number): Promise<Uint8Array> {
+  // Decoding in an offline context also resamples to the context's rate.
+  const audio = await new OfflineAudioContext(1, 1, VOICE_SAMPLE_RATE).decodeAudioData(await clip.arrayBuffer());
+  const samples = new Float32Array(audio.length);
+  for (let channel = 0; channel < audio.numberOfChannels; channel += 1) {
+    const data = audio.getChannelData(channel);
+    for (let index = 0; index < data.length; index += 1) samples[index] += data[index] / audio.numberOfChannels;
+  }
+  return encodeVoiceWav(samples, maxDurationMs);
+}
+
+function startFailure(error: unknown): string {
+  const name = error instanceof DOMException ? error.name : '';
+  if (name === 'NotAllowedError' || name === 'SecurityError') return t('voice.micDenied');
+  if (name === 'NotFoundError') return t('voice.micMissing');
+  return t('voice.micFailed');
+}
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : undefined);
+
+export type VoiceInput = {
+  phase: VoicePhase;
+  /** When the running recording started (`Date.now()`). */
+  startedAt: number;
+  start: () => void;
+  /** Ends the recording and transcribes it. */
+  stop: () => void;
+  /** Ends the recording and throws it away. */
+  cancel: () => void;
+};
+
+/**
+ * One microphone button's recording. `target` names where the text goes (a
+ * conversation): moving to another target ends the recording, and its text
+ * still goes to the target it was started for. Unmounting drops a running
+ * recording, so the microphone is never left on without a visible control.
+ */
+export function useVoiceInput({ target, api, onTranscript }: {
+  target: string;
+  api: () => V2ApiClient;
+  onTranscript: (target: string, text: string) => void;
+}): VoiceInput {
+  const [phase, setPhase] = useState<VoicePhase>('idle');
+  const [startedAt, setStartedAt] = useState(0);
+  const recordingRef = useRef<Recording | null>(null);
+  const callbacks = useRef({ api, onTranscript });
+  callbacks.current = { api, onTranscript };
+
+  const transcribe = useCallback(async (client: V2ApiClient, to: string, wav: Uint8Array): Promise<void> => {
+    try {
+      const { text } = await client.transcribeAudio(wav);
+      if (text) callbacks.current.onTranscript(to, text);
+      else toast.info(t('voice.noSpeech'));
+    } catch (error) {
+      // The clip is kept for a retry: the words are not lost to a busy service.
+      toast.danger(t('voice.failed'), {
+        description: messageOf(error),
+        timeout: 15_000,
+        actionProps: { children: t('voice.retry'), onPress: () => { void transcribe(client, to, wav); } },
+      });
+    }
+  }, []);
+
+  const start = useCallback(() => {
+    if (recordingRef.current) return;
+    const client = callbacks.current.api();
+    let stream: MediaStream | null = null;
+    let recorder: MediaRecorder | null = null;
+    let limit = 0;
+    let keepClip = true;
+    const release = () => {
+      window.clearTimeout(limit);
+      stream?.getTracks().forEach((track) => track.stop());
+    };
+    const recording: Recording = {
+      phase: 'starting',
+      end: (keep) => {
+        if (recording.phase === 'done') return;
+        keepClip = keep && recording.phase === 'recording';
+        recording.phase = 'done';
+        // The recorder's `stop` event carries on from here.
+        if (recorder && recorder.state !== 'inactive') recorder.stop();
+        else finish();
+      },
+    };
+    const finish = () => {
+      recording.phase = 'done';
+      release();
+      if (recordingRef.current === recording) {
+        recordingRef.current = null;
+        setPhase('idle');
+      }
+    };
+    recordingRef.current = recording;
+    setPhase('starting');
+
+    void (async () => {
+      let maxDurationMs: number;
+      try {
+        const settings = await client.getTranscriptionSettings();
+        if (!settings.ready) {
+          finish();
+          toast.info(t('voice.notSetUp'), {
+            description: t('voice.notSetUpHint'),
+            actionProps: { children: t('voice.openSettings'), onPress: () => window.dispatchEvent(new Event(VOICE_SETTINGS_EVENT)) },
+          });
+          return;
+        }
+        maxDurationMs = settings.maxDurationMs;
+      } catch (error) {
+        finish();
+        toast.danger(t('voice.failed'), { description: messageOf(error) });
+        return;
+      }
+      if (recordingRef.current !== recording) return;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+        // Cancelled while the permission prompt was open.
+        if (recordingRef.current !== recording) { release(); return; }
+        recorder = new MediaRecorder(stream);
+        const chunks: Blob[] = [];
+        recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
+        // Also fires on its own when the microphone is unplugged.
+        recorder.onstop = () => {
+          recording.phase = 'done';
+          release();
+          if (!keepClip || !chunks.length) { finish(); return; }
+          setPhase('transcribing');
+          void clipToWav(new Blob(chunks, { type: recorder?.mimeType }), maxDurationMs).then(
+            (wav) => transcribe(client, target, wav),
+            () => { toast.danger(t('voice.recordingUnreadable')); },
+          ).finally(finish);
+        };
+        recorder.start();
+      } catch (error) {
+        finish();
+        toast.danger(startFailure(error), { description: messageOf(error) });
+        return;
+      }
+      recording.phase = 'recording';
+      setStartedAt(Date.now());
+      setPhase('recording');
+      limit = window.setTimeout(() => {
+        toast.info(t('voice.limitReached', { seconds: Math.round(maxDurationMs / 1000) }));
+        recording.end(true);
+      }, maxDurationMs);
+    })();
+  }, [target, transcribe]);
+
+  const stop = useCallback(() => recordingRef.current?.end(true), []);
+  const cancel = useCallback(() => recordingRef.current?.end(false), []);
+
+  useEffect(() => () => recordingRef.current?.end(true), [target]);
+  useEffect(() => () => recordingRef.current?.end(false), []);
+
+  return { phase, startedAt, start, stop, cancel };
+}

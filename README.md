@@ -55,6 +55,7 @@ The sidebar groups workspaces into folders and lists their conversations with li
 - The header shows the agent, Git branch, worktree and the size of the change.
 - Rename, pin, fork (also from any reply), archive and delete conversations.
 - The composer takes images and files by paste or drag and drop, and has three quick menus: `@` references a file, folder, another conversation, a skill, an MCP server, an SSH host or an app for Computer Use; `/` runs the agent's slash commands; `#` suggests skills and MCP servers. A pick becomes an inline chip (Backspace removes it whole, Cmd+Z brings it back); the prompt still carries the same `@path`, `/command` and `#server` text.
+- Voice input: the microphone button turns speech into text in your draft, using OpenAI, Gemini or DeepSeek transcription. Pick the service and enter its API key in Settings → Voice input; the key stays on the backend.
 - Messages you send while the agent is busy wait in a queue. Conversations keep running when you close the window, because the backend runs them, and every paired device sees the same state.
 
 | Light | Dark |

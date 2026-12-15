@@ -52,6 +52,8 @@ import {
   ComposerSelect,
   ComposerSendButton,
 } from '../components/chat/ComposerControls';
+import { VoiceInputButton } from '../components/chat/VoiceInputButton';
+import { transcriptSeparator, useVoiceInput, voiceInputSupported } from '../session/voiceInput';
 import { CopyGlyph, FeedbackButton } from '../components/chat/MessageActions';
 import { RollbackDialog } from '../components/chat/RollbackDialog';
 import { ProcessDisclosure, ProcessStep, ProcessSteps } from '../components/chat/ProcessDisclosure';
@@ -72,6 +74,7 @@ import {
   conversationPermissionCapabilities,
   PERMISSION_MODES,
   attachmentId,
+  backendApi,
   canSwitchConversationAgent,
   inferMimeType,
   isImageMimeType,
@@ -1398,6 +1401,22 @@ export function ChatPanel({ session, conversationId, variant = 'main', focused =
   draftRef.current = draft;
   const conversationIdRef = useRef(conversation?.id);
   conversationIdRef.current = conversation?.id;
+  const voiceBackendId = conversation?.backendConnectionId ?? session.activeBackendConnectionId;
+  const voice = useVoiceInput({
+    target: conversation?.id ?? '',
+    api: () => backendApi(session.settingsForBackend(voiceBackendId)),
+    // The transcript only joins the draft; sending it stays the user's step.
+    onTranscript: (conversationId, text) => {
+      const composer = composerRef.current;
+      if (!composer || conversationIdRef.current !== conversationId) {
+        session.setConversationChatDraft(conversationId, (current) => `${current}${transcriptSeparator(current)}${text}`);
+        return;
+      }
+      // Unfocused, the editor inserts at the end.
+      const caret = composer.caretEdge();
+      composer.insertText(`${!caret || caret.atEnd ? transcriptSeparator(draftRef.current) : ''}${text}`);
+    },
+  });
   // The `@`, `/` or `#` match the composer's menu follows (TokenInput finds it
   // at the caret; chips never take part in a match).
   const [composerMatch, setComposerMatch] = useState<ComposerMatch | null>(null);
@@ -3087,6 +3106,9 @@ export function ChatPanel({ session, conversationId, variant = 'main', focused =
                         </Focusable>
                         <Tooltip placement="top">{`${sendModeLabel} · ${t('sendWheel.clear')}`}</Tooltip>
                       </TooltipTrigger>
+                    ) : null}
+                    {voiceInputSupported() && session.backendLinkStatus[voiceBackendId]?.serverVersion?.transcription ? (
+                      <VoiceInputButton voice={voice} isDisabled={readOnly || executionUnknown} />
                     ) : null}
                     <span ref={sendButtonRef} className="inline-flex">
                     <TooltipTrigger delay={400} isDisabled={sendWheel !== null}>

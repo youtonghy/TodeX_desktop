@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, safeStorage, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, safeStorage, session, shell, systemPreferences } from 'electron';
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -565,12 +565,34 @@ function desktopRequestHeaders(details: Electron.OnBeforeSendHeadersListenerDeta
   return next;
 }
 
+/** macOS asks the user for the microphone once per app; Windows and Linux
+ * leave the decision to their own settings. */
+async function microphoneAllowed(): Promise<boolean> {
+  if (process.platform !== 'darwin') return true;
+  try {
+    return await systemPreferences.askForMediaAccess('microphone');
+  } catch (error) {
+    debugLog('warn', 'permission.microphone_failed', { message: error instanceof Error ? error.message : String(error) });
+    return false;
+  }
+}
+
 /** Default-session policy for the app window (preview tabs use their own
  * partition with everything denied). */
 function installSessionPolicy(): void {
   const defaultSession = session.defaultSession;
   defaultSession.setPermissionRequestHandler((_contents, permission, callback, details) => {
-    const granted = details.isMainFrame && isRendererEntryUrl(details.requestingUrl) && RENDERER_PERMISSIONS.has(permission);
+    const fromEntry = details.isMainFrame && isRendererEntryUrl(details.requestingUrl);
+    // Voice input records the microphone; the camera stays off limits.
+    const mediaTypes = 'mediaTypes' in details ? details.mediaTypes : undefined;
+    if (fromEntry && permission === 'media' && mediaTypes?.length === 1 && mediaTypes[0] === 'audio') {
+      void microphoneAllowed().then((allowed) => {
+        if (!allowed) debugLog('warn', 'permission.denied', { permission: 'microphone', url: details.requestingUrl });
+        callback(allowed);
+      });
+      return;
+    }
+    const granted = fromEntry && RENDERER_PERMISSIONS.has(permission);
     if (!granted) debugLog('warn', 'permission.denied', { permission, url: details.requestingUrl });
     callback(granted);
   });
@@ -581,7 +603,7 @@ function installSessionPolicy(): void {
     const fromEntry = details.requestingUrl
       ? isRendererEntryUrl(details.requestingUrl)
       : isRendererEntryOrigin(requestingOrigin);
-    return fromEntry && RENDERER_PERMISSIONS.has(permission);
+    return fromEntry && (RENDERER_PERMISSIONS.has(permission) || (permission === 'media' && details.mediaType === 'audio'));
   });
   defaultSession.webRequest.onBeforeSendHeaders(
     { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },

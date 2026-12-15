@@ -128,6 +128,9 @@ export type ServerVersion = {
   /** `1` when the backend snapshots the workspace after each turn and can
    * roll it back (TodeX_backend docs/API.md "工作区检查点"). */
   checkpoints?: number;
+  /** `1` when the backend transcribes voice input (TodeX_backend
+   * docs/API.md "语音输入转写"). */
+  transcription?: number;
   /** Where the backend runs; `host` on backends that predate it. */
   deployment: BackendDeployment;
   /** Host ↔ backend folder pairs; empty when the backend publishes none. */

@@ -14,6 +14,7 @@ import type {
 import type { AgentCallingSettings, AgentPreset, ApiKeySummary, ConversationEvent, ConversationManifest, DshPackage, DshPluginList, DshPluginOperation, DshPluginRow, McpCatalog, McpServerCatalogDescriptor, ProviderKind, SkillCatalog, SkillCatalogDescriptor } from '@todex/protocol/v2';
 import { applyMergePatch, setAt, type SettingsObject } from '../lib/cliSettings';
 import { isDevVersion } from '../session/helpers';
+import { TRANSCRIPTION_MASKED_KEY, TRANSCRIPTION_PROVIDERS, type TranscriptionSettingsInput } from '@todex/protocol/transcription';
 import { demoMesh } from './mesh';
 import * as fixtures from './fixtures';
 
@@ -698,6 +699,34 @@ let agentPresets: AgentPreset[] = typeof location !== 'undefined' && new URLSear
     agent: null, model: null, reasoningEffort: null, avatar: null, revision: 1, updatedAt: Date.now() - 5 * 86_400_000 },
 ];
 
+// Voice input: `?voice=off` starts without a speech service.
+const demoVoiceOff = typeof location !== 'undefined' && new URLSearchParams(location.search).get('voice') === 'off';
+let transcription: TranscriptionSettingsInput = {
+  provider: demoVoiceOff ? null : 'openai',
+  language: '',
+  openai: { apiKey: demoVoiceOff ? '' : TRANSCRIPTION_MASKED_KEY, baseUrl: '', model: '' },
+  gemini: { apiKey: '', baseUrl: '', model: '' },
+  deepseek: { apiKey: '', baseUrl: '', model: '' },
+};
+
+/** `/v2/transcription/settings` and `/v2/transcriptions`. */
+function demoTranscriptionRoute(method: string, path: string, request: SecureRequest): SecureResponse | null {
+  if (path === '/v2/transcriptions' && method === 'POST') {
+    const clip = typeof request.body === 'string' ? request.body : decoder.decode(request.body?.slice(0, 16));
+    if (!clip.startsWith('RIFF')) return json({ code: 'INVALID_REQUEST', message: 'the audio must be 16-bit PCM WAV' }, 400);
+    return json({ text: '把结账页的错误提示改成行内显示', provider: transcription.provider, durationMs: 1000 });
+  }
+  if (path !== '/v2/transcription/settings') return null;
+  if (method === 'PUT') {
+    transcription = { ...transcription, ...readBody(request) };
+    for (const id of TRANSCRIPTION_PROVIDERS) {
+      if (transcription[id].apiKey) transcription = { ...transcription, [id]: { ...transcription[id], apiKey: TRANSCRIPTION_MASKED_KEY } };
+    }
+  }
+  const { provider } = transcription;
+  return json({ ...transcription, ready: provider !== null && transcription[provider].apiKey !== '', maxDurationMs: provider === 'deepseek' ? 120_000 : 240_000 });
+}
+
 /** `/v2/agent-presets`, validated like the daemon. */
 function demoAgentPresetsRoute(method: string, path: string, body: Record<string, unknown>): SecureResponse | null {
   const invalid = (message: string) => json({ error: { code: 'INVALID_REQUEST', message } }, 400);
@@ -1019,6 +1048,8 @@ function route(request: SecureRequest): SecureResponse {
   if (settingsFile && method === 'GET') return json(demoCliSettingsDocument(settingsFile));
   const instructionsResponse = demoInstructionsRoute(method, path, readBody(request));
   if (instructionsResponse) return instructionsResponse;
+  const transcriptionResponse = demoTranscriptionRoute(method, path, request);
+  if (transcriptionResponse) return transcriptionResponse;
   const agentPresetResponse = demoAgentPresetsRoute(method, path, readBody(request));
   if (agentPresetResponse) return agentPresetResponse;
   const piPluginsResponse = demoPiPluginsRoute(method, path, readBody(request));
@@ -1086,7 +1117,7 @@ function route(request: SecureRequest): SecureResponse {
       case '/v2/transport-policy':
         return json({ requiredProtocol: 'none' });
       case '/v2/version':
-        return json({ name: 'todex-agentd', version: demoBackendVersion, data_dir: '/home/demo/.todex-agent', workspace_root: fixtures.DEMO_ROOT, scratch_workspace_root: '/home/demo/.todex-agent/workspace', mesh: 1, meshHub: true, checkpoints: 1 });
+        return json({ name: 'todex-agentd', version: demoBackendVersion, data_dir: '/home/demo/.todex-agent', workspace_root: fixtures.DEMO_ROOT, scratch_workspace_root: '/home/demo/.todex-agent/workspace', mesh: 1, meshHub: true, checkpoints: 1, transcription: 1 });
       case '/v2/providers':
         if (demoContainerPrepare()) {
           return json({ providers: fixtures.demoProviders.map(provider => provider.id === 'claude-code'

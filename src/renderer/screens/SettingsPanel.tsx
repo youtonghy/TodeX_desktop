@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
-import { IconApps2Line, IconCodeBoxLine, IconComputerLine, IconGroupLine, IconHistoryLine, IconInformationLine, IconNotification3Line, IconPaletteLine, IconServerLine, IconSettings3Line, IconSparkling2Line, IconTeamLine, IconTerminalBoxLine, IconUserStarLine } from '@/components/foundations/icons/icons';
+import { IconApps2Line, IconCodeBoxLine, IconComputerLine, IconGroupLine, IconHistoryLine, IconInformationLine, IconMic2Line, IconNotification3Line, IconPaletteLine, IconServerLine, IconSettings3Line, IconSparkling2Line, IconTeamLine, IconTerminalBoxLine, IconUserStarLine } from '@/components/foundations/icons/icons';
 import { Button } from '@/components/base/buttons/button';
 import { Select, SelectItem } from '@/components/base/select/select';
 import { Switch } from '@/components/base/switch/switch';
@@ -14,6 +14,7 @@ import { TerminalSettings } from '../components/settings/TerminalSettings';
 import { FeatureSettings } from '../components/FeatureSettings';
 import { SettingsCard, SettingsEntry, SettingsGroup, SettingsRow, SettingsSubpage } from '../components/settings/SettingsRows';
 import { SmartWorkModeSettings } from '../components/settings/SmartWorkModeSettings';
+import { VoiceInputSettings } from '../components/settings/VoiceInputSettings';
 import { SshConnectionSettings } from '../components/settings/SshConnectionSettings';
 import { TodexHistoryCleanup } from '../components/cleanup/TodexHistoryCleanup';
 import type { CliPage } from '../components/cli/CliAgentPage';
@@ -29,7 +30,7 @@ import { HistoryCacheSettings } from '../components/settings/HistoryCacheSetting
 import { slots } from '../platform/slots';
 import { LOCALE_LABELS, SUPPORTED_LOCALES, getLocalePreference, isLocale, setLocalePreference, useT, type LocalePreference } from '../i18n';
 
-export type SettingsSection = 'general' | 'features' | 'appearance' | 'connection' | 'mesh' | 'local-backend' | 'container' | 'cli' | 'ssh' | 'notifications' | 'agent' | 'agent-calling' | 'agent-presets' | 'smart-work-mode' | 'about';
+export type SettingsSection = 'general' | 'features' | 'appearance' | 'connection' | 'mesh' | 'local-backend' | 'container' | 'cli' | 'ssh' | 'notifications' | 'agent' | 'agent-calling' | 'agent-presets' | 'smart-work-mode' | 'voice-input' | 'about';
 /** Show a category on open or while open; `at` makes a repeat request distinct. */
 export type SettingsSectionRequest = { section: SettingsSection; at: number };
 
@@ -127,6 +128,7 @@ export function SettingsPanel({ session, historyRecoverySetup = false, repairPai
       { id: 'agent-calling', label: t('agentCalling.title'), icon: IconTeamLine },
       { id: 'agent-presets', label: t('agentPresets.title'), icon: IconUserStarLine },
       { id: 'smart-work-mode', label: t('smart.title'), icon: IconSparkling2Line },
+      { id: 'voice-input', label: t('voice.title'), icon: IconMic2Line },
     ] },
     { id: 'todex', label: t('settings.groupTodex'), items: [
       { id: 'about', label: t('app.about'), icon: IconInformationLine },
@@ -284,6 +286,10 @@ export function SettingsPanel({ session, historyRecoverySetup = false, repairPai
 
         <SettingsPage {...page('smart-work-mode')}>
           <SmartWorkModeSettings session={session} />
+        </SettingsPage>
+
+        <SettingsPage {...page('voice-input')}>
+          {hostVisited.has('voice-input') ? <VoiceInputSettings session={session} /> : null}
         </SettingsPage>
 
         <SettingsPage {...page('about')}>

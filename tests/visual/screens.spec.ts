@@ -43,6 +43,32 @@ test('each Claude quota opening rechecks the region', async ({ page, openDemo })
   }
 });
 
+test('a voice recording joins the draft as text and is not sent', async ({ page, openDemo }) => {
+  await openDemo();
+  const composer = page.getByRole('textbox', { name: '消息输入' });
+  await composer.fill('请');
+  await page.getByRole('button', { name: '语音输入' }).click();
+  const stop = page.getByRole('button', { name: '停止并转写' });
+  await expect(stop).toContainText('0:01');
+  // The clip the backend gets is WAV whatever the browser recorded.
+  await stop.click();
+  await expect(composer).toHaveText('请把结账页的错误提示改成行内显示');
+  await expect(page.getByRole('button', { name: '语音输入' })).toBeEnabled();
+
+  // A discarded recording leaves the draft alone.
+  await page.getByRole('button', { name: '语音输入' }).click();
+  await page.getByRole('button', { name: '丢弃录音' }).click();
+  await expect(page.getByRole('button', { name: '语音输入' })).toBeEnabled();
+  await expect(composer).toHaveText('请把结账页的错误提示改成行内显示');
+});
+
+test('voice input without a speech service leads to its settings', async ({ page, openDemo }) => {
+  await openDemo('light', 'voice=off');
+  await page.getByRole('button', { name: '语音输入' }).click();
+  await page.getByRole('button', { name: '打开设置' }).click();
+  await expect(page.getByRole('region', { name: '语音输入' })).toContainText('录音会发送给这个服务转写');
+});
+
 const SETTINGS_TABS = {
   功能: 'features',
   外观: 'appearance',
@@ -55,6 +81,7 @@ const SETTINGS_TABS = {
   'Agent 调用': 'agent-calling',
   'Agent 预设': 'agent-presets',
   智能工作模式: 'smart-work-mode',
+  语音输入: 'voice-input',
   关于: 'about',
 };
 
@@ -508,6 +535,14 @@ for (const theme of ['light', 'dark'] as Theme[]) {
       await page.getByRole('region', { name: /^Model usage/ }).scrollIntoViewIfNeeded();
       await settle(page);
       await expect(page).toHaveScreenshot(`profile-model-usage-${theme}.png`, { mask: volatile(page) });
+    });
+
+    test('voice recording in the composer', async ({ page, openDemo }) => {
+      await openDemo(theme);
+      await page.getByRole('button', { name: '语音输入' }).click();
+      await expect(page.getByRole('button', { name: '停止并转写' })).toBeVisible();
+      await page.mouse.move(0, 0);
+      await expect(page).toHaveScreenshot(`voice-recording-${theme}.png`, { mask: [...volatile(page), page.locator('[data-voice-elapsed]')] });
     });
 
     test('agent goal above the composer', async ({ page, openDemo }) => {
