@@ -26,3 +26,9 @@ export function shouldWarmConversation(
   const last = lastSentAt.get(conversationId);
   return last === undefined || now - last >= CONVERSATION_WARM_INTERVAL_MS;
 }
+
+/** Drops the warm throttle for conversations whose resident agent was restarted
+ * so the next warm runs immediately. */
+export function clearWarmThrottle(lastSentAt: Map<string, number>, conversationIds: Iterable<string>): void {
+  for (const id of conversationIds) lastSentAt.delete(id);
+}

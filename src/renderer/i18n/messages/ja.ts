@@ -2824,6 +2824,8 @@ export const ja: Messages = {
   'ap.deleteConfirmAdditive': 'このプロバイダーは {agent} の設定からも削除されます。',
   'ap.unmanagedKeys': '{count} 個のキーはプロバイダーの管理対象外のため、切り替え時に書き込まれなくなりました：{keys}',
   'ap.saved': 'プロバイダーを保存しました',
+  'ap.restarted': '新しい設定を読み込むため {agent} の接続を再起動しました',
+  'ap.restartSkippedBusy': '保存しました。{agent} でタスクが実行中のため、次回実行時に反映されます',
   'ap.edit': '編集',
   'ap.delete': '削除',
   'ap.cancel': 'キャンセル',

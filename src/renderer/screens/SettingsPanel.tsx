@@ -243,7 +243,7 @@ export function SettingsPanel({ session, historyRecoverySetup = false, repairPai
         ) : null))}
 
         <SettingsPage {...page('cli')} viewportRef={cliPanel}>
-          {cliVisited ? <CliManagerPanel session={session} page={cliPage} onPageChange={setCliPage} /> : null}
+          {cliVisited ? <CliManagerPanel session={session} page={cliPage} onPageChange={setCliPage} active={section === 'cli'} /> : null}
         </SettingsPage>
 
         <SettingsPage {...page('ssh')}>

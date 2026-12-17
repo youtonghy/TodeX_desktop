@@ -2824,6 +2824,8 @@ export const en: Messages = {
   'ap.deleteConfirmAdditive': 'The provider is also removed from {agent}’s config.',
   'ap.unmanagedKeys': '{count, plural, one {# key isn’t managed by the provider and is no longer written on switch} other {# keys aren’t managed by the provider and are no longer written on switch}}: {keys}',
   'ap.saved': 'Provider saved',
+  'ap.restarted': 'Restarted {agent} connection to load the updated config',
+  'ap.restartSkippedBusy': 'Saved. {agent} has a running task; changes will apply on the next run',
   'ap.edit': 'Edit',
   'ap.delete': 'Delete',
   'ap.cancel': 'Cancel',

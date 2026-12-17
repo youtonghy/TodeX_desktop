@@ -48,7 +48,7 @@ import { claudeRegionCapability, claudeRegionError, type ClaudeRegionBlock } fro
 import { migrateLegacyFollowUps, restoreQueuedFollowUps, type LegacyAddResult, type LegacyFollowUps, type LegacyQueueTarget } from './queuedFollowUps';
 import { backendRateLimitState } from './sessionRateLimit';
 import { ConversationRecovery, isConversationRuntimeBusy, type ConversationOpenStatus, type EarlierHistoryResult } from './conversationRecovery';
-import { CONVERSATION_WARM_ID_PREFIX, isConversationWarmRequestId, shouldWarmConversation } from './conversationWarm';
+import { clearWarmThrottle, CONVERSATION_WARM_ID_PREFIX, isConversationWarmRequestId, shouldWarmConversation } from './conversationWarm';
 import {
   AGENT_BROWSER_UNWATCH_ID_PREFIX,
   AGENT_BROWSER_WATCH_ID_PREFIX,
@@ -74,9 +74,9 @@ import {
   useState,
   type SetStateAction,
 } from 'react';
-import type { AgentPreset, ConversationReplay, ProviderDescriptor, ProviderKind, PermissionMode, ConversationManifest, PromptContentRef, PromptSkillRef, SkillCatalogDescriptor, ProviderModelDescriptor, ProviderCommandDescriptor, ContextCompactionState, SubagentRun, MemoryEntry } from '@todex/protocol/v2';
+import type { AgentPreset, AgentProviderRestartResult, ConversationReplay, ManagedProviderAgent, ProviderDescriptor, ProviderKind, PermissionMode, ConversationManifest, PromptContentRef, PromptSkillRef, SkillCatalogDescriptor, ProviderModelDescriptor, ProviderCommandDescriptor, ContextCompactionState, SubagentRun, MemoryEntry } from '@todex/protocol/v2';
 import { contextCompactionStatus, parseConversationSchedule } from '@todex/protocol/v2';
-import { CONVERSATION_BACKGROUND_TASKS_STOP, HISTORY_ENCRYPTION_CAPABILITY, normalizeConversationEvent } from '@todex/protocol/v2';
+import { CONVERSATION_BACKGROUND_TASKS_STOP, HISTORY_ENCRYPTION_CAPABILITY, normalizeConversationEvent, PROVIDER_DISPLAY_NAMES } from '@todex/protocol/v2';
 import { verifyTransportPolicy, type SecureSocket } from '@todex/protocol/secureTransport';
 import { TRANSPORT_V2_WS_CLOSE_CODE, TransportCryptoError } from '@todex/protocol/secureChannel';
 import { startSocketVerification, type SocketVerification } from '@todex/protocol/socketVerification';
@@ -588,6 +588,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
   // restart) recovers without re-querying every provider. Results are dropped
   // only when the scope object is replaced, not when an effect re-runs.
   const modelDiscoveryRef = useRef<DiscoveryProgress>(emptyDiscoveryProgress(''));
+  const [modelDiscoveryNonce, setModelDiscoveryNonce] = useState(0);
   const commandDiscoveryRef = useRef<DiscoveryProgress>(emptyDiscoveryProgress(''));
   const capabilityRetryEpochRef = useRef(0);
   // Backends whose own sync just wrote the workspace list: their next save
@@ -2260,7 +2261,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
         }
       }
     }));
-  }, [activeBackendConnectionId, activeWorkspace?.path, connectionEpoch, hydrated, rememberProviderModelSelection, resolveRememberedProviderSelection, settings.deviceSecret, settings.encryptionProtocol, settings.encryptionPublicKey, settings.transportVerified, settings.serverUrl, v2Providers]);
+  }, [activeBackendConnectionId, activeWorkspace?.path, connectionEpoch, hydrated, modelDiscoveryNonce, rememberProviderModelSelection, resolveRememberedProviderSelection, settings.deviceSecret, settings.encryptionProtocol, settings.encryptionPublicKey, settings.transportVerified, settings.serverUrl, v2Providers]);
 
   useEffect(() => {
     if (!hydrated || !activeWorkspace?.path || v2Providers.length === 0) return;
@@ -6637,6 +6638,67 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     } finally { setStoppingProviderRuntimes(current => ({ ...current, [conversationId]: false })); }
   }, [sendProtocolCommand, recoverConversation, setLastError]);
 
+  /** Refreshes discovered models and restarts idle resident connections for
+   * `agent` on `backendId` after leaving its account settings with saved edits. */
+  const refreshAfterAgentProviderChange = useCallback(async (backendId: string, agent: ManagedProviderAgent) => {
+    if (backendId === activeBackendConnectionIdRef.current) {
+      modelDiscoveryRef.current.loaded.delete(agent);
+      setModelDiscoveryNonce((value) => value + 1);
+    }
+    const profile = profileFor(backendId);
+    if (!profile) return;
+    let result: AgentProviderRestartResult | null = null;
+    try {
+      result = await backendApi(profile).restartIdleAgentProvider(agent);
+    } catch (error) {
+      const details = error instanceof ConnectionError ? error.technicalDetails : '';
+      const message = error instanceof Error ? error.message : '';
+      const notFound = details.includes('HTTP 404') || details.includes('NOT_FOUND') || message.includes('404');
+      if (!notFound) {
+        console.warn(`${agent} restart-idle failed`, error);
+        return;
+      }
+      // Older backends without `/restart-idle`: stop the active conversation's
+      // runtime when it is idle and supports `conversation.runtime.stop`.
+      const current = stores.conversations.get().find((item) => item.id === activeConversationRef.current);
+      const currentBackendId = current ? backendIdForConversation(current.id) : '';
+      const descriptor = v2ProvidersByBackendRef.current[backendId]?.find((item) => item.id === agent);
+      const runtime = current?.v2ConversationId ? conversationRecoveryRef.current?.get(current.v2ConversationId) : undefined;
+      const busy = !current || Boolean(runtime && isConversationRuntimeBusy(runtime)) || conversationHasPendingWork(current.id);
+      if (current?.v2ConversationId && currentBackendId === backendId && current.provider === agent && descriptor?.capabilities.runtimeStop && !busy && current.ephemeral !== true) {
+        try {
+          await sendProtocolCommand({
+            id: createRequestId('runtime-stop'),
+            type: 'conversation.runtime.stop',
+            payload: { conversationId: current.v2ConversationId },
+          }, 15_000, backendId);
+          result = { restarted: true, stoppedCount: 1, skippedBusy: false };
+        } catch (stopError) {
+          console.warn(`${agent} fallback runtime.stop failed`, stopError);
+        }
+      }
+    }
+    const matchingV2Ids = stores.conversations.get().flatMap((item) => (
+      item.v2ConversationId && item.provider === agent && backendIdForConversation(item.id) === backendId
+        ? [item.v2ConversationId] : []
+    ));
+    clearWarmThrottle(conversationWarmSentAtRef.current, matchingV2Ids);
+    const active = stores.conversations.get().find((item) => item.id === activeConversationRef.current);
+    const activeV2Id = active?.v2ConversationId;
+    if (active && activeV2Id && active.provider === agent && backendIdForConversation(active.id) === backendId && active.archived !== true && active.ephemeral !== true && (result?.restarted || !result?.skippedBusy)) {
+      const regionBlocked = claudeRegionCapability(active.provider, v2ProvidersByBackendRef.current[backendId]);
+      const runtime = conversationRecoveryRef.current?.get(activeV2Id);
+      const busy = Boolean(runtime && isConversationRuntimeBusy(runtime)) || conversationHasPendingWork(active.id);
+      if (!regionBlocked && !busy) {
+        const sent = sendRawProtocolFrame({ id: createRequestId(CONVERSATION_WARM_ID_PREFIX), type: 'conversation.warm', payload: { conversationId: activeV2Id } }, backendId);
+        if (sent) conversationWarmSentAtRef.current.set(activeV2Id, Date.now());
+      }
+    }
+    const agentName = PROVIDER_DISPLAY_NAMES[agent] ?? agent;
+    if (result?.restarted) toast.success(t('ap.restarted', { agent: agentName }));
+    else if (result?.skippedBusy) toast.info(t('ap.restartSkippedBusy', { agent: agentName }));
+  }, [backendIdForConversation, sendProtocolCommand, sendRawProtocolFrame, stores]);
+
   /** Stops the background tasks a conversation still waits on after its turn
    * ended. The backend journals them as ended, which clears the waiting state. */
   const stopBackgroundTasks = useCallback(async (conversationId: string) => {
@@ -8774,6 +8836,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     handlePluginDraft,
     stoppingProviderRuntimes,
     stopProviderRuntime,
+    refreshAfterAgentProviderChange,
     stoppingBackgroundTasks,
     stopBackgroundTasks,
     setConversationAttachments,

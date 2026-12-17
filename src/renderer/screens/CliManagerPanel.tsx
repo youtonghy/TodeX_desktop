@@ -17,6 +17,7 @@ import {
   type CliVersionInfo,
   type CliVersionStatus,
   type ManagedCliProvider,
+  type ManagedProviderAgent,
 } from '@todex/protocol/v2';
 import { CliAgentPage, cliPageTabs, SharedCapabilitiesPage, type CliPage } from '../components/cli/CliAgentPage';
 import { InstructionPresetsModal } from '../components/cli/InstructionPresetsModal';
@@ -52,10 +53,11 @@ const isImageManaged = (cli: CliVersionInfo) => cli.managedBy === 'image';
  * replaces the list while `page` is set; this component stays mounted across
  * pages so the picked backend is kept.
  */
-export function CliManagerPanel({ session, page = null, onPageChange = () => {} }: {
+export function CliManagerPanel({ session, page = null, onPageChange = () => {}, active = true }: {
   session: TodeXSession;
   page?: CliPage | null;
   onPageChange?: (page: CliPage | null) => void;
+  active?: boolean;
 }) {
   const t = useT();
   const [clis, setClis] = useState<CliVersionInfo[]>([]);
@@ -72,6 +74,20 @@ export function CliManagerPanel({ session, page = null, onPageChange = () => {} 
   const backend = usePanelBackend(session);
   const { settings } = backend;
   const api = useCallback(() => backendApi(settings), [settings.deviceSecret, settings.encryptionProtocol, settings.encryptionPublicKey, settings.transportVerified, settings.serverUrl]);
+  // Track `(backendId, agent)` pairs whose account/model config was saved so we
+  // restart idle resident connections once when the user leaves the page.
+  const pendingAccountRestartsRef = useRef(new Map<string, { backendId: string; agent: ManagedProviderAgent }>());
+  const refreshAfterAccountChangeRef = useRef(session.refreshAfterAgentProviderChange);
+  refreshAfterAccountChangeRef.current = session.refreshAfterAgentProviderChange;
+  const markAccountChanged = useCallback((backendId: string, agent: ManagedProviderAgent) => {
+    pendingAccountRestartsRef.current.set(`${backendId}\0${agent}`, { backendId, agent });
+  }, []);
+  const flushAccountRestarts = useCallback(() => {
+    if (pendingAccountRestartsRef.current.size === 0) return;
+    const pending = [...pendingAccountRestartsRef.current.values()];
+    pendingAccountRestartsRef.current.clear();
+    for (const item of pending) void refreshAfterAccountChangeRef.current(item.backendId, item.agent);
+  }, []);
 
   /** `force` re-queries every CLI's latest release instead of the backend's cache. */
   const refresh = useCallback(async ({ quiet = false, force = false } = {}) => {
@@ -263,11 +279,26 @@ export function CliManagerPanel({ session, page = null, onPageChange = () => {} 
   useEffect(() => {
     if (pageGone) onPageChange(null);
   }, [pageGone]);
+  useEffect(() => {
+    if (!active || !pageCli) flushAccountRestarts();
+  }, [active, pageCli, flushAccountRestarts]);
+  useEffect(() => () => flushAccountRestarts(), [backend.backendId, flushAccountRestarts]);
   const sharedAvailable = backend.providers.some((item) => item.available);
 
   if (page === 'shared') return <SharedCapabilitiesPage session={session} backend={backend} onBack={() => onPageChange(null)} />;
   if (pageCli?.kind === 'managed' && !pageGone) {
-    return <CliAgentPage key={`${backend.backendId}:${pageCli.id}`} session={session} backend={backend} api={api} id={pageCli.id} name={pageCli.name} onBack={() => onPageChange(null)} />;
+    return (
+      <CliAgentPage
+        key={`${backend.backendId}:${pageCli.id}`}
+        session={session}
+        backend={backend}
+        api={api}
+        id={pageCli.id}
+        name={pageCli.name}
+        onBack={() => { flushAccountRestarts(); onPageChange(null); }}
+        onAccountChanged={() => markAccountChanged(backend.backendId, pageCli.id as ManagedProviderAgent)}
+      />
+    );
   }
 
   return (

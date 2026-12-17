@@ -92,7 +92,7 @@ const PI_API_KINDS = [
 ];
 
 /** One agent's provider accounts on the backend picked in CLI management. */
-export function AgentProvidersPanel({ backend, agent }: { backend: PanelBackend; agent: ManagedProviderAgent }) {
+export function AgentProvidersPanel({ backend, agent, onChanged }: { backend: PanelBackend; agent: ManagedProviderAgent; onChanged?: () => void }) {
   const t = useT();
   const [agents, setAgents] = useState<AgentProvidersResponse['agents']>({});
   const [loading, setLoading] = useState(true);
@@ -151,11 +151,16 @@ export function AgentProvidersPanel({ backend, agent }: { backend: PanelBackend;
   };
 
   const activate = (profile: AgentProviderProfile) =>
-    run(`activate:${profile.id}`, () => api().activateAgentProvider(agent, profile.id), 'ap.activated');
+    run(`activate:${profile.id}`, async () => {
+      const next = await api().activateAgentProvider(agent, profile.id);
+      onChanged?.();
+      return next;
+    }, 'ap.activated');
 
   const remove = (profile: AgentProviderProfile) =>
     run(`delete:${profile.id}`, async () => {
       await api().deleteAgentProvider(agent, profile.id);
+      onChanged?.();
       await refresh(true);
     }, 'ap.deleted');
 
@@ -203,6 +208,7 @@ export function AgentProvidersPanel({ backend, agent }: { backend: PanelBackend;
     setEditor(null);
     await run('import', async () => {
       const next = await api().importAgentProviders(agent, transfer);
+      onChanged?.();
       toast.success(t('ap.importedCount', { count: transfer.providers.length }));
       return next;
     });
@@ -237,6 +243,7 @@ export function AgentProvidersPanel({ backend, agent }: { backend: PanelBackend;
           }
         }
         const next = await api().upsertAgentProvider(agent, id, input);
+        onChanged?.();
         setEditor(null);
         return next;
       }, 'ap.saved')}
@@ -262,7 +269,11 @@ export function AgentProvidersPanel({ backend, agent }: { backend: PanelBackend;
               description={t('ap.liveMismatch')}
               actions={(
                 <Button size="small" variant="secondary" disabled={Boolean(busy)}
-                  onClick={() => void run('import-live', () => api().importLiveAgentProvider(agent, 'imported', t('ap.importedName')), 'ap.imported')}>
+                  onClick={() => void run('import-live', async () => {
+                    const next = await api().importLiveAgentProvider(agent, 'imported', t('ap.importedName'));
+                    onChanged?.();
+                    return next;
+                  }, 'ap.imported')}>
                   {t('ap.importLive')}
                 </Button>
               )}

@@ -46,13 +46,14 @@ export function cliPageTabs(backend: PanelBackend, id: ManagedCliProvider): CliP
   return tabs;
 }
 
-export function CliAgentPage({ session, backend, api, id, name, onBack }: {
+export function CliAgentPage({ session, backend, api, id, name, onBack, onAccountChanged }: {
   session: TodeXSession;
   backend: PanelBackend;
   api: () => V2ApiClient;
   id: ManagedCliProvider;
   name: string;
   onBack: () => void;
+  onAccountChanged?: () => void;
 }) {
   const t = useT();
   const tabs = cliPageTabs(backend, id);
@@ -61,7 +62,7 @@ export function CliAgentPage({ session, backend, api, id, name, onBack }: {
   const extraTabs: CliPageExtraTab[] = tabs.flatMap((item): CliPageExtraTab[] => {
     const label = t(TAB_LABELS[item]);
     if (item === 'capabilities' && provider) return [{ id: item, label, render: () => <BackendCapabilities session={session} backend={backend} provider={provider} /> }];
-    if (item === 'accounts') return [{ id: item, label, render: () => <AgentProvidersPanel key={backend.backendId} backend={backend} agent={id as ManagedProviderAgent} /> }];
+    if (item === 'accounts') return [{ id: item, label, render: () => <AgentProvidersPanel key={backend.backendId} backend={backend} agent={id as ManagedProviderAgent} onChanged={onAccountChanged} /> }];
     if (item === 'plugins') return [{ id: item, label, render: () => <OmpPluginsTab key={backend.backendId} api={api} /> }];
     if (item === 'cleanup') return [{ id: item, label, render: () => <NativeHistoryTab key={backend.backendId} backend={backend} provider={id as NativeHistoryProvider} label={name} /> }];
     return [];

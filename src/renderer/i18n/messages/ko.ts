@@ -2824,6 +2824,8 @@ export const ko: Messages = {
   'ap.deleteConfirmAdditive': '이 공급자는 {agent} 설정에서도 제거됩니다.',
   'ap.unmanagedKeys': '{count}개 키는 공급자가 관리하지 않아 더 이상 전환 시 기록되지 않습니다: {keys}',
   'ap.saved': '프로바이더가 저장되었습니다',
+  'ap.restarted': '새 설정을 불러오기 위해 {agent} 연결을 재시작했습니다',
+  'ap.restartSkippedBusy': '저장되었습니다. {agent}에서 작업이 실행 중이므로 다음 실행에 적용됩니다',
   'ap.edit': '편집',
   'ap.delete': '삭제',
   'ap.cancel': '취소',

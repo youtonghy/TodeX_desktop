@@ -1270,6 +1270,9 @@ function route(request: SecureRequest): SecureResponse {
     return json({ uploadId, path: `/tmp/todex/file/${uploadId}/${name}`, name, mimeType: /\.md$/i.test(name) ? 'text/markdown' : 'application/octet-stream', sizeBytes: Number(query.get('offset') ?? 0) + bytes });
   }
   const body = readBody(request);
+  if (method === 'POST' && /^\/v2\/agent-providers\/[^/]+\/restart-idle$/.test(path)) {
+    return json({ restarted: false, stoppedCount: 0, skippedBusy: false });
+  }
   if (path === '/v2/workspaces' && method === 'PUT') {
     if (Array.isArray(body.workspaces)) workspaces = body.workspaces as typeof workspaces;
     return json({ workspaces });

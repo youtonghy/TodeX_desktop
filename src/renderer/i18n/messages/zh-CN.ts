@@ -2824,6 +2824,8 @@ export const zhCN = {
   'ap.deleteConfirmAdditive': '该供应商也会从 {agent} 的配置中移除。',
   'ap.unmanagedKeys': '{count} 个键不由供应商托管，已不再随切换写入：{keys}',
   'ap.saved': '供应商已保存',
+  'ap.restarted': '已重启 {agent} 连接以加载新配置',
+  'ap.restartSkippedBusy': '配置已保存，{agent} 当前有任务正在运行，将在后续任务生效',
   'ap.edit': '编辑',
   'ap.delete': '删除',
   'ap.cancel': '取消',
