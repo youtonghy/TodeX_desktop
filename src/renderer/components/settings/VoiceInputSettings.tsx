@@ -17,7 +17,7 @@ import { getLocale, useT } from '../../i18n';
 import { backendApi } from '../../session/helpers';
 import { usePanelBackend, type PanelBackend } from '../../session/panelBackend';
 import type { TodeXSession } from '../../session/useTodeXSession';
-import { useVoiceInput, voiceInputSupported } from '../../session/voiceInput';
+import { noteVoiceService, useVoiceInput, voiceInputSupported } from '../../session/voiceInput';
 import { VoiceInputButton } from '../chat/VoiceInputButton';
 import { toast } from '../ui/toast-store';
 import { BackendScopeRow } from './BackendScopeRow';
@@ -58,7 +58,11 @@ function BackendVoiceInputSettings({ backend }: { backend: PanelBackend }) {
     let current = true;
     setSettings(undefined);
     api.getTranscriptionSettings().then(
-      (loaded) => { if (current) setSettings(loaded); },
+      (loaded) => {
+        if (!current) return;
+        setSettings(loaded);
+        noteVoiceService(backend.backendId, loaded);
+      },
       (error: unknown) => {
         if (!current) return;
         if (error instanceof ConnectionError && error.httpStatus === 404) setSettings(null);
@@ -66,13 +70,15 @@ function BackendVoiceInputSettings({ backend }: { backend: PanelBackend }) {
       },
     );
     return () => { current = false; };
-  }, [api, t]);
+  }, [api, backend.backendId, t]);
 
   const save = useCallback(async (patch: Partial<TranscriptionSettingsInput>): Promise<boolean> => {
     if (!settings) return false;
     setSaving(true);
     try {
-      setSettings(await api.setTranscriptionSettings({ ...inputOf(settings), ...patch }));
+      const saved = await api.setTranscriptionSettings({ ...inputOf(settings), ...patch });
+      setSettings(saved);
+      noteVoiceService(backend.backendId, saved);
       return true;
     } catch (error) {
       toast.danger(t('voice.saveFailed'), { description: error instanceof Error ? error.message : undefined });
@@ -80,7 +86,7 @@ function BackendVoiceInputSettings({ backend }: { backend: PanelBackend }) {
     } finally {
       setSaving(false);
     }
-  }, [api, settings, t]);
+  }, [api, backend.backendId, settings, t]);
 
   if (settings === null) return <p className="text-body-regular text-text-secondary">{t('voice.unsupported')}</p>;
   const provider = settings?.provider ?? null;
@@ -136,7 +142,7 @@ function BackendVoiceInputSettings({ backend }: { backend: PanelBackend }) {
           onSave={(service) => save({ [provider]: service })}
         />
       ) : null}
-      {settings?.ready ? <VoiceTest key={provider} api={api} /> : null}
+      {settings?.ready ? <VoiceTest key={provider} backendId={backend.backendId} api={api} /> : null}
       {voiceInputSupported() ? null : <p className="px-3 text-body-2-regular text-text-secondary">{t('voice.insecure')}</p>}
     </>
   );
@@ -202,10 +208,10 @@ function ServiceForm({ provider, stored, saving, onSave }: {
 }
 
 /** Records with the saved settings and shows what the service heard. */
-function VoiceTest({ api }: { api: V2ApiClient }) {
+function VoiceTest({ backendId, api }: { backendId: string; api: V2ApiClient }) {
   const t = useT();
   const [heard, setHeard] = useState('');
-  const voice = useVoiceInput({ target: 'settings', api: () => api, onTranscript: (_target, text) => setHeard(text) });
+  const voice = useVoiceInput({ target: 'settings', backendId, api: () => api, onTranscript: (_target, text) => setHeard(text) });
   if (!voiceInputSupported()) return null;
   return (
     <SettingsCard>

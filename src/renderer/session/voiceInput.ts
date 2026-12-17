@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { encodeVoiceWav, VOICE_SAMPLE_RATE } from '@todex/protocol/transcription';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { encodeVoiceWav, VOICE_SAMPLE_RATE, type TranscriptionSettings } from '@todex/protocol/transcription';
 import type { V2ApiClient } from '@todex/protocol/v2';
 import { toast } from '../components/ui/toast-store';
 import { t } from '../i18n';
@@ -18,6 +18,48 @@ export const VOICE_SETTINGS_EVENT = 'todex-open-voice-settings';
 /** Browsers only offer the microphone to secure pages (HTTPS or localhost). */
 export function voiceInputSupported(): boolean {
   return typeof MediaRecorder !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function';
+}
+
+// Whether each backend has a speech service picked, as last read or saved.
+// Shared, so a change in Settings shows in an open composer at once.
+const serviceOn = new Map<string, boolean>();
+const serviceListeners = new Set<() => void>();
+
+function subscribeService(listener: () => void) {
+  serviceListeners.add(listener);
+  return () => { serviceListeners.delete(listener); };
+}
+
+/** Records the settings a backend just returned. */
+export function noteVoiceService(backendId: string, { provider }: TranscriptionSettings) {
+  const on = provider !== null;
+  if (serviceOn.get(backendId) === on) return;
+  serviceOn.set(backendId, on);
+  serviceListeners.forEach((listener) => listener());
+}
+
+/**
+ * Whether the backend has a speech service picked; false until that is known.
+ * Read once the backend is `available`, and again when the window regains
+ * focus, since another client may have changed it.
+ */
+export function useVoiceServiceOn(backendId: string, available: boolean, api: () => V2ApiClient): boolean {
+  const apiRef = useRef(api);
+  apiRef.current = api;
+  useEffect(() => {
+    if (!available) return;
+    const read = () => {
+      apiRef.current().getTranscriptionSettings().then(
+        (settings) => noteVoiceService(backendId, settings),
+        // Keeps the last known answer; the next focus or reconnect reads again.
+        (error: unknown) => console.warn('Could not read the voice input settings', error),
+      );
+    };
+    read();
+    window.addEventListener('focus', read);
+    return () => window.removeEventListener('focus', read);
+  }, [available, backendId]);
+  return useSyncExternalStore(subscribeService, () => available && serviceOn.get(backendId) === true);
 }
 
 /** What goes between `before` and a transcript: a space, except at the start,
@@ -70,8 +112,9 @@ export type VoiceInput = {
  * still goes to the target it was started for. Unmounting drops a running
  * recording, so the microphone is never left on without a visible control.
  */
-export function useVoiceInput({ target, api, onTranscript }: {
+export function useVoiceInput({ target, backendId, api, onTranscript }: {
   target: string;
+  backendId: string;
   api: () => V2ApiClient;
   onTranscript: (target: string, text: string) => void;
 }): VoiceInput {
@@ -133,6 +176,7 @@ export function useVoiceInput({ target, api, onTranscript }: {
       let maxDurationMs: number;
       try {
         const settings = await client.getTranscriptionSettings();
+        noteVoiceService(backendId, settings);
         if (!settings.ready) {
           finish();
           toast.info(t('voice.notSetUp'), {
@@ -180,7 +224,7 @@ export function useVoiceInput({ target, api, onTranscript }: {
         recording.end(true);
       }, maxDurationMs);
     })();
-  }, [target, transcribe]);
+  }, [backendId, target, transcribe]);
 
   const stop = useCallback(() => recordingRef.current?.end(true), []);
   const cancel = useCallback(() => recordingRef.current?.end(false), []);

@@ -53,7 +53,7 @@ import {
   ComposerSendButton,
 } from '../components/chat/ComposerControls';
 import { VoiceInputButton } from '../components/chat/VoiceInputButton';
-import { transcriptSeparator, useVoiceInput, voiceInputSupported } from '../session/voiceInput';
+import { transcriptSeparator, useVoiceInput, useVoiceServiceOn, voiceInputSupported } from '../session/voiceInput';
 import { CopyGlyph, FeedbackButton } from '../components/chat/MessageActions';
 import { RollbackDialog } from '../components/chat/RollbackDialog';
 import { ProcessDisclosure, ProcessStep, ProcessSteps } from '../components/chat/ProcessDisclosure';
@@ -1402,9 +1402,16 @@ export function ChatPanel({ session, conversationId, variant = 'main', focused =
   const conversationIdRef = useRef(conversation?.id);
   conversationIdRef.current = conversation?.id;
   const voiceBackendId = conversation?.backendConnectionId ?? session.activeBackendConnectionId;
+  const voiceApi = () => backendApi(session.settingsForBackend(voiceBackendId));
+  const voiceServiceOn = useVoiceServiceOn(
+    voiceBackendId,
+    voiceInputSupported() && Boolean(session.backendLinkStatus[voiceBackendId]?.serverVersion?.transcription),
+    voiceApi,
+  );
   const voice = useVoiceInput({
     target: conversation?.id ?? '',
-    api: () => backendApi(session.settingsForBackend(voiceBackendId)),
+    backendId: voiceBackendId,
+    api: voiceApi,
     // The transcript only joins the draft; sending it stays the user's step.
     onTranscript: (conversationId, text) => {
       const composer = composerRef.current;
@@ -3107,7 +3114,8 @@ export function ChatPanel({ session, conversationId, variant = 'main', focused =
                         <Tooltip placement="top">{`${sendModeLabel} · ${t('sendWheel.clear')}`}</Tooltip>
                       </TooltipTrigger>
                     ) : null}
-                    {voiceInputSupported() && session.backendLinkStatus[voiceBackendId]?.serverVersion?.transcription ? (
+                    {/* A running recording keeps its controls if the service is turned off meanwhile. */}
+                    {voiceServiceOn || voice.phase !== 'idle' ? (
                       <VoiceInputButton voice={voice} isDisabled={readOnly || executionUnknown} />
                     ) : null}
                     <span ref={sendButtonRef} className="inline-flex">
