@@ -92,7 +92,7 @@ jobs:
     timeout-minutes: 30
     # Baselines are only ever rendered in this image: fonts rasterize
     # differently on other distros. Keep its tag in step with @playwright/test.
-    container: mcr.microsoft.com/playwright:v1.62.1-noble
+    container: mcr.microsoft.com/playwright:v1.66.0-noble
     steps:
       - name: Checkout desktop
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
