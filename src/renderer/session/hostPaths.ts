@@ -11,7 +11,8 @@ import type { PromptLinkRequest, PromptUploadChunkResult } from '@todex/protocol
 export type PathMapper = (path: string, mappings: readonly PathMapping[], options: PathMappingOptions) => string | null;
 
 export type HostPathContext = {
-  /** The backend URL is loopback or IPC: it runs on (or is published to) this machine. */
+  /** The backend runs on (or is published to) this machine: its URL is
+   * loopback or IPC, or, for attachments, it says so (`uploadLink`). */
   loopback: boolean;
   deployment: BackendDeployment;
   pathMappings: readonly PathMapping[];

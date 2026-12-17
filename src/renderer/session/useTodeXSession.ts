@@ -4215,6 +4215,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
         historyEncryption: probe.version.historyEncryption,
         deployment: probe.version.deployment,
         pathMappings: probe.version.pathMappings,
+        uploadLink: probe.version.uploadLink,
       } : null;
       if (!probe.ok || probe.error) {
         const error = probe.error ?? ConnectionError.unreachable('backend probe failed');
@@ -8089,7 +8090,8 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     const local: LocalPromptFile | undefined = hostPath ? {
       hostPath,
       context: {
-        loopback: isLocalBackendUrl(profile.serverUrl),
+        // The backend also recognizes this machine behind its LAN address.
+        loopback: isLocalBackendUrl(profile.serverUrl) || serverVersion?.uploadLink === 1,
         deployment: serverVersion?.deployment ?? 'host',
         pathMappings: serverVersion?.pathMappings ?? [],
         windows: platform.os === 'win32',
