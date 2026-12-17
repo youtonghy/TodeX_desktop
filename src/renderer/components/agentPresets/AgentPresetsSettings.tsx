@@ -152,7 +152,7 @@ export function AgentPresetsSection({ api, providers, workspace, modelCatalog, o
     } catch (error) {
       if (error instanceof ConnectionError && error.httpStatus === 409) {
         await refresh();
-        throw new Error(t('agentPresets.staleRevision'));
+        throw new Error(t('agentPresets.staleRevision'), { cause: error });
       }
       throw error;
     }

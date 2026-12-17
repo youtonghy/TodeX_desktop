@@ -490,7 +490,7 @@ export class ConversationRecovery {
    * failed catch-up (offline) throws with the tail still shown. */
   private async openFromCachedTail(conversationId: string, workspaceId: string, highWater: number, epoch: number): Promise<boolean> {
     if (!this.cachedTails) return false;
-    let tail: ConversationEvent[] | null = null;
+    let tail: ConversationEvent[] | null;
     try {
       tail = await this.cachedTails.read(conversationId);
     } catch {

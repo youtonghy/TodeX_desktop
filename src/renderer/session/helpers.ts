@@ -775,7 +775,7 @@ export function workspaceLinkTarget(href: string | undefined, workspacePath: str
   }
   const pathPart = raw.split(/[?#]/, 1)[0];
   if (!pathPart) return null;
-  let decodedPath = pathPart;
+  let decodedPath: string;
   try {
     decodedPath = decodeURIComponent(pathPart);
   } catch {

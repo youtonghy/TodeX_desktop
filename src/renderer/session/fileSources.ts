@@ -145,7 +145,7 @@ export async function uploadRemoteFile(api: V2ApiClient, connectionId: string, p
       // overwrite; any later failure leaves a truncated remote file instead.
       if (offset === 0) throw reason;
       const detail = reason instanceof Error ? reason.message : String(reason);
-      throw new Error(t('ssh.files.uploadIncomplete', { name: file.name, sent: String(offset), detail }));
+      throw new Error(t('ssh.files.uploadIncomplete', { name: file.name, sent: String(offset), detail }), { cause: reason });
     }
     offset = end;
   } while (offset < file.size);
