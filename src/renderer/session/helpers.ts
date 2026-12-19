@@ -110,6 +110,10 @@ export type ServerVersion = {
   scratch_workspace_root: string;
   /** `1` when the backend serves end-to-end encrypted history. */
   historyEncryption?: number;
+  /** `1` when the backend supports `history.keys.wrapsBatch`. */
+  historyWrapsBatch?: number;
+  /** `1` when the backend pushes `conversation.list.updated` over `/v2/ws`. */
+  listEvents?: number;
   /** Where private conversations' temp folders live: `memory` (tmpfs) or
    * `disk` (no RAM-backed folder; files are deleted with the conversation).
    * Missing on backends without private conversations. */

@@ -172,6 +172,7 @@ export function GitActionsModal({ session, isOpen, onOpenChange }: Props) {
     try {
       if (operation) {
         const result = await runGitWorkspaceOperation(session.settings, repoPath, operation);
+        overview.invalidate(repoPath);
         if (revision !== generation.current) return;
         if (operation.action === 'create-worktree'
           && session.openGitWorktree(operation.path, conversation.id)) {
@@ -203,6 +204,7 @@ export function GitActionsModal({ session, isOpen, onOpenChange }: Props) {
     try {
       if (operation) {
         const result = await runGitWorkspaceOperation(session.settings, repoPath, operation);
+        overview.invalidate(repoPath);
         if (revision !== generation.current) return;
         setOutput(result.output || t('git.operationDone'));
         setConfirming(null);

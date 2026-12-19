@@ -1,4 +1,9 @@
-import { isHistoryEncryptedPayload, type HistoryWireEvent, type HistoryWrapsFetcher } from '@todex/protocol/historyEncryption';
+import {
+  isHistoryEncryptedPayload,
+  type HistoryWireEvent,
+  type HistoryWrapsBatchFetcher,
+  type HistoryWrapsFetcher,
+} from '@todex/protocol/historyEncryption';
 import type { HistoryWrappedKeyJson } from '@todex/protocol/historyCrypto';
 import { platform } from '../platform';
 
@@ -471,6 +476,53 @@ export class HistoryTailCache {
       Object.assign(result, fetched);
       const entries = Object.entries(fetched).map(([kid, wrap]) => ({ key: keyOf(kid), wrap }));
       if (this.enabled && entries.length) void this.store.putWraps(entries).catch((error: unknown) => warn('write wraps', error));
+      return result;
+    };
+  }
+
+  /** Wraps the device's batch wrap fetcher (`history.keys.wrapsBatch`):
+   * cached wraps answer locally, only missing conversations/kids hit the
+   * backend, and newly fetched wraps are persisted for later opens. */
+  wrapsBatchFetcher(backendId: string, fetch: HistoryWrapsBatchFetcher): HistoryWrapsBatchFetcher {
+    return async (request) => {
+      if (!this.enabled) return fetch(request);
+      const keyOf = (conversationId: string, kid: string) => wrapKey(backendId, request.rid, conversationId, kid);
+      const allKeys: string[] = [];
+      for (const item of request.items) {
+        for (const kid of item.kids) allKeys.push(keyOf(item.conversationId, kid));
+      }
+      let stored: Record<string, HistoryWrappedKeyJson> = {};
+      if (allKeys.length) {
+        try {
+          stored = await this.store.getWraps(allKeys);
+        } catch (error) {
+          warn('read wraps batch', error);
+        }
+      }
+      const result: Record<string, Record<string, HistoryWrappedKeyJson>> = {};
+      const missingItems: { conversationId: string; kids: string[] }[] = [];
+      for (const item of request.items) {
+        const found: Record<string, HistoryWrappedKeyJson> = {};
+        const missingKids: string[] = [];
+        for (const kid of item.kids) {
+          const wrap = stored[keyOf(item.conversationId, kid)];
+          if (wrap) found[kid] = wrap;
+          else missingKids.push(kid);
+        }
+        if (Object.keys(found).length) result[item.conversationId] = found;
+        if (missingKids.length) missingItems.push({ conversationId: item.conversationId, kids: missingKids });
+      }
+      if (!missingItems.length) return result;
+      const fetched = await fetch({ items: missingItems, rid: request.rid });
+      const entries: StoredHistoryWrap[] = [];
+      for (const [conversationId, wraps] of Object.entries(fetched)) {
+        const target = result[conversationId] ?? (result[conversationId] = {});
+        for (const [kid, wrap] of Object.entries(wraps)) {
+          target[kid] = wrap;
+          entries.push({ key: keyOf(conversationId, kid), wrap });
+        }
+      }
+      if (this.enabled && entries.length) void this.store.putWraps(entries).catch((error: unknown) => warn('write wraps batch', error));
       return result;
     };
   }

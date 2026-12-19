@@ -5,6 +5,13 @@ import {
   type GitLogCommit, type GitPullRequestSnapshot, type GitStatusSummary, type GitWorkspaceSnapshot,
 } from '../lib/gitWorkspace';
 import { t } from '../i18n';
+import {
+  fetchGitStatusDeduped,
+  getCachedGitOverview,
+  getCachedGitStatus,
+  invalidateGitReadCache,
+  setCachedGitOverview,
+} from './gitReadCache';
 
 import { GIT_LOG_FIRST_READ, GIT_LOG_PAGE_SIZE } from './gitLogPaging';
 
@@ -50,7 +57,9 @@ function message(cause: unknown) {
 /**
  * Read-only data for the Git menu's status tab. Requests run one after another
  * (status, history, branches/worktrees, then the PR, which may wait on GitHub)
- * so opening the menu never takes both backend read slots at once.
+ * so opening the menu never takes both backend read slots at once. Short-TTL
+ * SWR caching avoids redundant refetches on repeated opens while invalidating
+ * immediately on Git write operations.
  */
 export function useGitOverview({ settings, repoPath, enabled }: {
   settings: ConnectionSettings;
@@ -62,21 +71,41 @@ export function useGitOverview({ settings, repoPath, enabled }: {
   const [workspace, setWorkspace] = useState<GitOverviewSection<GitWorkspaceSnapshot>>(idle);
   const [pullRequest, setPullRequest] = useState<GitOverviewSection<GitPullRequestSnapshot>>(idle);
   const [commits, setCommits] = useState<GitOverviewCommits>(idleCommits);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const controllerRef = useRef<AbortController | null>(null);
   const commitsRef = useRef(commits);
   commitsRef.current = commits;
   const loadedIdentity = useRef('');
+
+  const invalidate = useCallback((path = repoPath) => {
+    invalidateGitReadCache(settings, path || undefined);
+    setReloadNonce((value) => value + 1);
+  }, [repoPath, settings]);
 
   useEffect(() => {
     if (!enabled || !repoPath) return;
     const controller = new AbortController();
     controllerRef.current = controller;
     const { signal } = controller;
-    if (loadedIdentity.current !== identity) {
+    const cached = getCachedGitOverview(settings, repoPath);
+    if (cached) {
+      loadedIdentity.current = identity;
+      setStatus({ ...cached.entry.status, loading: false });
+      setCommits({ ...cached.entry.commits, loading: false });
+      setWorkspace({ ...cached.entry.workspace, loading: false });
+      setPullRequest({ ...cached.entry.pullRequest, loading: false });
+      if (cached.fresh) {
+        return () => {
+          controller.abort();
+          if (controllerRef.current === controller) controllerRef.current = null;
+        };
+      }
+    } else if (loadedIdentity.current !== identity) {
       // A different repository or backend: never show the previous one's data.
       loadedIdentity.current = identity;
       setStatus(idle); setWorkspace(idle); setPullRequest(idle); setCommits(idleCommits);
     }
+
     const step = async <T>(read: () => Promise<T>, apply: (result: { data: T } | { error: string; status?: number }) => void) => {
       if (signal.aborted) return null;
       try {
@@ -89,32 +118,73 @@ export function useGitOverview({ settings, repoPath, enabled }: {
       }
     };
     void (async () => {
-      setStatus(current => ({ ...current, loading: true }));
-      const summary = await step(() => readGitStatus(settings, repoPath, signal),
-        result => setStatus('data' in result ? { data: result.data, error: '', loading: false } : { data: null, error: result.error, loading: false }));
+      let nextStatus: GitOverviewSection<GitStatusSummary> = idle;
+      let nextCommits: GitOverviewCommits = idleCommits;
+      let nextWorkspace: GitOverviewSection<GitWorkspaceSnapshot> = idle;
+      let nextPullRequest: GitOverviewSection<GitPullRequestSnapshot> = idle;
+
+      const freshStatus = !cached ? getCachedGitStatus(settings, repoPath) : null;
+      let summary: GitStatusSummary | null;
+      if (freshStatus?.fresh) {
+        summary = freshStatus.data;
+        nextStatus = { data: summary, error: '', loading: false };
+        if (!signal.aborted) setStatus(nextStatus);
+      } else {
+        setStatus(current => ({ ...current, loading: true }));
+        summary = await step(
+          () => fetchGitStatusDeduped(settings, repoPath, (stepSignal) => readGitStatus(settings, repoPath, stepSignal), signal),
+          (result) => {
+            nextStatus = 'data' in result ? { data: result.data, error: '', loading: false } : { data: null, error: result.error, loading: false };
+            setStatus(nextStatus);
+          },
+        );
+      }
+      if (signal.aborted) return;
       if (!summary?.initialized) {
-        if (!signal.aborted) { setWorkspace(idle); setPullRequest(idle); setCommits(idleCommits); }
+        setWorkspace(idle); setPullRequest(idle); setCommits(idleCommits);
+        if (summary) {
+          setCachedGitOverview(settings, repoPath, {
+            status: nextStatus, workspace: idle, pullRequest: idle, commits: idleCommits,
+          });
+        }
         return;
       }
       setCommits(current => ({ ...current, loading: true }));
       await step(() => readGitLog(settings, repoPath, 0, GIT_LOG_FIRST_READ, signal),
-        result => setCommits('data' in result
-          ? { items: result.data.commits, hasMore: result.data.hasMore, error: '', loading: false, unsupported: false }
-          : result.status === 404
-            ? { ...idleCommits, unsupported: true }
-            : { items: [], hasMore: false, error: result.error, loading: false, unsupported: false }));
+        result => {
+          nextCommits = 'data' in result
+            ? { items: result.data.commits, hasMore: result.data.hasMore, error: '', loading: false, unsupported: false }
+            : result.status === 404
+              ? { ...idleCommits, unsupported: true }
+              : { items: [], hasMore: false, error: result.error, loading: false, unsupported: false };
+          setCommits(nextCommits);
+        });
       setWorkspace(current => ({ ...current, loading: true }));
       await step(() => readGitWorkspace(settings, repoPath, signal),
-        result => setWorkspace('data' in result ? { data: result.data, error: '', loading: false } : { data: null, error: result.error, loading: false }));
+        result => {
+          nextWorkspace = 'data' in result ? { data: result.data, error: '', loading: false } : { data: null, error: result.error, loading: false };
+          setWorkspace(nextWorkspace);
+        });
       setPullRequest(current => ({ ...current, loading: true }));
       await step(() => readGitPullRequest(settings, repoPath, signal),
-        result => setPullRequest('data' in result ? { data: result.data, error: '', loading: false } : { data: null, error: result.error, loading: false }));
+        result => {
+          nextPullRequest = 'data' in result ? { data: result.data, error: '', loading: false } : { data: null, error: result.error, loading: false };
+          setPullRequest(nextPullRequest);
+        });
+      if (!signal.aborted && !nextStatus.error && !nextWorkspace.error && !nextPullRequest.error && !nextCommits.error) {
+        setCachedGitOverview(settings, repoPath, {
+          status: nextStatus,
+          commits: nextCommits,
+          workspace: nextWorkspace,
+          pullRequest: nextPullRequest,
+        });
+      }
     })();
     return () => {
       controller.abort();
       if (controllerRef.current === controller) controllerRef.current = null;
     };
-  }, [identity, enabled, repoPath, settings]);
+  }, [identity, enabled, repoPath, settings, reloadNonce]);
 
   /** Loads the next page of older commits; resolves once it has been applied. */
   const loadMoreCommits = useCallback(async () => {
@@ -126,13 +196,18 @@ export function useGitOverview({ settings, repoPath, enabled }: {
     try {
       const page = await retryWhenBusy(() => readGitLog(settings, repoPath, current.items.length, GIT_LOG_PAGE_SIZE, signal), signal);
       if (signal.aborted) return;
-      setCommits(latest => ({ ...latest, items: [...latest.items, ...page.commits], hasMore: page.hasMore, error: '', loading: false }));
+      setCommits(latest => {
+        const nextCommits = { ...latest, items: [...latest.items, ...page.commits], hasMore: page.hasMore, error: '', loading: false };
+        const cached = getCachedGitOverview(settings, repoPath);
+        if (cached) setCachedGitOverview(settings, repoPath, { ...cached.entry, commits: nextCommits });
+        return nextCommits;
+      });
     } catch (cause) {
       if (!signal.aborted) setCommits(latest => ({ ...latest, loading: false, error: message(cause) }));
     }
   }, [settings, repoPath]);
 
-  return { status, workspace, pullRequest, commits, loadMoreCommits };
+  return { status, workspace, pullRequest, commits, loadMoreCommits, invalidate };
 }
 
 export type GitOverview = ReturnType<typeof useGitOverview>;

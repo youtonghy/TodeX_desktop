@@ -13,8 +13,9 @@ import {
   type KanbanTaskStatus,
   type KanbanTimeZone,
 } from '@todex/protocol/todex';
+import { ConnectionError } from '@todex/protocol/connectionError';
 import { loadJson, saveJson } from '../lib/storage';
-import { KANBAN_TASKS_STORAGE_KEY, WORKSPACE_SYNC_DEBOUNCE_MS, backendFetch, readBackendError, type BackendTransportProfile } from './helpers';
+import { KANBAN_TASKS_STORAGE_KEY, WORKSPACE_SYNC_DEBOUNCE_MS, backendApi, backendFetch, readBackendError, type BackendTransportProfile } from './helpers';
 import { toast } from '../components/ui/toast-store';
 import { t } from '../i18n';
 
@@ -72,6 +73,8 @@ type KanbanSyncLink = {
   pushAgain: boolean;
   // Zone of the backend, which runs schedules in its own local time.
   timeZone: KanbanTimeZone | null;
+  // Last ETag returned by GET /v2/kanban/tasks; cleared on local writes/disconnect.
+  etag?: string;
   // The last refusal shown, so a push retried every poll warns once.
   shownError?: string;
 };
@@ -195,19 +198,13 @@ export async function syncKanbanTasksFromBackend(backendConnectionId?: string): 
   const link = syncLinks.get(backendConnectionId);
   if (!link?.supported) return;
   try {
-    const response = await backendFetch(link.config, {
-      method: 'GET',
-      path: '/v2/kanban/tasks',
-      headers: { accept: 'application/json' },
-    });
-    if (response.status === 404) {
-      link.supported = false;
+    const result = await backendApi(link.config).requestConditional<unknown>('/v2/kanban/tasks', link.etag);
+    if (result.notModified) {
+      if (result.etag) link.etag = result.etag;
       return;
     }
-    if (!response.ok) {
-      throw new Error(`kanban task sync returned ${response.status}`);
-    }
-    const body: unknown = await response.json();
+    link.etag = result.etag;
+    const body = result.data;
     applyRemoteResponse(body, link);
     // Upload local additions and tombstones the backend does not know yet;
     // an unchanged board is not sent back on every poll.
@@ -216,6 +213,10 @@ export async function syncKanbanTasksFromBackend(backendConnectionId?: string): 
       scheduleKanbanBackendPush(link);
     }
   } catch (error) {
+    if (error instanceof ConnectionError && error.httpStatus === 404) {
+      link.supported = false;
+      return;
+    }
     console.warn('kanban task sync failed', error);
   }
 }
@@ -242,6 +243,7 @@ function scheduleKanbanBackendPush(link?: KanbanSyncLink) {
     return;
   }
   if (!link.supported) return;
+  link.etag = undefined;
   if (link.pushTimer) clearTimeout(link.pushTimer);
   link.pushTimer = setTimeout(() => {
     link.pushTimer = null;
@@ -256,6 +258,7 @@ async function pushKanbanTasksToBackend(link: KanbanSyncLink): Promise<void> {
     return;
   }
   link.pushInFlight = true;
+  link.etag = undefined;
   try {
     const body = JSON.stringify({ tasks: prepareKanbanSyncPayload(tasksForConnection(link.config.backendConnectionId)) });
     const response = await backendFetch(link.config, {
@@ -279,6 +282,7 @@ async function pushKanbanTasksToBackend(link: KanbanSyncLink): Promise<void> {
       throw error;
     }
     link.shownError = undefined;
+    link.etag = response.headers.get('etag') || undefined;
     applyRemoteResponse(await response.json(), link);
   } catch (error) {
     console.warn('kanban task sync failed', error);
@@ -294,6 +298,7 @@ async function pushKanbanTasksToBackend(link: KanbanSyncLink): Promise<void> {
 /** Test-only hard reset: drops tombstones and clears the persisted cache. */
 export function resetKanbanTasksForTests(): void {
   tasks = [];
+  for (const link of syncLinks.values()) link.etag = undefined;
   emit();
   void saveJson(KANBAN_TASKS_STORAGE_KEY, tasks).catch(() => {});
 }

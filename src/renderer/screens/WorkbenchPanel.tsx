@@ -1344,7 +1344,7 @@ function FilesPane({ session, target, onTargetChange, remote, remoteBackendId, o
     return currentPath.split(/[/\\]/).filter(Boolean).pop() || currentPath;
   }, [currentPath, remote]);
 
-  const readFile = useCallback(async (path: string, sourceTarget?: OpenPanelOptions) => {
+  const readFile = useCallback(async (path: string, sourceTarget?: OpenPanelOptions, force = false) => {
     if (fileDirtyRef.current && path !== selected && !window.confirm(t('filePreview.discardChanges'))) return;
     targetChangeRef.current?.(sourceTarget ?? { filePath: path });
     const request = ++fileRequestRef.current;
@@ -1353,7 +1353,7 @@ function FilesPane({ session, target, onTargetChange, remote, remoteBackendId, o
     setFileLoading(true);
     setError('');
     try {
-      const next = await source.read(path);
+      const next = await source.read(path, force ? { force: true } : undefined);
       if (request === fileRequestRef.current) setFile(next);
     } catch (reason) {
       if (request === fileRequestRef.current) setError(reason instanceof Error ? reason.message : t('workbench.fileReadFailed'));
@@ -1380,7 +1380,7 @@ function FilesPane({ session, target, onTargetChange, remote, remoteBackendId, o
 
   const reloadFile = useCallback(async (path: string): Promise<PreviewFile | null> => {
     try {
-      const latest = await source.read(path);
+      const latest = await source.read(path, { force: true });
       setFile((current) => (current && current.path === path ? latest : current));
       return latest;
     } catch {
@@ -1413,12 +1413,12 @@ function FilesPane({ session, target, onTargetChange, remote, remoteBackendId, o
     toast.success(t('workbench.referenceAdded', { name }));
   }, [file, session]);
 
-  const loadDirectory = useCallback(async (directory: string, quiet = false): Promise<boolean> => {
+  const loadDirectory = useCallback(async (directory: string, quiet = false, force = false): Promise<boolean> => {
     setLoading(true);
     setLoadingDirs((current) => new Set(current).add(directory));
     if (!quiet) setError('');
     try {
-      const children = sortFileEntries(await source.list(directory));
+      const children = sortFileEntries(await source.list(directory, force ? { force: true } : undefined));
       setEntries((current) => directory === currentPath ? children : replaceFileTreeChildren(current, directory, children));
       setExpandedKeys((current) => new Set([...current, directory]));
       return true;
@@ -1479,7 +1479,7 @@ function FilesPane({ session, target, onTargetChange, remote, remoteBackendId, o
   useEffect(() => {
     if (!target?.filePath || target === appliedTargetRef.current) return;
     appliedTargetRef.current = target;
-    void readFile(target.filePath, target);
+    void readFile(target.filePath, target, true);
   }, [readFile, target]);
 
   const handleAction = async (key: string) => {
@@ -1692,7 +1692,7 @@ function FilesPane({ session, target, onTargetChange, remote, remoteBackendId, o
             icon={IconRefreshLine}
             label={t('workbench.refresh')}
             disabled={!currentPath || loading}
-            onClick={() => currentPath && void loadDirectory(currentPath)}
+            onClick={() => currentPath && void loadDirectory(currentPath, false, true)}
             aria-label={t('workbench.refreshDir')}
           />
           <ExpandableAction

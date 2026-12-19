@@ -74,8 +74,9 @@ import {
   useState,
   type SetStateAction,
 } from 'react';
-import type { AgentPreset, AgentProviderRestartResult, ConversationReplay, ManagedProviderAgent, ProviderDescriptor, ProviderKind, PermissionMode, ConversationManifest, PromptContentRef, PromptSkillRef, SkillCatalogDescriptor, ProviderModelDescriptor, ProviderCommandDescriptor, ContextCompactionState, SubagentRun, MemoryEntry } from '@todex/protocol/v2';
-import { contextCompactionStatus, parseConversationSchedule } from '@todex/protocol/v2';
+import type { AgentPreset, AgentProviderRestartResult, ConversationReplay, ManagedProviderAgent, ProviderDescriptor, ProviderKind, PermissionMode, ConversationManifest, PromptContentRef, PromptSkillRef, SkillCatalogDescriptor, ProviderModelDescriptor, ProviderCommandDescriptor, ProviderModelsResponse, ProviderCommandsResponse, ContextCompactionState, SubagentRun, MemoryEntry } from '@todex/protocol/v2';
+import { CONVERSATION_LIST_UPDATED, contextCompactionStatus, parseConversationListUpdate, parseConversationSchedule } from '@todex/protocol/v2';
+import { CompanionCatalogCache, commandCatalogCacheKey, modelCatalogCacheKey } from './companionCatalogCache';
 import { CONVERSATION_BACKGROUND_TASKS_STOP, HISTORY_ENCRYPTION_CAPABILITY, normalizeConversationEvent, PROVIDER_DISPLAY_NAMES } from '@todex/protocol/v2';
 import { verifyTransportPolicy, type SecureSocket } from '@todex/protocol/secureTransport';
 import { TRANSPORT_V2_WS_CLOSE_CODE, TransportCryptoError } from '@todex/protocol/secureChannel';
@@ -387,6 +388,12 @@ const sameIdList = (left: readonly string[], right: readonly string[]) =>
   left.length === right.length && left.every((id, index) => id === right[index]);
 const EMPTY_PROVIDER_MODELS: ProviderModelCatalog = {};
 const EMPTY_PROVIDER_COMMANDS: Partial<Record<ProviderKind, ProviderCommandDescriptor[]>> = {};
+/** Fallback conversation list poll when the backend does not push `conversation.list.updated` or the socket is closed. */
+const CONVERSATION_LIST_POLL_MS = 15_000;
+/** Relaxed background safety poll when `version.listEvents === 1` and the socket is open. */
+const CONVERSATION_LIST_IDLE_POLL_MS = 300_000;
+/** Debounce bursty `conversation.list.updated` frames into one conditional refresh. */
+const CONVERSATION_LIST_UPDATE_DEBOUNCE_MS = 300;
 
 export type OpenPanelFn = (name: string, params?: OpenPanelOptions) => void;
 
@@ -817,7 +824,25 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
   const [providerCommandCatalogs, setProviderCommandCatalogs] = useState<Record<string, ProviderCommandCatalog>>({});
   const [commandEpochs, setCommandEpochs] = useState<Record<string, number>>({});
   const [commandCatalogRevision, setCommandCatalogRevision] = useState(0);
-  const refreshProviderCommands = useCallback(() => setCommandCatalogRevision(value => value + 1), []);
+  const modelCatalogCacheRef = useRef(new CompanionCatalogCache<ProviderModelsResponse>());
+  const commandCatalogCacheRef = useRef(new CompanionCatalogCache<ProviderCommandsResponse>());
+  const invalidateBackendCatalogs = useCallback((backendId: string) => {
+    const matchBackend = (key: string) => {
+      try {
+        const parsed = JSON.parse(key) as unknown;
+        return Array.isArray(parsed) && parsed[0] === backendId;
+      } catch {
+        return false;
+      }
+    };
+    modelCatalogCacheRef.current.invalidateWhere(matchBackend);
+    commandCatalogCacheRef.current.invalidateWhere(matchBackend);
+  }, []);
+  const refreshProviderCommands = useCallback(() => {
+    commandCatalogCacheRef.current.clear();
+    commandDiscoveryRef.current.loaded.clear();
+    setCommandCatalogRevision(value => value + 1);
+  }, []);
   const [controlStatusByConversation, setControlStatusByConversation] = useState<Record<string, 'pending' | 'unknown' | undefined>>({});
   const controlRequestsRef = useRef(new Map<string, string>());
   const controlDraftsRef = useRef(new Map<string, { conversationId: string; text: string }>());
@@ -1134,8 +1159,72 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
   // backend is stale: merging it would drop the new conversation (or bring
   // the deleted one back) until the next poll, so it is skipped.
   const manifestEpochsRef = useRef(new ManifestEpochs());
+  const conversationListEtagRef = useRef(new Map<string, string>());
+  const conversationListInFlightRef = useRef(new Map<string, Promise<void>>());
+  const conversationListUpdateTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const workspacesEtagRef = useRef(new Map<string, string>());
   const manifestEpoch = (backendId: string) => manifestEpochsRef.current.current(backendId);
-  const bumpManifestEpoch = (backendId: string) => manifestEpochsRef.current.bump(backendId);
+  const bumpManifestEpoch = (backendId: string) => {
+    conversationListEtagRef.current.delete(backendId);
+    return manifestEpochsRef.current.bump(backendId);
+  };
+
+  /** Conditional `/v2/conversations` refresh with `If-None-Match` and in-flight
+   * deduplication; `304 Not Modified` skips re-parsing and preserves references. */
+  const refreshConversationList = useCallback((
+    backendId: string,
+    options: { force?: boolean; providers?: ProviderDescriptor[]; throwOnError?: boolean } = {},
+  ): Promise<void> => {
+    const profile = profileFor(backendId);
+    if (!profile || !profile.serverUrl.trim() || profile.disabled) return Promise.resolve();
+    if (!options.force) {
+      const running = conversationListInFlightRef.current.get(backendId);
+      if (running) return running;
+    }
+    const epoch = manifestEpoch(backendId);
+    const ifNoneMatch = options.force ? undefined : conversationListEtagRef.current.get(backendId);
+    const run = backendApi(profile)
+      .listConversationsConditional({ includeChildren: true, ifNoneMatch })
+      .then((listed) => {
+        if (manifestEpoch(backendId) !== epoch) return;
+        if (listed.notModified) {
+          if (listed.etag) conversationListEtagRef.current.set(backendId, listed.etag);
+          return;
+        }
+        if (listed.etag) conversationListEtagRef.current.set(backendId, listed.etag);
+        else conversationListEtagRef.current.delete(backendId);
+        const response = { conversations: takeAgentCallChildren(backendId, listed.data.conversations) };
+        setBackendManifests(backendId, response.conversations);
+        retainCachedHistory(backendId, response.conversations);
+        setConversations((current) => mergeManifestConversations(
+          current,
+          withDecryptedTitles(backendId, response.conversations),
+          stores.workspaces.get(),
+          backendId,
+          manifestRunModes(backendId, options.providers),
+        ));
+      })
+      .catch((error: unknown) => {
+        if (options.throwOnError) throw error;
+      })
+      .finally(() => {
+        if (conversationListInFlightRef.current.get(backendId) === run) {
+          conversationListInFlightRef.current.delete(backendId);
+        }
+      });
+    conversationListInFlightRef.current.set(backendId, run);
+    return run;
+  }, [setBackendManifests, takeAgentCallChildren]);
+
+  const scheduleConversationListRefresh = useCallback((backendId: string, delayMs = CONVERSATION_LIST_UPDATE_DEBOUNCE_MS) => {
+    const existing = conversationListUpdateTimersRef.current.get(backendId);
+    if (existing) clearTimeout(existing);
+    const timer = setTimeout(() => {
+      conversationListUpdateTimersRef.current.delete(backendId);
+      void refreshConversationList(backendId);
+    }, delayMs);
+    conversationListUpdateTimersRef.current.set(backendId, timer);
+  }, [refreshConversationList]);
 
   // Private conversations listed by a backend (created here or elsewhere)
   // are excluded from the on-device history cache before anything of them
@@ -1147,11 +1236,11 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     }
   }, [conversations]);
 
-  // Every enabled backend's agents and conversation list, refreshed over
-  // HTTP. A disabled profile (swapped out for its daemon's IPC profile, or a
-  // group standby) is not listed: it reaches a daemon an enabled profile
-  // already lists, and would claim its new conversations under a profile
-  // the sidebar does not show.
+  // Every enabled backend's agents and conversation list, loaded once per
+  // endpoint change over HTTP. A disabled profile (swapped out for its
+  // daemon's IPC profile, or a group standby) is not listed: it reaches a
+  // daemon an enabled profile already lists, and would claim its new
+  // conversations under a profile the sidebar does not show.
   useEffect(() => {
     if (!hydrated) return;
     const stops: Array<() => void> = [];
@@ -1162,15 +1251,22 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       let active = true;
       setDirectorySyncByBackend((current) => ({ ...current, [backendId]: 'loading' }));
       const firstEpoch = manifestEpoch(backendId);
-      void Promise.all([api.listProviders(), api.listConversations({ includeChildren: true })])
+      const ifNoneMatch = conversationListEtagRef.current.get(backendId);
+      void Promise.all([api.listProviders(), api.listConversationsConditional({ includeChildren: true, ifNoneMatch })])
         .then(([providers, listed]) => {
           if (!active) return;
           setBackendProviders(backendId, providers.providers);
           if (manifestEpoch(backendId) === firstEpoch) {
-            const conversations = { conversations: takeAgentCallChildren(backendId, listed.conversations) };
-            setBackendManifests(backendId, conversations.conversations);
-            retainCachedHistory(backendId, conversations.conversations);
-            setConversations((current) => mergeManifestConversations(current, withDecryptedTitles(backendId, conversations.conversations), stores.workspaces.get(), backendId, manifestRunModes(backendId, providers.providers)));
+            if (listed.notModified) {
+              if (listed.etag) conversationListEtagRef.current.set(backendId, listed.etag);
+            } else {
+              if (listed.etag) conversationListEtagRef.current.set(backendId, listed.etag);
+              else conversationListEtagRef.current.delete(backendId);
+              const conversations = { conversations: takeAgentCallChildren(backendId, listed.data.conversations) };
+              setBackendManifests(backendId, conversations.conversations);
+              retainCachedHistory(backendId, conversations.conversations);
+              setConversations((current) => mergeManifestConversations(current, withDecryptedTitles(backendId, conversations.conversations), stores.workspaces.get(), backendId, manifestRunModes(backendId, providers.providers)));
+            }
           }
           setDirectorySyncByBackend((current) => ({ ...current, [backendId]: 'ready' }));
         })
@@ -1180,24 +1276,43 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
           setDirectorySyncByBackend((current) => ({ ...current, [backendId]: 'error' }));
           setBackendManifests(backendId, []);
         });
-      const refreshTimer = setInterval(() => {
-        if (document.visibilityState === 'hidden') return;
-        const epoch = manifestEpoch(backendId);
-        void api.listConversations({ includeChildren: true }).then((listed) => {
-          if (!active || manifestEpoch(backendId) !== epoch) return;
-          const response = { conversations: takeAgentCallChildren(backendId, listed.conversations) };
-          setBackendManifests(backendId, response.conversations);
-          retainCachedHistory(backendId, response.conversations);
-          setConversations((current) => mergeManifestConversations(current, withDecryptedTitles(backendId, response.conversations), stores.workspaces.get(), backendId, manifestRunModes(backendId)));
-        }).catch(() => undefined);
-      }, 15000);
       stops.push(() => {
         active = false;
-        clearInterval(refreshTimer);
+        conversationListEtagRef.current.delete(backendId);
       });
     }
     return () => stops.forEach((stop) => stop());
   }, [backendEndpointsKey, hydrated, setBackendManifests, setBackendProviders, takeAgentCallChildren]);
+
+  // Periodic & focus/visibility conversation list refresh. Backends that push
+  // `conversation.list.updated` over an open `/v2/ws` relax idle polling to
+  // 5 minutes while keeping reconnect and focus refreshes immediate.
+  const conversationPollModesKey = useMemo(() => JSON.stringify(backendConnections
+    .filter((profile) => profile.serverUrl.trim() && !profile.disabled)
+    .map((profile) => {
+      const status = linkStatusByBackend[profile.id];
+      return [profile.id, status?.state === 'open' && status?.serverVersion?.listEvents === 1];
+    })), [backendConnections, linkStatusByBackend]);
+  useEffect(() => {
+    if (!hydrated) return;
+    const entries = JSON.parse(conversationPollModesKey) as [string, boolean][];
+    if (!entries.length) return;
+    const timers = entries.map(([backendId, hasListEvents]) => setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      void refreshConversationList(backendId);
+    }, hasListEvents ? CONVERSATION_LIST_IDLE_POLL_MS : CONVERSATION_LIST_POLL_MS));
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'hidden') return;
+      for (const [backendId] of entries) void refreshConversationList(backendId);
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      timers.forEach((timer) => clearInterval(timer));
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
+  }, [conversationPollModesKey, hydrated, refreshConversationList]);
 
   // Each manifest refresh re-checks running conversations: a lazily loaded
   // runtime whose turn started below its window (or whose earlier search
@@ -1502,7 +1617,15 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     link.pendingFrames = 0;
     // So are its events still waiting for decryption.
     historyEncryptionRef.current?.dropLiveDecryption(backendId);
-  }, [patchLinkStatus]);
+    conversationListEtagRef.current.delete(backendId);
+    workspacesEtagRef.current.delete(backendId);
+    invalidateBackendCatalogs(backendId);
+    const pendingListTimer = conversationListUpdateTimersRef.current.get(backendId);
+    if (pendingListTimer) {
+      clearTimeout(pendingListTimer);
+      conversationListUpdateTimersRef.current.delete(backendId);
+    }
+  }, [invalidateBackendCatalogs, patchLinkStatus]);
 
   const updateSentAttachmentRecords = useCallback((next: SentAttachmentRecord[]) => {
     const pruned = pruneSentAttachmentRecords(next);
@@ -1528,6 +1651,8 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
         cancelMessageTask(pendingSocketFrameDrainRef.current);
         pendingSocketFrameDrainRef.current = null;
       }
+      for (const timer of conversationListUpdateTimersRef.current.values()) clearTimeout(timer);
+      conversationListUpdateTimersRef.current.clear();
     };
   }, [flushJsonSave]);
 
@@ -1863,6 +1988,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     async (backendId: string, snapshot: WorkspaceRecord[] = stores.workspaces.get()) => {
       const profile = profileFor(backendId);
       if (!profile) return false;
+      workspacesEtagRef.current.delete(backendId);
       try {
         const scoped = snapshot.filter((workspace) =>
           !isNoneWorkspaceId(workspace.id) && workspace.backendConnectionId === backendId);
@@ -1874,6 +2000,8 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
           body,
         });
         if (!response.ok) throw await readBackendError(response, t('sess.workspaceSyncFailed'));
+        const etag = response.headers.get('etag');
+        if (etag) workspacesEtagRef.current.set(backendId, etag);
         const payload = await response.json().catch(() => null);
         applyWorkspaceSyncRejections(backendId, parseWorkspaceSyncRejected(payload));
         return true;
@@ -1889,6 +2017,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     (backendId: string, snapshot: WorkspaceRecord[]) => {
       const link = linksRef.current.get(backendId);
       if (!link) return;
+      workspacesEtagRef.current.delete(backendId);
       if (link.workspaceSyncTimer) {
         clearTimeout(link.workspaceSyncTimer);
       }
@@ -1910,13 +2039,25 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     if (!profile || !link) return false;
     link.workspaceReady = false;
     try {
-      const response = await backendFetch(profile, {
-        method: 'GET',
-        path: '/v2/workspaces',
-        headers: { accept: 'application/json' },
-      });
-      if (!response.ok) throw await readBackendError(response, t('sess.workspaceSyncFailed'));
-      const syncBody = await response.json().catch(() => null);
+      const conditional = await backendApi(profile).requestConditional<unknown>(
+        '/v2/workspaces',
+        workspacesEtagRef.current.get(backendId),
+      );
+      if (conditional.notModified) {
+        if (conditional.etag) workspacesEtagRef.current.set(backendId, conditional.etag);
+        link.workspaceReady = true;
+        if (listConversations && !profile.disabled) {
+          try {
+            await refreshConversationList(backendId, { throwOnError: true });
+          } catch (error) {
+            setLastError(error instanceof Error ? error.message : t('sess.conversationDirSyncFailed'));
+          }
+        }
+        return true;
+      }
+      if (conditional.etag) workspacesEtagRef.current.set(backendId, conditional.etag);
+      else workspacesEtagRef.current.delete(backendId);
+      const syncBody = conditional.data;
       const remoteWorkspaces = parseWorkspaceSyncResponse(syncBody);
       const remoteRejections = parseWorkspaceSyncRejected(syncBody);
       notifyRejectedWorkspaces(backendId, remoteRejections);
@@ -1931,6 +2072,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       });
       // Deleted here while the backend still lists them: delete them again,
       // in case the first DELETE never reached it.
+      if (merge.staleRemoteIds.length) workspacesEtagRef.current.delete(backendId);
       for (const id of merge.staleRemoteIds) {
         void backendFetch(profile, { method: 'DELETE', path: `/v2/workspaces/${encodeURIComponent(id)}` }).catch(() => {});
       }
@@ -1979,14 +2121,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       // A disabled profile's daemon is listed by its enabled profile.
       if (listConversations && !profile.disabled) {
         try {
-          const epoch = manifestEpoch(backendId);
-          const listed = await backendApi(profile).listConversations({ includeChildren: true });
-          if (manifestEpoch(backendId) === epoch) {
-            const conversationResponse = { conversations: takeAgentCallChildren(backendId, listed.conversations) };
-            setBackendManifests(backendId, conversationResponse.conversations);
-            retainCachedHistory(backendId, conversationResponse.conversations);
-            setConversations((current) => mergeManifestConversations(current, withDecryptedTitles(backendId, conversationResponse.conversations), stores.workspaces.get(), backendId, manifestRunModes(backendId)));
-          }
+          await refreshConversationList(backendId, { throwOnError: true });
         } catch (error) {
           setLastError(error instanceof Error ? error.message : t('sess.conversationDirSyncFailed'));
         }
@@ -2000,7 +2135,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       setLastError(error instanceof Error ? error.message : t('sess.workspaceSyncFailed'));
       return false;
     }
-  }, [notifyRejectedWorkspaces, setBackendManifests, syncWorkspacesToBackend, takeAgentCallChildren]);
+  }, [notifyRejectedWorkspaces, refreshConversationList, syncWorkspacesToBackend]);
 
   // Kanban tasks follow their workspace's backend; the focused backend's
   // zone is the one shown.
@@ -2220,13 +2355,18 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       item.available && !progress.loaded.has(item.id) && !progress.pending.has(item.id)
     )).map(async (provider) => {
       progress.pending.add(provider.id);
-      const result = await retryWithDelays(() => discoveryLimit(() => (
-        stale() ? Promise.reject(new Error('model discovery scope changed')) : api.listProviderModels(provider.id, activeWorkspace.path)
-      )), {
-        delaysMs: MODEL_DISCOVERY_RETRY_DELAYS_MS,
-        isCancelled: stale,
-        onGiveUp: (error) => console.warn(`${provider.id} model discovery failed`, error),
-      }).finally(() => progress.pending.delete(provider.id));
+      const cacheKey = modelCatalogCacheKey(backendId, provider.id, activeWorkspace.path, settings.serverUrl, settings.deviceSecret);
+      const result = await modelCatalogCacheRef.current.getOrFetch(cacheKey, async () => {
+        const fetched = await retryWithDelays(() => discoveryLimit(() => (
+          stale() ? Promise.reject(new Error('model discovery scope changed')) : api.listProviderModels(provider.id, activeWorkspace.path)
+        )), {
+          delaysMs: MODEL_DISCOVERY_RETRY_DELAYS_MS,
+          isCancelled: stale,
+          onGiveUp: (error) => console.warn(`${provider.id} model discovery failed`, error),
+        });
+        if (!fetched) throw new Error('model discovery unavailable');
+        return fetched;
+      }).catch(() => null).finally(() => progress.pending.delete(provider.id));
       // Keep the descriptor models while live discovery is unavailable.
       if (!result || stale()) return;
       progress.loaded.add(provider.id);
@@ -2276,7 +2416,12 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     )).map(async (provider) => {
       progress.pending.add(provider.id);
       try {
-        const result = await discoveryLimit(async () => (stale() ? null : api.listProviderCommands(provider.id, activeWorkspace.path)));
+        const cacheKey = commandCatalogCacheKey(backendId, provider.id, activeWorkspace.path, '', '', undefined, settings.serverUrl, settings.deviceSecret);
+        const result = await commandCatalogCacheRef.current.getOrFetch(cacheKey, async () => {
+          const fetched = await discoveryLimit(async () => (stale() ? null : api.listProviderCommands(provider.id, activeWorkspace.path)));
+          if (!fetched) throw new Error('command discovery scope changed');
+          return fetched;
+        });
         if (result && !stale()) {
           progress.loaded.add(provider.id);
           setProviderCommandsByBackend((current) => ({
@@ -2324,23 +2469,47 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
   const activeCommandKey = activeCommandContext ? commandContextKey(activeCommandContext) : '';
   useEffect(() => {
     if (!hydrated || !activeCommandKey) return;
-    const [, workspace, provider, conversationId] = JSON.parse(activeCommandKey) as string[];
+    const [, workspace, provider, conversationId, runtimeId, , commandEpoch] = JSON.parse(activeCommandKey) as [string, string, string, string, string, string, number];
+    const cacheKey = commandCatalogCacheKey(
+      activeBackendConnectionId,
+      provider,
+      workspace,
+      conversationId || '',
+      runtimeId || '',
+      commandEpoch || undefined,
+      settings.serverUrl,
+      settings.deviceSecret,
+    );
+    const cached = commandCatalogCacheRef.current.get(cacheKey);
+    if (cached) {
+      setProviderCommandCatalogs(current => {
+        const existing = current[activeCommandKey];
+        if (existing?.status === 'ready' && existing.commands === cached.commands && existing.source === cached.catalogSource) return current;
+        return {
+          ...current,
+          [activeCommandKey]: { contextKey: activeCommandKey, status: 'ready', commands: cached.commands, source: cached.catalogSource },
+        };
+      });
+      return;
+    }
     let cancelled = false;
     setProviderCommandCatalogs(current => ({ ...current,
       [activeCommandKey]: { contextKey: activeCommandKey, status: 'loading', commands: [] } }));
     const api = backendApi(settings);
-    void api.listProviderCommands(provider as ProviderKind, workspace, conversationId || undefined).then(result => {
-      if (!cancelled) setProviderCommandCatalogs(current => ({ ...current,
-        [activeCommandKey]: { contextKey: activeCommandKey, status: 'ready', commands: result.commands, source: result.catalogSource } }));
-    }).catch((error: unknown) => {
-      if (!cancelled) setProviderCommandCatalogs(current => ({ ...current,
-        [activeCommandKey]: { contextKey: activeCommandKey, status: 'error', commands: [],
-          error: error instanceof Error ? error.message : t('sess.commandCatalogFailed') } }));
-    });
+    void commandCatalogCacheRef.current
+      .getOrFetch(cacheKey, () => api.listProviderCommands(provider as ProviderKind, workspace, conversationId || undefined))
+      .then(result => {
+        if (!cancelled) setProviderCommandCatalogs(current => ({ ...current,
+          [activeCommandKey]: { contextKey: activeCommandKey, status: 'ready', commands: result.commands, source: result.catalogSource } }));
+      }).catch((error: unknown) => {
+        if (!cancelled) setProviderCommandCatalogs(current => ({ ...current,
+          [activeCommandKey]: { contextKey: activeCommandKey, status: 'error', commands: [],
+            error: error instanceof Error ? error.message : t('sess.commandCatalogFailed') } }));
+      });
     return () => { cancelled = true; };
-  }, [hydrated, activeCommandKey, commandCatalogRevision, settings.serverUrl, settings.deviceSecret, settings.encryptionProtocol, settings.encryptionPublicKey, settings.transportVerified]);
+  }, [activeBackendConnectionId, hydrated, activeCommandKey, commandCatalogRevision, settings.serverUrl, settings.deviceSecret, settings.encryptionProtocol, settings.encryptionPublicKey, settings.transportVerified]);
   // Side chats load the catalog of their context once; the active one above
-  // refreshes on every switch.
+  // refreshes on every switch (backed by the 60 s TTL + dedupe cache).
   const providerCommandCatalogsRef = useRef(providerCommandCatalogs);
   providerCommandCatalogsRef.current = providerCommandCatalogs;
   const pinnedCommandKeys = [...new Set(pinnedConversations.ids.flatMap((id) => {
@@ -2352,18 +2521,36 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     const api = backendApi(settings);
     for (const key of pinnedCommandKeys.split('\n')) {
       if (providerCommandCatalogsRef.current[key]) continue;
-      const [, workspace, provider, conversationId] = JSON.parse(key) as string[];
+      const [, workspace, provider, conversationId, runtimeId, , commandEpoch] = JSON.parse(key) as [string, string, string, string, string, string, number];
+      const cacheKey = commandCatalogCacheKey(
+        activeBackendConnectionId,
+        provider,
+        workspace,
+        conversationId || '',
+        runtimeId || '',
+        commandEpoch || undefined,
+        settings.serverUrl,
+        settings.deviceSecret,
+      );
+      const cached = commandCatalogCacheRef.current.get(cacheKey);
+      if (cached) {
+        setProviderCommandCatalogs(current => ({ ...current,
+          [key]: { contextKey: key, status: 'ready', commands: cached.commands, source: cached.catalogSource } }));
+        continue;
+      }
       setProviderCommandCatalogs(current => ({ ...current, [key]: { contextKey: key, status: 'loading', commands: [] } }));
-      void api.listProviderCommands(provider as ProviderKind, workspace, conversationId || undefined).then(result => {
-        setProviderCommandCatalogs(current => ({ ...current,
-          [key]: { contextKey: key, status: 'ready', commands: result.commands, source: result.catalogSource } }));
-      }).catch((error: unknown) => {
-        setProviderCommandCatalogs(current => ({ ...current,
-          [key]: { contextKey: key, status: 'error', commands: [],
-            error: error instanceof Error ? error.message : t('sess.commandCatalogFailed') } }));
-      });
+      void commandCatalogCacheRef.current
+        .getOrFetch(cacheKey, () => api.listProviderCommands(provider as ProviderKind, workspace, conversationId || undefined))
+        .then(result => {
+          setProviderCommandCatalogs(current => ({ ...current,
+            [key]: { contextKey: key, status: 'ready', commands: result.commands, source: result.catalogSource } }));
+        }).catch((error: unknown) => {
+          setProviderCommandCatalogs(current => ({ ...current,
+            [key]: { contextKey: key, status: 'error', commands: [],
+              error: error instanceof Error ? error.message : t('sess.commandCatalogFailed') } }));
+        });
     }
-  }, [hydrated, pinnedCommandKeys, commandCatalogRevision, settings.serverUrl, settings.deviceSecret, settings.encryptionProtocol, settings.encryptionPublicKey, settings.transportVerified]);
+  }, [activeBackendConnectionId, hydrated, pinnedCommandKeys, commandCatalogRevision, settings.serverUrl, settings.deviceSecret, settings.encryptionProtocol, settings.encryptionPublicKey, settings.transportVerified]);
 
 
   const restoreSubmissionDraft = useCallback((conversationId: string, submission: SubmissionDraft) => {
@@ -3636,6 +3823,10 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       // A group node's standby link: its daemon's events reach this client
       // over IPC, where its records are filed.
       if (isStandbyProfile(profileFor(backendId))) return;
+      if (messageType === CONVERSATION_LIST_UPDATED) {
+        if (parseConversationListUpdate(parsed.payload)) scheduleConversationListRefresh(backendId);
+        return;
+      }
       if (messageType === CONVERSATION_READ_EVENT) {
         // Another device (or this one) saw the conversation up to here.
         const position = parseConversationReadPosition(parsed.payload);
@@ -3687,7 +3878,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     } catch (error) {
       setLastError(error instanceof Error ? error.message : 'failed to parse websocket message');
     }
-  }, [enqueueServerEvent]);
+  }, [enqueueServerEvent, scheduleConversationListRefresh]);
 
   const scheduleSocketFrameDrain = useCallback(() => {
     if (pendingSocketFrameDrainRef.current !== null) {
@@ -3888,11 +4079,16 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
   // Keyed by content so health probes do not re-run its effects.
   const historyLinksKey = JSON.stringify(backendConnections.map((profile) => {
     const status = linkStatusByBackend[profile.id];
-    return [profile.id, status?.state === 'open', status?.serverVersion ? status.serverVersion.historyEncryption === 1 : null];
+    return [
+      profile.id,
+      status?.state === 'open',
+      status?.serverVersion ? status.serverVersion.historyEncryption === 1 : null,
+      status?.serverVersion?.historyWrapsBatch === 1,
+    ];
   }));
   const stableHistoryLinks = useMemo(() => Object.fromEntries(
-    (JSON.parse(historyLinksKey) as [string, boolean, boolean | null][]).map(([backendId, connected, supported]) => [
-      backendId, { connected, supported: supported ?? undefined },
+    (JSON.parse(historyLinksKey) as [string, boolean, boolean | null, boolean][]).map(([backendId, connected, supported, wrapsBatch]) => [
+      backendId, { connected, supported: supported ?? undefined, wrapsBatch },
     ]),
   ), [historyLinksKey]);
   const historyEncryption = useHistoryEncryption({
@@ -4214,6 +4410,8 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
         workspace_root: probe.version.workspaceRoot || '',
         scratch_workspace_root: probe.version.scratchWorkspaceRoot || '',
         historyEncryption: probe.version.historyEncryption,
+        historyWrapsBatch: probe.version.historyWrapsBatch,
+        listEvents: probe.version.listEvents,
         deployment: probe.version.deployment,
         pathMappings: probe.version.pathMappings,
         uploadLink: probe.version.uploadLink,
@@ -5500,6 +5698,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       }
       const ownerProfile = profileFor(backendId);
       if (removedWorkspace && ownerProfile && linkStatusRef.current[ownerProfile.id]?.state === 'open') {
+        workspacesEtagRef.current.delete(backendId);
         void backendFetch(ownerProfile, {
           method: 'DELETE',
           path: `/v2/workspaces/${encodeURIComponent(workspaceId)}`,
@@ -6134,6 +6333,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       // until the sealed one is readable, so it neither flashes back to the
       // provider name nor reverts on the next list poll.
       const backendId = backendIdForConversation(conversationId);
+      conversationListEtagRef.current.delete(backendId);
       void (async () => {
         try {
           const manifest = await v2ApiForConversation(conversationId).updateConversation(v2ConversationId, { title: nextTitle });
@@ -6641,6 +6841,14 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
   /** Refreshes discovered models and restarts idle resident connections for
    * `agent` on `backendId` after leaving its account settings with saved edits. */
   const refreshAfterAgentProviderChange = useCallback(async (backendId: string, agent: ManagedProviderAgent) => {
+    modelCatalogCacheRef.current.invalidateWhere((key) => {
+      try {
+        const parsed = JSON.parse(key) as unknown;
+        return Array.isArray(parsed) && parsed[0] === backendId && parsed[1] === agent;
+      } catch {
+        return false;
+      }
+    });
     if (backendId === activeBackendConnectionIdRef.current) {
       modelDiscoveryRef.current.loaded.delete(agent);
       setModelDiscoveryNonce((value) => value + 1);
@@ -7712,6 +7920,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
   /** Deletes backend conversations for good (unlike removeConversation,
    * which archives) and drops their local records right away. */
   const purgeConversations = useCallback(async (v2ConversationIds: string[], backendId = activeBackendConnectionIdRef.current) => {
+    conversationListEtagRef.current.delete(backendId);
     const result = await backendApi(settingsForBackend(backendId)).cleanupConversations(v2ConversationIds);
     forgetDeletedConversations(result.deleted, backendId);
     return result;

@@ -1,5 +1,6 @@
 import { buildHttpUrl, type ConnectionSettings } from '@todex/protocol/todex';
 import { backendFetch } from '../session/helpers';
+import { invalidateGitReadCache } from '../session/gitReadCache';
 import { t } from '../i18n';
 import { gitOperationOutput, isGitDiffPathRequired, isUncertainGitOutcome } from './gitErrors';
 
@@ -118,9 +119,15 @@ export function readGitWorkspace(settings: ConnectionSettings, workspacePath: st
 
 export async function runGitWorkspaceOperation(settings: ConnectionSettings, workspacePath: string,
   operation: GitWorkspaceOperation): Promise<GitWorkspaceOperationResult> {
-  const result = await request<GitWorkspaceOperationResult>(settings, buildHttpUrl(settings.serverUrl, '/v2/git/operation'), operation, workspacePath);
-  // No output (or an old backend's placeholder) reads as the UI's own "done".
-  return { ...result, output: gitOperationOutput(result.output) };
+  try {
+    const result = await request<GitWorkspaceOperationResult>(settings, buildHttpUrl(settings.serverUrl, '/v2/git/operation'), operation, workspacePath);
+    // No output (or an old backend's placeholder) reads as the UI's own "done".
+    return { ...result, output: gitOperationOutput(result.output) };
+  } finally {
+    // Any Git mutation (including uncertain outcomes) may have changed refs,
+    // working-tree status, commits, worktrees, or PR state.
+    invalidateGitReadCache(settings, workspacePath);
+  }
 }
 
 export interface GitPullRequest {

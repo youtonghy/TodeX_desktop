@@ -9,6 +9,7 @@ import {
   historyCommands,
   historyEventsNeedDecryption,
   historyUpdateReaction,
+  historyWrapsBatchFetcher,
   historyWrapsFetcher,
   isHistoryEncryptedPayload,
   parseFrames,
@@ -22,6 +23,7 @@ import {
   type HistoryRewrapProgress,
   type HistoryWireEvent,
   type HistoryWirePage,
+  type HistoryWrapsBatchFetcher,
 } from '@todex/protocol/historyEncryption';
 import { generateHistoryRecipientKeyPair, historyRecipientId, historyRecipientKeyPairFromSeed } from '@todex/protocol/historyCrypto';
 import { parseRecoveryKey, recoveryQrPayload, recoveryWordsFromSeed } from '@todex/protocol/recoveryKey';
@@ -51,6 +53,8 @@ export type HistoryBackendLink = {
   connected: boolean;
   /** `/v2/version` reports `historyEncryption: 1`; `undefined` until known. */
   supported: boolean | undefined;
+  /** `/v2/version` reports `historyWrapsBatch: 1`. */
+  wrapsBatch?: boolean;
 };
 
 export type HistoryEncryptionView = {
@@ -248,16 +252,36 @@ export function useHistoryEncryption({ backends, focusBackendId, sendCommand, on
       const fetchFromBackend = historyWrapsFetcher((frame) => send(backendId, frame));
       // Wraps are addressed to this device's key, so the cache may keep them.
       const fetchWraps = historyTailCache?.wrapsFetcher(backendId, fetchFromBackend) ?? fetchFromBackend;
+      const safeFetchWraps = async (request: Parameters<typeof fetchWraps>[0]) => {
+        if (revokedBackends.current.has(backendId)) return {};
+        try {
+          return await fetchWraps(request);
+        } catch (error) {
+          if (isAccessRevoked(error)) return {};
+          throw error;
+        }
+      };
+      const fetchBatchFromBackend = historyWrapsBatchFetcher((frame) => send(backendId, frame));
+      const cachedFetchWrapsBatch = historyTailCache?.wrapsBatchFetcher(backendId, fetchBatchFromBackend) ?? fetchBatchFromBackend;
+      const fetchWrapsBatch: HistoryWrapsBatchFetcher = async (request) => {
+        if (revokedBackends.current.has(backendId)) return {};
+        if (!live.current.backends[backendId]?.wrapsBatch) {
+          const pairs = await Promise.all(request.items.map(async (item) => [
+            item.conversationId,
+            await safeFetchWraps({ conversationId: item.conversationId, kids: [...item.kids], rid: request.rid }),
+          ] as const));
+          return Object.fromEntries(pairs);
+        }
+        try {
+          return await cachedFetchWrapsBatch(request);
+        } catch (error) {
+          if (isAccessRevoked(error)) return {};
+          throw error;
+        }
+      };
       const decryptor = new HistoryDecryptor({
-        fetchWraps: async (request) => {
-          if (revokedBackends.current.has(backendId)) return {};
-          try {
-            return await fetchWraps(request);
-          } catch (error) {
-            if (isAccessRevoked(error)) return {};
-            throw error;
-          }
-        },
+        fetchWraps: safeFetchWraps,
+        fetchWrapsBatch,
       });
       // A missing or unreadable key leaves the decryptor seedless: encrypted
       // events then project as locked and the settings panel shows why.
@@ -357,6 +381,26 @@ export function useHistoryEncryption({ backends, focusBackendId, sendCommand, on
     if (!todo.length || !live.current.backends[backendId]?.connected) return;
     const { decryptor, ready } = decryptorFor(backendId);
     await ready;
+    if (live.current.backends[backendId]?.wrapsBatch) {
+      const byConversation = new Map<string, Set<string>>();
+      for (const manifest of todo) {
+        const kid = manifest.titleEnc?.kid;
+        if (!kid) continue;
+        let kids = byConversation.get(manifest.id);
+        if (!kids) byConversation.set(manifest.id, kids = new Set());
+        kids.add(kid);
+      }
+      if (byConversation.size) {
+        try {
+          await decryptor.prefetchConversationKeys(
+            [...byConversation.entries()].map(([conversationId, kids]) => ({ conversationId, kids: [...kids] })),
+          );
+        } catch {
+          // Transport failure: avoid N individual wrap retries; next refresh tries again.
+          return;
+        }
+      }
+    }
     let decrypted = 0;
     for (let offset = 0; offset < todo.length; offset += TITLE_CONCURRENCY) {
       await Promise.all(todo.slice(offset, offset + TITLE_CONCURRENCY).map(async (manifest) => {

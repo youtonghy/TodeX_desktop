@@ -14,6 +14,12 @@ export type FileSourceEntry = { name: string; path: string; kind: 'directory' | 
 
 export type FileSourceFile = { name: string; path: string; mimeType: string; sizeBytes: number; text?: string; dataUrl?: string };
 
+export type FileSourceReadOptions = { force?: boolean };
+
+/** Short SWR TTL for directory listings and file reads within a FileSource. */
+export const FILE_SOURCE_CACHE_TTL_MS = 20_000;
+const FILE_SOURCE_MAX_ENTRIES = 128;
+
 /**
  * A browsable file tree for the Files workbench pane. The workspace source
  * wraps the backend's workspace REST calls; the remote source wraps a
@@ -30,13 +36,14 @@ export type FileSource = {
   canAddReference: boolean;
   /** Open / Open With / Reveal act on this machine's filesystem. */
   canUseSystemShell: boolean;
-  list: (directory: string) => Promise<FileSourceEntry[]>;
+  list: (directory: string, options?: FileSourceReadOptions) => Promise<FileSourceEntry[]>;
   /** Most entries one listing returns, when the source caps it. */
   listLimit?: number;
-  read: (path: string) => Promise<FileSourceFile>;
+  read: (path: string, options?: FileSourceReadOptions) => Promise<FileSourceFile>;
   save: (path: string, text: string, expectedText: string) => Promise<{ saved: boolean }>;
   joinPath: (directory: string, name: string) => string;
   parentPath: (path: string) => string;
+  invalidate?: (path?: string) => void;
   upload?: (directory: string, file: File, overwrite: boolean) => Promise<string>;
   download?: (path: string) => Promise<void>;
   mkdir?: (path: string) => Promise<void>;
@@ -61,7 +68,104 @@ export const REMOTE_LIST_LIMIT = 5000;
 /** Entries a workspace listing returns at most; a full page may be cut off. */
 export const WORKSPACE_LIST_LIMIT = 100;
 
+type CachedValue<T> = { value: T; fetchedAt: number };
+
+function normalizeCachePath(path: string): string {
+  const cleaned = path.replace(/[\\/]+/g, '/');
+  return cleaned.length > 1 ? cleaned.replace(/\/+$/, '') : cleaned;
+}
+
+function isSameOrChildPath(candidate: string, prefix: string): boolean {
+  const normalizedCandidate = normalizeCachePath(candidate);
+  const normalizedPrefix = normalizeCachePath(prefix);
+  if (normalizedCandidate === normalizedPrefix) return true;
+  const base = normalizedPrefix === '/' ? '/' : `${normalizedPrefix}/`;
+  return normalizedCandidate.startsWith(base);
+}
+
+/**
+ * Lightweight in-memory short-TTL + in-flight deduplication cache for
+ * `FileSource` directory listings and file reads, with write invalidation.
+ */
+function createFileSourceCache(parentPathOf: (path: string) => string, ttlMs = FILE_SOURCE_CACHE_TTL_MS) {
+  const listCache = new Map<string, CachedValue<FileSourceEntry[]>>();
+  const listInFlight = new Map<string, Promise<FileSourceEntry[]>>();
+  const readCache = new Map<string, CachedValue<FileSourceFile>>();
+  const readInFlight = new Map<string, Promise<FileSourceFile>>();
+
+  const cap = <T>(map: Map<string, T>) => {
+    while (map.size > FILE_SOURCE_MAX_ENTRIES) {
+      const oldest = map.keys().next().value;
+      if (oldest === undefined) break;
+      map.delete(oldest);
+    }
+  };
+
+  const fetchWithCache = <T>(
+    cache: Map<string, CachedValue<T>>,
+    inFlight: Map<string, Promise<T>>,
+    key: string,
+    loader: () => Promise<T>,
+    options?: FileSourceReadOptions,
+  ): Promise<T> => {
+    const normalized = normalizeCachePath(key);
+    if (!options?.force) {
+      const cached = cache.get(normalized);
+      if (cached && Date.now() - cached.fetchedAt < ttlMs) {
+        return Promise.resolve(cached.value);
+      }
+      const running = inFlight.get(normalized);
+      if (running) return running;
+    } else {
+      cache.delete(normalized);
+    }
+    const promise = loader().then((value) => {
+      cache.delete(normalized);
+      cache.set(normalized, { value, fetchedAt: Date.now() });
+      cap(cache);
+      return value;
+    }).finally(() => {
+      if (inFlight.get(normalized) === promise) inFlight.delete(normalized);
+    });
+    inFlight.set(normalized, promise);
+    return promise;
+  };
+
+  const invalidateTree = (targetPath?: string) => {
+    if (!targetPath) {
+      listCache.clear();
+      listInFlight.clear();
+      readCache.clear();
+      readInFlight.clear();
+      return;
+    }
+    const parent = parentPathOf(targetPath);
+    for (const map of [listCache, listInFlight] as const) {
+      for (const key of [...map.keys()]) {
+        if (isSameOrChildPath(key, targetPath) || normalizeCachePath(key) === normalizeCachePath(parent)) {
+          map.delete(key);
+        }
+      }
+    }
+    for (const map of [readCache, readInFlight] as const) {
+      for (const key of [...map.keys()]) {
+        if (isSameOrChildPath(key, targetPath)) map.delete(key);
+      }
+    }
+  };
+
+  return {
+    list: (directory: string, loader: () => Promise<FileSourceEntry[]>, options?: FileSourceReadOptions) =>
+      fetchWithCache(listCache, listInFlight, directory, loader, options),
+    read: (path: string, loader: () => Promise<FileSourceFile>, options?: FileSourceReadOptions) =>
+      fetchWithCache(readCache, readInFlight, path, loader, options),
+    invalidate: invalidateTree,
+  };
+}
+
 export function workspaceFileSource(api: () => V2ApiClient, rootPath: string, canUseSystemShell = false): FileSource {
+  const parentPath = (path: string) => path.replace(/[\\/][^\\/]*[\\/]?$/, '') || path;
+  const cache = createFileSourceCache(parentPath);
   return {
     key: `workspace:${rootPath}`,
     label: rootPath.split(/[/\\]/).filter(Boolean).pop() || rootPath || 'workspace',
@@ -69,14 +173,21 @@ export function workspaceFileSource(api: () => V2ApiClient, rootPath: string, ca
     canAddReference: true,
     listLimit: WORKSPACE_LIST_LIMIT,
     canUseSystemShell,
-    list: async (directory) => {
+    list: (directory, options) => cache.list(directory, async () => {
       const snapshot = await api().listWorkspaceEntries(directory, '', WORKSPACE_LIST_LIMIT);
       return sortFileEntries(snapshot.entries.map((entry) => ({ ...entry, path: absoluteEntryPath(directory, entry.path) })));
+    }, options),
+    read: (path, options) => cache.read(path, () => api().readWorkspaceFile(path), options),
+    save: async (path, text, expectedText) => {
+      try {
+        return await api().saveWorkspaceFile(path, text, expectedText);
+      } finally {
+        cache.invalidate(path);
+      }
     },
-    read: (path) => api().readWorkspaceFile(path),
-    save: (path, text, expectedText) => api().saveWorkspaceFile(path, text, expectedText),
     joinPath: absoluteEntryPath,
-    parentPath: (path) => path.replace(/[\\/][^\\/]*[\\/]?$/, '') || path,
+    parentPath,
+    invalidate: cache.invalidate,
   };
 }
 
@@ -160,6 +271,7 @@ export async function downloadRemoteFile(api: V2ApiClient, connectionId: string,
 
 export function remoteFileSource(api: () => V2ApiClient, binding: RemoteFilesBinding): FileSource {
   const id = binding.connectionId;
+  const cache = createFileSourceCache(remoteParentPath);
   return {
     key: `remote:${id}`,
     label: binding.label,
@@ -169,19 +281,50 @@ export function remoteFileSource(api: () => V2ApiClient, binding: RemoteFilesBin
     // The backend lists at most this many entries (then flags `truncated`),
     // so a full listing gets the tree's "more not shown" note.
     listLimit: REMOTE_LIST_LIMIT,
-    list: async (directory) => (await api().listRemoteEntries(id, directory)).entries,
-    read: (path) => api().readRemoteFile(id, path),
-    save: (path, text, expectedText) => api().saveRemoteFile(id, path, text, expectedText),
+    list: (directory, options) => cache.list(directory, async () => (await api().listRemoteEntries(id, directory)).entries, options),
+    read: (path, options) => cache.read(path, () => api().readRemoteFile(id, path), options),
+    save: async (path, text, expectedText) => {
+      try {
+        return await api().saveRemoteFile(id, path, text, expectedText);
+      } finally {
+        cache.invalidate(path);
+      }
+    },
     joinPath: remoteJoinPath,
     parentPath: remoteParentPath,
+    invalidate: cache.invalidate,
     upload: async (directory, file, overwrite) => {
       const path = remoteJoinPath(directory, file.name);
-      await uploadRemoteFile(api(), id, path, file, overwrite);
-      return path;
+      try {
+        await uploadRemoteFile(api(), id, path, file, overwrite);
+        return path;
+      } finally {
+        cache.invalidate(path);
+        cache.invalidate(directory);
+      }
     },
     download: (path) => downloadRemoteFile(api(), id, path),
-    mkdir: async (path) => { await api().createRemoteDirectory(id, path); },
-    rename: async (from, to) => { await api().renameRemoteEntry(id, from, to); },
-    remove: async (path) => { await api().deleteRemoteEntry(id, path); },
+    mkdir: async (path) => {
+      try {
+        await api().createRemoteDirectory(id, path);
+      } finally {
+        cache.invalidate(path);
+      }
+    },
+    rename: async (from, to) => {
+      try {
+        await api().renameRemoteEntry(id, from, to);
+      } finally {
+        cache.invalidate(from);
+        cache.invalidate(to);
+      }
+    },
+    remove: async (path) => {
+      try {
+        await api().deleteRemoteEntry(id, path);
+      } finally {
+        cache.invalidate(path);
+      }
+    },
   };
 }
