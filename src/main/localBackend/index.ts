@@ -663,7 +663,9 @@ export class LocalBackendManager {
   /** `pair approve` inside a running TodeX container that has no shared socket (Docker Desktop). */
   async dockerApprove(container: unknown, verificationCode: unknown): Promise<void> {
     if (typeof container !== 'string' || typeof verificationCode !== 'string' || !VERIFICATION_CODE.test(verificationCode)) throw new TypeError('request');
-    if (!this.dockerContainers.length) this.dockerContainers = await dockerInstances();
+    if (!this.dockerContainers.some((entry) => entry.container === container)) {
+      this.dockerContainers = await dockerInstances();
+    }
     if (!this.dockerContainers.some((entry) => entry.container === container)) throw new Error(`${container} is not a running TodeX container`);
     await dockerPairApprove(container, verificationCode);
   }

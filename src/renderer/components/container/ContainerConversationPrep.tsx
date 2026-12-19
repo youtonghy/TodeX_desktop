@@ -58,7 +58,10 @@ export function ContainerConversationPrep({ session }: { session: TodeXSession }
   // Bumped after an install, so the installable list is read again.
   const [refreshTick, setRefreshTick] = useState(0);
 
-  const isContainer = (profile: { id: string; serverUrl: string }) => isContainerProfile(profile, containerIdsRef.current);
+  const isContainer = (profile: { id: string; serverUrl: string }) => (
+    isContainerProfile(profile, containerIdsRef.current)
+    || sessionRef.current.backendLinkStatus[profile.id]?.serverVersion?.deployment === 'container'
+  );
 
   const sourceFor = (targetId: string) => {
     const current = sessionRef.current;
@@ -129,7 +132,9 @@ export function ContainerConversationPrep({ session }: { session: TodeXSession }
       if (outcome.synced) lastSync.current.set(syncKey, Date.now());
       if (outcome.installed) setRefreshTick((value) => value + 1);
       report(outcome, agent);
-      return { installed: outcome.installed };
+      // Refresh the provider list whenever a CLI was installed or config was written
+      // (e.g. an account was synced and activated), so the next create sees fresh availability.
+      return { installed: outcome.installed || outcome.written > 0 };
     } catch (error) {
       const stage = error instanceof ContainerPrepareError ? error.stage : 'sync';
       throw new Error(tRef.current(stage === 'install' ? 'container.prepare.installFailed' : 'container.prepare.syncFailed', { agent, error: errorText(error) }));
@@ -153,7 +158,11 @@ export function ContainerConversationPrep({ session }: { session: TodeXSession }
   // Which agents each connected container can install on a first send:
   // missing there, installable, and (when a host backend is connected) usable on the host.
   const openContainers = session.backendConnections
-    .filter((profile) => isContainerProfile(profile, containerIds) && session.backendLinkStatus[profile.id]?.state === 'open')
+    .filter((profile) => {
+      const link = session.backendLinkStatus[profile.id];
+      return link?.state === 'open'
+        && (isContainerProfile(profile, containerIds) || link.serverVersion?.deployment === 'container');
+    })
     .map((profile) => `${profile.id}@${session.backendLinkStatus[profile.id]?.epoch ?? 0}`)
     .join(',');
   const hostAgents = (targetId: string): ProviderKind[] | null => {

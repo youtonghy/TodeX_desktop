@@ -48,7 +48,8 @@ export function ContainerFreezer({ session }: { session: TodeXSession }) {
     let first = true;
     const sample = async () => {
       const api = window.todexDesktop.container;
-      const env = await api.environment();
+      let env = await api.environment();
+      if (env.problem && !cancelled) env = await api.environment(true);
       if (cancelled || env.problem) return;
       const prefs = await loadJson<ContainerPrefs>(CONTAINER_PREFS_KEY, {});
       const minutes = Number(prefs?.freezeIdleMinutes) || 0;
@@ -99,7 +100,8 @@ export function ContainerFreezer({ session }: { session: TodeXSession }) {
     let cancelled = false;
     const api = window.todexDesktop.container;
     void api.environment()
-      .then(async (env) => {
+      .then(async (cached) => {
+        const env = cached.problem && !cancelled ? await api.environment(true) : cached;
         if (env.problem) return;
         const items = await api.list();
         if (!cancelled) noteContainerProfiles(sessionRef.current.backendConnections, items);
