@@ -715,6 +715,7 @@ function createWindow(): BrowserWindow {
   // exponential backoff so a persistent crash does not spin a reload loop.
   let rendererCrashCount = 0;
   let rendererReloadTimer: ReturnType<typeof setTimeout> | null = null;
+  let mainFrameLoadFailed = false;
   window.on('closed', () => {
     if (rendererReloadTimer) {
       clearTimeout(rendererReloadTimer);
@@ -724,7 +725,10 @@ function createWindow(): BrowserWindow {
   // A reload (or crash) drops the renderer's state: its preview tabs, relay
   // sockets and setup jobs would otherwise outlive the page that owns them.
   window.webContents.on('did-start-navigation', (details) => {
-    if (details.isMainFrame && !details.isSameDocument) releaseRendererResources(window.webContents, 'navigation');
+    if (details.isMainFrame && !details.isSameDocument) {
+      mainFrameLoadFailed = false;
+      releaseRendererResources(window.webContents, 'navigation');
+    }
   });
   window.webContents.on('render-process-gone', (_event, details) => {
     debugLog('fatal', 'renderer.process-gone', { id: window.webContents.id, details });
@@ -763,12 +767,14 @@ function createWindow(): BrowserWindow {
     console.error('TodeX preload error', path, error);
   });
   window.webContents.on('did-finish-load', () => {
+    if (mainFrameLoadFailed) return;
     rendererCrashCount = 0;
     debugLog('info', 'renderer.did-finish-load', { id: window.webContents.id, url: window.webContents.getURL() });
     console.log('TodeX renderer loaded');
   });
-  window.webContents.on('did-fail-load', (_event, code, description, url) => {
-    debugLog('error', 'renderer.did-fail-load', { code, description, url });
+  window.webContents.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
+    if (isMainFrame) mainFrameLoadFailed = true;
+    debugLog('error', 'renderer.did-fail-load', { code, description, url, isMainFrame });
     console.error('TodeX renderer failed to load', code, description, url);
   });
 
@@ -824,6 +830,14 @@ let localBackend: LocalBackendManager | null = null;
 let containers: ContainerManager | null = null;
 let localBackendStopped = false;
 
+function stopLocalBackendOnQuit(): boolean {
+  return (readStore()[LOCAL_BACKEND_PREFS_KEY] as { stopOnQuit?: unknown } | undefined)?.stopOnQuit === true;
+}
+
+function stopContainersOnQuit(): boolean {
+  return (readStore()[CONTAINER_PREFS_KEY] as ContainerPrefs | undefined)?.stopOnQuit === true;
+}
+
 app.whenReady().then(() => {
   if (!singleInstance) return;
   setMainLocale(app.getLocale());
@@ -840,7 +854,7 @@ app.whenReady().then(() => {
     appOrigin: DESKTOP_APP_ORIGIN,
     isRendererOrigin: isRendererEntryOrigin,
     isRendererUrl: isRendererEntryUrl,
-    stopOnQuit: () => (readStore()[LOCAL_BACKEND_PREFS_KEY] as { stopOnQuit?: unknown } | undefined)?.stopOnQuit === true,
+    stopOnQuit: stopLocalBackendOnQuit,
     rememberRunning: (running) => {
       const store = readStore();
       if (store[LOCAL_BACKEND_RUNNING_KEY] === running) return;
@@ -1151,15 +1165,26 @@ app.on('before-quit', (event) => {
   if (!singleInstance) return;
   debugLog('info', 'app.before-quit');
   flushStore();
-  // "Stop when TodeX quits": hold the quit until `daemon stop` and the container stops return.
-  if (localBackend && !localBackendStopped) {
+  // "Stop when TodeX quits": hold the quit until `daemon stop` and the container
+  // stops return. Only prevent the quit when at least one is configured to stop,
+  // and resume via `setImmediate` so an already-resolved promise cannot re-enter
+  // `app.quit()` before Electron finishes unwinding this `before-quit` dispatch
+  // (which otherwise resets the quit flag on macOS and leaves a windowless app).
+  if (localBackendStopped) return;
+  const stopBackend = Boolean(localBackend && stopLocalBackendOnQuit());
+  const stopContainers = Boolean(containers && stopContainersOnQuit());
+  if (!stopBackend && !stopContainers) {
     localBackendStopped = true;
-    event.preventDefault();
-    void Promise.all([
-      localBackend.stopForQuit().catch((error) => debugLog('error', 'localBackend.stopForQuit.failed', { error })),
-      containers?.stopForQuit().catch((error) => debugLog('error', 'container.stopForQuit.failed', { error })),
-    ]).finally(() => app.quit());
+    return;
   }
+  localBackendStopped = true;
+  event.preventDefault();
+  void Promise.all([
+    stopBackend ? localBackend!.stopForQuit().catch((error) => debugLog('error', 'localBackend.stopForQuit.failed', { error })) : null,
+    stopContainers ? containers!.stopForQuit().catch((error) => debugLog('error', 'container.stopForQuit.failed', { error })) : null,
+  ]).finally(() => {
+    setImmediate(() => app.quit());
+  });
 });
 app.on('child-process-gone', (_event, details) => debugLog('error', 'app.child-process-gone', { details }));
 app.on('window-all-closed', () => {

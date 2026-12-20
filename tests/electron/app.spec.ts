@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
@@ -18,7 +18,7 @@ let app: ElectronApplication;
 let page: Page;
 
 test.beforeAll(async () => {
-  sandbox = mkdtempSync(join(tmpdir(), 'todex-e2e-'));
+  sandbox = realpathSync(mkdtempSync(join(tmpdir(), 'todex-e2e-')));
   const configHome = join(sandbox, 'config');
   mkdirSync(join(configHome, 'todex-desktop'), { recursive: true });
   writeFileSync(
@@ -34,7 +34,14 @@ async function launch() {
     cwd: root,
     // e.g. `--ozone-platform=wayland` on a Wayland desktop; CI runs under xvfb.
     // The labels below are Chinese; pin the UI language whatever the host's is.
-    args: [...(process.env.TODEX_E2E_ELECTRON_ARGS?.split(' ').filter(Boolean) ?? []), '--lang=zh-CN', '--use-fake-device-for-media-stream', '.'],
+    // `--user-data-dir` isolates macOS too (macOS ignores XDG_CONFIG_HOME).
+    args: [
+      ...(process.env.TODEX_E2E_ELECTRON_ARGS?.split(' ').filter(Boolean) ?? []),
+      `--user-data-dir=${join(configHome, 'todex-desktop')}`,
+      '--lang=zh-CN',
+      '--use-fake-device-for-media-stream',
+      '.',
+    ],
     env: {
       ...process.env,
       LANG: 'zh_CN.UTF-8',
@@ -48,7 +55,7 @@ async function launch() {
 }
 
 test.afterAll(async () => {
-  await app?.close();
+  await app?.close().catch(() => undefined);
   if (sandbox) rmSync(sandbox, { recursive: true, force: true });
 });
 
@@ -209,4 +216,36 @@ test('keeps the on-device history cache across a restart', async () => {
   // The tour skipped above stays closed.
   await expect(page.getByRole('button', { name: '自定义布局' })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('dialog', { name: '欢迎使用 TodeX' })).toBeHidden();
+});
+
+test('exits on the first app.quit() both with stopOnQuit off and on', async () => {
+  const defaultLog = join(sandbox, 'quit-default.txt');
+  const closedDefault = app.waitForEvent('close');
+  await app.evaluate(({ app }, target) => {
+    const fs = process.getBuiltinModule('node:fs') as typeof import('node:fs');
+    app.on('before-quit', (event) => {
+      fs.appendFileSync(target, `${event.defaultPrevented}\n`);
+    });
+    setImmediate(() => app.quit());
+  }, defaultLog);
+  await closedDefault;
+  expect(readFileSync(defaultLog, 'utf8').trim().split('\n')).toEqual(['false']);
+
+  // With stopOnQuit enabled, before-quit defers to stopForQuit() and resumes
+  // in a macrotask instead of re-entering app.quit() in a microtask.
+  await launch();
+  await page.evaluate(() => window.todexDesktop.store.set('todex.desktop.localBackend.v1', { stopOnQuit: true }));
+  const storeFile = join(sandbox, 'config', 'todex-desktop', 'todex-desktop-store.json');
+  await expect.poll(() => (JSON.parse(readFileSync(storeFile, 'utf8'))['todex.desktop.localBackend.v1'] as { stopOnQuit?: boolean } | undefined)?.stopOnQuit).toBe(true);
+  const stopOnQuitLog = join(sandbox, 'quit-stop-on-quit.txt');
+  const closedStopOnQuit = app.waitForEvent('close');
+  await app.evaluate(({ app }, target) => {
+    const fs = process.getBuiltinModule('node:fs') as typeof import('node:fs');
+    app.on('before-quit', (event) => {
+      fs.appendFileSync(target, `${event.defaultPrevented}\n`);
+    });
+    setImmediate(() => app.quit());
+  }, stopOnQuitLog);
+  await closedStopOnQuit;
+  expect(readFileSync(stopOnQuitLog, 'utf8').trim().split('\n')).toEqual(['true', 'false']);
 });
