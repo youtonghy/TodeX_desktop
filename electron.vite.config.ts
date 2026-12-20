@@ -7,6 +7,7 @@ import type { Plugin } from 'vite';
 
 const desktopRoot = import.meta.dirname;
 const buildVersion = process.env.TODEX_BUILD_VERSION?.trim() || 'DEV0.0.0';
+const rendererDevPort = Number(process.env.TODEX_RENDERER_PORT) || 45173;
 
 /**
  * BoardUI source is licensed, so it lives in the private sibling checkout
@@ -72,6 +73,26 @@ const rendererCsp: Plugin = {
   }],
 };
 
+/**
+ * Work around an electron-vite + Vite 8 mismatch: when the configured port is
+ * busy, Vite falls back to the next free port without mutating
+ * `server.config.server.port`, so electron-vite still points Electron's
+ * `ELECTRON_RENDERER_URL` at the old port. Syncing the actual bound port on
+ * `listening` keeps `ELECTRON_RENDERER_URL` accurate even on port fallback.
+ */
+const syncBoundPort: Plugin = {
+  name: 'todex-sync-bound-port',
+  apply: 'serve',
+  configureServer(server) {
+    server.httpServer?.once('listening', () => {
+      const address = server.httpServer?.address();
+      if (address && typeof address === 'object' && address.port) {
+        server.config.server.port = address.port;
+      }
+    });
+  },
+};
+
 export default defineConfig({
   main: {
     define: {
@@ -107,6 +128,7 @@ export default defineConfig({
     },
     server: {
       host: '127.0.0.1',
+      port: rendererDevPort,
     },
     resolve: {
       alias: {
@@ -124,6 +146,6 @@ export default defineConfig({
       },
       dedupe: boardUiDependencies,
     },
-    plugins: [react(), tailwindcss(), rendererCsp],
+    plugins: [react(), tailwindcss(), rendererCsp, syncBoundPort],
   },
 });
