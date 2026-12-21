@@ -52,6 +52,7 @@ import { isStandbyProfile } from './backendRouting';
 import {
   DevicePairingRetryableError,
   PAIRING_POLL_INTERVAL_MS,
+  abortableDelay,
   beginDevicePairing,
   nextPairingPollDelayMs,
   type DevicePairingRequest,
@@ -1168,18 +1169,4 @@ async function pollUntilDone(request: DevicePairingRequest, signal?: AbortSignal
   } finally {
     if (!approved) await request.cancel().catch(() => undefined);
   }
-}
-
-function abortableDelay(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve();
-    }, ms);
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(new DOMException('Aborted', 'AbortError'));
-    };
-    signal?.addEventListener('abort', onAbort, { once: true });
-  });
 }

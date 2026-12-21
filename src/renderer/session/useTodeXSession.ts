@@ -1434,16 +1434,16 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     });
   }, []);
 
-  const setConversationAttachments = useCallback((conversationId: string, value: SetStateAction<ComposerAttachmentDraft[]>) => {
-    if (!conversationId) {
-      return;
-    }
-    setComposerAttachments((current) => {
+  const updateConversationList = useCallback(<Item,>(
+    setter: (updater: (current: Record<string, Item[]>) => Record<string, Item[]>) => void,
+    conversationId: string,
+    value: SetStateAction<Item[]>,
+  ) => {
+    if (!conversationId) return;
+    setter((current) => {
       const previous = current[conversationId] ?? [];
       const next = typeof value === 'function' ? value(previous) : value;
-      if (next === previous) {
-        return current;
-      }
+      if (next === previous) return current;
       if (next.length === 0) {
         const { [conversationId]: _removed, ...rest } = current;
         return rest;
@@ -1452,23 +1452,13 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     });
   }, []);
 
+  const setConversationAttachments = useCallback((conversationId: string, value: SetStateAction<ComposerAttachmentDraft[]>) => {
+    updateConversationList(setComposerAttachments, conversationId, value);
+  }, [updateConversationList]);
+
   const setConversationSelectedSkills = useCallback((conversationId: string, value: SetStateAction<SelectedSkillAttachment[]>) => {
-    if (!conversationId) {
-      return;
-    }
-    setSelectedSkills((current) => {
-      const previous = current[conversationId] ?? [];
-      const next = typeof value === 'function' ? value(previous) : value;
-      if (next === previous) {
-        return current;
-      }
-      if (next.length === 0) {
-        const { [conversationId]: _removed, ...rest } = current;
-        return rest;
-      }
-      return { ...current, [conversationId]: next };
-    });
-  }, []);
+    updateConversationList(setSelectedSkills, conversationId, value);
+  }, [updateConversationList]);
 
   // Candidates an older build kept in the client move to the backend queue
   // once (see the migration effect further down); nothing about queued
