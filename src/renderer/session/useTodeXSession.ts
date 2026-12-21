@@ -150,7 +150,6 @@ import {
   nextSocketBacklogStreak,
   type SocketBacklogStreak,
     MAX_TIMELINE_ITEMS,
-  capTimelinePerConversation,
   type EarlierHistoryStatus,
   mergeSequenceRanges,
   MAX_USAGE_RECORDS,
@@ -2215,19 +2214,18 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     if (!hydrated) {
       return;
     }
-    const persist = () => {
+    const persist = (meta?: { conversationId?: string }) => {
       const localConversationIds = new Set(stores.conversations.get().filter((item) => !isV2Conversation(item) && !isPrivateConversation(item)).map((item) => item.id));
-      const local = stores.timeline.get()
-        .filter((entry) => !entry.conversationId || localConversationIds.has(entry.conversationId))
-        .slice(0, MAX_TIMELINE_ITEMS);
+      if (meta?.conversationId && !localConversationIds.has(meta.conversationId)) return;
+      const local = stores.timeline.getLocalPersistable(localConversationIds, MAX_TIMELINE_ITEMS);
       const previous = persistedTimelineRef.current;
       if (local.length === previous.length && local.every((entry, index) => entry === previous[index])) return;
       persistedTimelineRef.current = local;
       scheduleJsonSave(TIMELINE_STORAGE_KEY, local);
     };
     persist();
-    const unsubscribeTimeline = stores.timeline.subscribe(persist);
-    const unsubscribeConversations = stores.conversations.subscribe(persist);
+    const unsubscribeTimeline = stores.timeline.subscribeWithMeta(persist);
+    const unsubscribeConversations = stores.conversations.subscribe(() => persist());
     return () => {
       unsubscribeTimeline();
       unsubscribeConversations();
@@ -2723,10 +2721,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     const boundAttachments = bindSentAttachmentEvents(sentAttachmentRecordsRef.current, localId, appliedEvents);
     if (boundAttachments !== sentAttachmentRecordsRef.current) updateSentAttachmentRecords(boundAttachments);
     if (conversation.v2ConversationId) refillSentAttachments(localId, conversation.v2ConversationId, state.timeline);
-    setTimeline((current) => capTimelinePerConversation([
-      ...state.timeline.map((entry) => stampTimelineEntry(entry, localId)),
-      ...current.filter((entry) => entry.conversationId !== localId),
-    ]));
+    stores.timeline.replaceConversation(localId, state.timeline.map((entry) => stampTimelineEntry(entry, localId)));
     const hasEarlier = conversationRecoveryRef.current?.hasEarlierHistory(state.conversationId) ?? false;
     setEarlierHistory((current) => {
       const existing = current[localId];
@@ -3223,8 +3218,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     setOpenStatusByConversation(withoutReleased);
     setEarlierHistory(withoutReleased);
     pruneConversationState(released);
-    setTimeline((current) => current.some((entry) => entry.conversationId && releasedIds.has(entry.conversationId))
-      ? current.filter((entry) => !entry.conversationId || !releasedIds.has(entry.conversationId)) : current);
+    stores.timeline.removeConversations(releasedIds);
   }, [isConversationPinned]);
   useEffect(() => {
     if (!activeConversationId) return;
@@ -3380,10 +3374,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       let lastMarkAt = 0;
       const attentionAt = () => {
-        let latest = 0;
-        for (const entry of stores.timeline.get()) {
-          if (entry.conversationId === conversationId && entry.at > latest) latest = entry.at;
-        }
+        const latest = stores.timeline.getSummary(conversationId)?.latestAt ?? 0;
         const record = stores.conversations.get().find((item) => item.id === conversationId);
         return Math.max(latest, record?.updatedAt ?? 0, record?.lastCompletedAt ?? 0);
       };
@@ -3402,7 +3393,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
         else timer = setTimeout(markRead, wait);
       };
       markRead();
-      const unsubscribeTimeline = stores.timeline.subscribe(scheduleMark);
+      const unsubscribeTimeline = stores.timeline.subscribeConversation(conversationId, scheduleMark);
       const unsubscribeConversations = stores.conversations.subscribe(markRead);
       window.addEventListener('focus', markRead);
       document.addEventListener('visibilitychange', markRead);
@@ -3419,8 +3410,8 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
 
 
   const appendTimeline = useCallback((entry: TimelineEntry) => {
-    setTimeline((current) => capTimelinePerConversation([entry, ...current]));
-  }, []);
+    stores.timeline.prependEntry(entry);
+  }, [stores]);
 
   const rememberMentionReferences = useCallback((workspaceId: string, references: MentionReference[]) => {
     const files = references
@@ -5330,7 +5321,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     setWorkspaces(dropped.workspaces);
     setConversations(dropped.conversations);
     setWorkspaceTombstones(dropped.tombstones);
-    setTimeline((current) => current.filter((entry) => !dropped.conversationIds.has(entry.conversationId ?? '')));
+    stores.timeline.removeConversations(dropped.conversationIds);
     const activeDropped = stores.workspaces.get().some((workspace) => workspace.id === activeWorkspaceRef.current && workspace.backendConnectionId === fromId);
     if (activeDropped || dropped.conversationIds.has(activeConversationRef.current)) {
       const next = dropped.workspaces[0];
@@ -5722,8 +5713,8 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       setWorkspaces((current) => current.filter((workspace) => !scope.workspace(workspace)));
       setConversations((current) => current.filter((conversation) => !removed.has(conversation.id)));
       // Entries of a kept conversation (another backend's) stay.
-      setTimeline((current) => current.filter((entry) => !removed.has(entry.conversationId ?? '')
-        && (entry.workspaceId !== workspaceId || Boolean(entry.conversationId))));
+      stores.timeline.removeWhere((entry) => removed.has(entry.conversationId ?? '')
+        || (entry.workspaceId === workspaceId && !entry.conversationId));
       const pruneConversationState = <T,>(current: Record<string, T>) => {
         const next = { ...current };
         removedConversationIds.forEach((id) => {
@@ -6036,7 +6027,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     && !pendingV2ConversationCreatesRef.current.has(conversation.id)
     && !pendingV2FirstPromptsRef.current.has(conversation.id)
     && canSwitchConversationAgent(conversation, {
-      timeline: stores.timeline.get(),
+      timeline: stores.timeline.forConversation(conversation.id),
       thinking: thinkingConversationsRef.current[conversation.id] === true,
     })
   ), [hasComposerContent, stores]);
@@ -6275,7 +6266,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       return;
     }
     if (!canSwitchConversationAgent(conversation, {
-      timeline: stores.timeline.get().filter((entry) => entry.conversationId === conversation.id),
+      timeline: stores.timeline.forConversation(conversation.id),
       thinking: thinkingConversationsRef.current[conversation.id] === true,
     })) {
       desktopAlert(t('alert.cannotSwitchAgent'), t('alert.cannotSwitchAgentBody'));
@@ -7455,8 +7446,8 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     if (conversation.preview?.trim() || turnIdsRef.current[conversation.id] || thinkingConversationsRef.current[conversation.id] === true) {
       return true;
     }
-    return stores.timeline.get().some(
-      (entry) => entry.conversationId === conversation.id && (entry.kind === 'outgoing' || entry.kind === 'incoming'),
+    return stores.timeline.forConversation(conversation.id).some(
+      (entry) => entry.kind === 'outgoing' || entry.kind === 'incoming',
     );
   }, [stores]);
 
@@ -7911,8 +7902,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     setEarlierHistory(without);
     setTurnIds(without);
     setThinkingConversations(without);
-    setTimeline((current) => current.some((entry) => entry.conversationId && ids.has(entry.conversationId))
-      ? current.filter((entry) => !entry.conversationId || !ids.has(entry.conversationId)) : current);
+    stores.timeline.removeConversations(ids);
     updateSentAttachmentRecords(withoutPrivateEntries(sentAttachmentRecordsRef.current, ids));
     setUsageRecords((current) => withoutPrivateEntries(current, ids));
     recentConversationIdsRef.current = recentConversationIdsRef.current.filter((id) => !ids.has(id));
@@ -7941,7 +7931,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     if (conversation?.legacyCodex) {
       removeConversation(conversationId);
       setConversations((current) => current.filter((item) => item.id !== conversationId));
-      setTimeline((current) => current.filter((entry) => entry.conversationId !== conversationId));
+      stores.timeline.removeConversations(new Set([conversationId]));
       pruneConversationState([conversationId], { drafts: true });
       return { status: 'deleted' };
     }
@@ -8289,8 +8279,8 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       desktopAlert(t('alert.noConversation'), t('alert.pickCodexConversation'));
       return false;
     }
-    const lastMessage = stores.timeline.get().find(
-      (entry) => entry.conversationId === conversationId && entry.kind === 'incoming' && entry.subtitle.trim(),
+    const lastMessage = stores.timeline.forConversation(conversationId).find(
+      (entry) => entry.kind === 'incoming' && entry.subtitle.trim(),
     );
     if (!lastMessage) {
       desktopAlert('Copy', t('alert.noCodexReply'));
@@ -8315,7 +8305,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     const transcript = v2Id
       ? await fetchConversationTranscriptTail((id, before, limit) => decryptedHistoryReplay(id, v2ApiForConversation(id).replayEventsBefore(id, before, limit, 'full'), 'full'),
         v2Id, conversation.workspaceId, { title: conversation.title, maxBytes })
-      : { entries: transcriptEntries(stores.timeline.get().filter((entry) => entry.conversationId === conversationId)), olderUnread: false };
+      : { entries: transcriptEntries(stores.timeline.forConversation(conversationId)), olderUnread: false };
     return conversationTranscriptMarkdown(transcript.entries, { title: conversation.title, maxBytes, olderUnread: transcript.olderUnread });
   }, [decryptedHistoryReplay, v2ApiForConversation]);
 

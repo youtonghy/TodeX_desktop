@@ -49,7 +49,7 @@ import { searchConversations } from '../session/conversationSearch';
 import { useSidebarGroupCollapse } from '../session/useSidebarGroupCollapse';
 import { useSidebarIconMotion, useSidebarLayout, useSidebarPaging, useSidebarWorkspaceExpansion, type SidebarPaging } from '../session/sidebarLayout';
 import { platform } from '../platform';
-import { sameRecordValues, useRuntimeSelector, useTimelineSelector } from '../session/conversationStore';
+import { sameRecordValues, useConversationSummariesSelector, useRuntimeSelector, useTimelineSelector } from '../session/conversationStore';
 import { awaitedBackgroundTasks, type ConversationRuntime } from '@todex/protocol/conversationRuntime';
 import { useKanbanTasks } from '../session/kanbanTasks';
 import { featureModeOf, setFeaturesMoreOpen, useFeatureModes, useFeaturesMoreOpen, type FeatureId } from '../session/featureToggles';
@@ -724,23 +724,16 @@ export function AppSidebar({
     () => sameTimelineInfo(Object.fromEntries(session.conversations.map((conversation) => [conversation.id, conversation.lastReadAt ?? 0]))),
     [session.conversations],
   );
-  const timelineInfoMap = useTimelineSelector(session.stores, (timeline) => {
+  const timelineInfoMap = useConversationSummariesSelector(session.stores, (summaries) => {
     const map: Record<string, TimelineInfo> = {};
-    for (let i = 0; i < timeline.length; i++) {
-      const entry = timeline[i];
-      if (!entry?.conversationId || !entry?.at) continue;
-      const existing = map[entry.conversationId] ??= { latestAt: 0, latestIncomingAt: 0, firstPrompt: '', firstPromptAt: Infinity };
-      if (entry.at > existing.latestAt) {
-        existing.latestAt = entry.at;
-        existing.latestEntry = entry;
-      }
-      if (entry.kind === 'incoming' && entry.at > existing.latestIncomingAt) {
-        existing.latestIncomingAt = entry.at;
-      }
-      if (entry.kind === 'outgoing' && entry.at < existing.firstPromptAt && entry.subtitle.trim()) {
-        existing.firstPrompt = entry.subtitle;
-        existing.firstPromptAt = entry.at;
-      }
+    for (const [id, summary] of Object.entries(summaries)) {
+      map[id] = {
+        latestAt: summary.latestAt,
+        latestEntry: summary.latestEntry,
+        latestIncomingAt: summary.latestIncomingAt,
+        firstPrompt: summary.firstPrompt,
+        firstPromptAt: summary.firstPromptAt,
+      };
     }
     return map;
   }, sameInfo);

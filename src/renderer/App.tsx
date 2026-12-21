@@ -36,11 +36,11 @@ import { AppIcon } from './components/AppIcon';
 import { ChatPanel } from './screens/ChatPanel';
 import { HistoryRecoveryNotice } from './components/HistoryRecoveryNotice';
 import { Field } from './components/Field';
-import { connectionStateLabel, conversationDisplayTitle, firstPromptText, createWorkspaceDirectory, fetchWorkspaceDirectorySnapshot, isPrivateConversation, isUnmountedPathError } from './session/helpers';
+import { connectionStateLabel, conversationDisplayTitle, createWorkspaceDirectory, fetchWorkspaceDirectorySnapshot, isPrivateConversation, isUnmountedPathError } from './session/helpers';
 import { pickedHostPathToBackend } from './session/hostPaths';
 import { WorkspaceMountHint } from './components/WorkspaceMountHint';
 import { platform } from './platform';
-import { useTimelineSelector } from './session/conversationStore';
+import { useConversationSummary } from './session/conversationStore';
 import { slots } from './platform/slots';
 import { isLocalBackendUrl } from '@todex/protocol/mobileParity';
 import { mapHostPathToBackend } from '@todex/protocol/pathMapping';
@@ -498,8 +498,8 @@ export function App() {
   }, [themeSource]);
 
   // The same title the sidebar shows (not the raw provider-name default).
-  const activeFirstPrompt = useTimelineSelector(session.stores,
-    (timeline) => (session.activeConversation ? firstPromptText(timeline, session.activeConversation.id) : ''), Object.is);
+  const activeSummary = useConversationSummary(session.stores, session.activeConversation?.id);
+  const activeFirstPrompt = activeSummary?.firstPrompt ?? '';
   const windowConversationTitle = session.activeConversation ? conversationDisplayTitle(session.activeConversation, activeFirstPrompt) : '';
   useEffect(() => {
     const status = connectionStateLabel(session.connectionState);

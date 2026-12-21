@@ -16,7 +16,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { cx } from '@/utils/cx';
 import { ProviderIcon } from '../components/ProviderIcon';
-import { sameRecordValues, useRuntimeSelector, useTimelineSelector } from '../session/conversationStore';
+import { sameRecordValues, useConversationSummariesSelector, useRuntimeSelector } from '../session/conversationStore';
 import { readCachedProviderQuotas, writeCachedProviderQuotas } from '../session/providerQuotaCache';
 import { backendApi, getConversationStatus, isListedConversation, isPrivateConversation, workspaceDisplayName, type ConversationRecord, type TimelineEntry, type UsageRecord } from '../session/helpers';
 import { HOME_COLUMNS, HOME_MIN_HEIGHT, isHomeWidgetId, resetHomeLayout, setHomeLayout, useHomeLayout, type HomeWidgetId, type HomeWidgetLayout } from '../session/homeLayout';
@@ -191,13 +191,10 @@ export function HomePanel({ session, onOpenConversation }: Props) {
   const [dayOffset, setDayOffset] = useState(0);
 
   // --- Live status -----------------------------------------------------------
-  const latestById = useTimelineSelector(session.stores, (timeline) => {
+  const latestById = useConversationSummariesSelector(session.stores, (summaries) => {
     const map: Record<string, LatestInfo> = {};
-    for (const entry of timeline) {
-      if (!entry.conversationId) continue;
-      const existing = map[entry.conversationId] ??= { latest: undefined, latestIncomingAt: 0 };
-      if (!existing.latest || entry.at > existing.latest.at) existing.latest = entry;
-      if (entry.kind === 'incoming' && entry.at > existing.latestIncomingAt) existing.latestIncomingAt = entry.at;
+    for (const [id, summary] of Object.entries(summaries)) {
+      map[id] = { latest: summary.latestEntry, latestIncomingAt: summary.latestIncomingAt };
     }
     return map;
   }, (left, right) => sameRecordValues(left, right, (a, b) => a.latestIncomingAt === b.latestIncomingAt

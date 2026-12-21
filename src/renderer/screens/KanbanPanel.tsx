@@ -18,7 +18,7 @@ import {
   useKanbanTasks,
   type KanbanTask,
 } from '../session/kanbanTasks';
-import { sameRecordValues, useTimelineSelector } from '../session/conversationStore';
+import { sameRecordValues, useConversationSummariesSelector } from '../session/conversationStore';
 
 type Props = { session: TodeXSession; onOpenConversation: () => void };
 
@@ -61,15 +61,11 @@ export function KanbanPanel({ session, onOpenConversation }: Props) {
     [session.conversations],
   );
 
-  // Status inputs per conversation; a delta streamed into an existing row
-  // keeps them, so the board does not re-render for it.
-  const latestEntries = useTimelineSelector(session.stores, (timeline) => {
+  // Status inputs per conversation; read from incremental per-conversation summaries.
+  const latestEntries = useConversationSummariesSelector(session.stores, (summaries) => {
     const map: LatestEntries = {};
-    for (const entry of timeline) {
-      if (!entry.conversationId) continue;
-      const existing = map[entry.conversationId] ??= { latest: undefined, latestIncomingAt: 0 };
-      if (!existing.latest || entry.at > existing.latest.at) existing.latest = entry;
-      if (entry.kind === 'incoming' && entry.at > existing.latestIncomingAt) existing.latestIncomingAt = entry.at;
+    for (const [id, summary] of Object.entries(summaries)) {
+      map[id] = { latest: summary.latestEntry, latestIncomingAt: summary.latestIncomingAt };
     }
     return map;
   }, (left, right) => sameRecordValues(left, right, (a, b) => a.latestIncomingAt === b.latestIncomingAt

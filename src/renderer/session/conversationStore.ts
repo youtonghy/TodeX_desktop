@@ -1,18 +1,26 @@
-// The session's high-frequency state outside React: the timeline every
-// conversation projects into, the conversation runtimes and the sent
+// The session's high-frequency state outside React: the partitioned timeline
+// every conversation projects into, the conversation runtimes and the sent
 // attachment receipts the timeline shows. A streamed delta writes here
 // without re-rendering the app; components subscribe to the slice they
-// render (`useConversationTimeline`, `useConversationRuntime`, …) and
-// re-render only when it changes.
+// render (`useConversationTimeline`, `useConversationRuntime`,
+// `useConversationSummariesSelector`, …) and re-render only when it changes.
+import { useCallback, useRef, useSyncExternalStore } from 'react';
 import type { ConversationRuntime } from '@todex/protocol/conversationRuntime';
 import { createStore, useStoreSelector, type Store } from './store/createStore';
+import {
+  createTimelineStore,
+  type ConversationTimelineSummary,
+  type TimelineStore,
+} from './timelineStore';
 import type { ComposerSelection, ConversationRecord, TimelineEntry } from './helpers';
 import type { WorkspaceRecord, WorkspaceTombstone } from '@todex/protocol/todex';
 import { projectSentAttachments, type SentAttachmentRecord } from './sentAttachments';
 
+export type { ConversationTimelineSummary, TimelineStore } from './timelineStore';
+
 export type ConversationStores = {
-  /** Every conversation's rows, newest first (runtime projections and local rows). */
-  timeline: Store<TimelineEntry[]>;
+  /** Partitioned timeline rows per conversation (newest first) plus unscoped rows. */
+  timeline: TimelineStore;
   /** Runtime per local conversation id. */
   runtime: Store<Record<string, ConversationRuntime>>;
   sentAttachments: Store<SentAttachmentRecord[]>;
@@ -30,10 +38,13 @@ export type ConversationStores = {
 
 type Projection = { records: SentAttachmentRecord[]; projected: TimelineEntry };
 
+const EMPTY_ATTACHMENTS: SentAttachmentRecord[] = [];
+const EMPTY_TIMELINE: TimelineEntry[] = [];
+
 /** One set per session hook instance. */
 export function createConversationStores(): ConversationStores {
   return {
-    timeline: createStore<TimelineEntry[]>([]),
+    timeline: createTimelineStore(),
     runtime: createStore<Record<string, ConversationRuntime>>({}),
     sentAttachments: createStore<SentAttachmentRecord[]>([]),
     conversations: createStore<ConversationRecord[]>([]),
@@ -46,11 +57,32 @@ export function createConversationStores(): ConversationStores {
 
 const projections = new WeakMap<TimelineEntry, Projection>();
 const visibleCache = new WeakMap<ConversationStores, { timeline: TimelineEntry[]; records: SentAttachmentRecord[]; visible: TimelineEntry[] }>();
+const attachmentsByConvCache = new WeakMap<SentAttachmentRecord[], Map<string, SentAttachmentRecord[]>>();
+const convVisibleCache = new WeakMap<ConversationStores, Map<string, { raw: TimelineEntry[]; records: SentAttachmentRecord[]; visible: TimelineEntry[] }>>();
+
+function attachmentsForConversation(records: SentAttachmentRecord[], conversationId: string): SentAttachmentRecord[] {
+  if (!conversationId || records.length === 0) return EMPTY_ATTACHMENTS;
+  let index = attachmentsByConvCache.get(records);
+  if (!index) {
+    index = new Map();
+    for (let i = 0; i < records.length; i++) {
+      const record = records[i];
+      let list = index.get(record.conversationId);
+      if (!list) {
+        list = [];
+        index.set(record.conversationId, list);
+      }
+      list.push(record);
+    }
+    attachmentsByConvCache.set(records, index);
+  }
+  return index.get(conversationId) ?? EMPTY_ATTACHMENTS;
+}
 
 /** An outgoing row with the attachments sent with it; each row is projected
- * once per records version and keeps its identity otherwise. */
+ * once per conversation-records version and keeps its identity otherwise. */
 function projectRow(entry: TimelineEntry, records: SentAttachmentRecord[]): TimelineEntry {
-  if (entry.kind !== 'outgoing') return entry;
+  if (entry.kind !== 'outgoing' || records.length === 0) return entry;
   const hit = projections.get(entry);
   if (hit?.records === records) return hit.projected;
   const projected = projectSentAttachments([entry], records, entry.conversationId ?? '')[0];
@@ -58,13 +90,35 @@ function projectRow(entry: TimelineEntry, records: SentAttachmentRecord[]): Time
   return projected;
 }
 
-/** The timeline as shown (attachments bound to their rows). */
+/** Visible rows for a single conversation (attachments bound per conversation). */
+export function visibleConversationTimeline(stores: ConversationStores, conversationId: string): TimelineEntry[] {
+  if (!conversationId) return EMPTY_TIMELINE;
+  const raw = stores.timeline.forConversation(conversationId);
+  if (raw.length === 0) return EMPTY_TIMELINE;
+  const convRecords = attachmentsForConversation(stores.sentAttachments.get(), conversationId);
+  let storeMap = convVisibleCache.get(stores);
+  if (!storeMap) {
+    storeMap = new Map();
+    convVisibleCache.set(stores, storeMap);
+  }
+  const cached = storeMap.get(conversationId);
+  if (cached && cached.raw === raw && cached.records === convRecords) return cached.visible;
+  const visible = convRecords.length === 0
+    ? raw
+    : raw.map((entry) => projectRow(entry, convRecords));
+  storeMap.set(conversationId, { raw, records: convRecords, visible });
+  return visible;
+}
+
+/** The full timeline as shown (attachments bound to their rows). Lazily materialized. */
 export function visibleTimeline(stores: ConversationStores): TimelineEntry[] {
   const timeline = stores.timeline.get();
   const records = stores.sentAttachments.get();
   const cached = visibleCache.get(stores);
   if (cached && cached.timeline === timeline && cached.records === records) return cached.visible;
-  const visible = timeline.map((entry) => projectRow(entry, records));
+  const visible = records.length === 0
+    ? timeline
+    : timeline.map((entry) => projectRow(entry, attachmentsForConversation(records, entry.conversationId ?? '')));
   visibleCache.set(stores, { timeline, records, visible });
   return visible;
 }
@@ -78,6 +132,10 @@ export function sameRecordValues<Value>(left: Record<string, Value>, right: Reco
 
 function sameRows(left: readonly TimelineEntry[], right: readonly TimelineEntry[]): boolean {
   return left.length === right.length && left.every((entry, index) => entry === right[index]);
+}
+
+function sameAttachmentList(left: readonly SentAttachmentRecord[], right: readonly SentAttachmentRecord[]): boolean {
+  return left.length === right.length && left.every((item, index) => item === right[index]);
 }
 
 /** Re-renders when the selected slice of the visible timeline changes; a
@@ -98,9 +156,68 @@ export function useTimelineSelector<Slice>(stores: ConversationStores, select: (
   return useVisibleSource(stores, select, isEqual);
 }
 
-/** One conversation's rows; another conversation's events do not re-render it. */
+/** One conversation's rows; subscribes ONLY to that conversation's partition
+ * and its own sent-attachment receipts, so other conversations' events never
+ * even invoke this selector. */
 export function useConversationTimeline(stores: ConversationStores, conversationId: string | undefined): TimelineEntry[] {
-  return useVisibleSource(stores, (visible) => (conversationId ? visible.filter((entry) => entry.conversationId === conversationId) : []), sameRows);
+  // Re-render only when this conversation's attachment receipts actually change.
+  useStoreSelector(
+    stores.sentAttachments,
+    (records) => (conversationId ? attachmentsForConversation(records, conversationId) : EMPTY_ATTACHMENTS),
+    sameAttachmentList,
+  );
+  const cacheRef = useRef<{ conversationId: string | undefined; rows: TimelineEntry[] }>({
+    conversationId,
+    rows: EMPTY_TIMELINE,
+  });
+  const subscribe = useCallback((listener: () => void) => (
+    conversationId ? stores.timeline.subscribeConversation(conversationId, listener) : () => {}
+  ), [stores.timeline, conversationId]);
+  const getSnapshot = useCallback(() => {
+    const next = conversationId ? visibleConversationTimeline(stores, conversationId) : EMPTY_TIMELINE;
+    const prev = cacheRef.current;
+    if (prev.conversationId === conversationId && sameRows(prev.rows, next)) return prev.rows;
+    cacheRef.current = { conversationId, rows: next };
+    return next;
+  }, [stores, conversationId]);
+  return useSyncExternalStore(subscribe, getSnapshot);
+}
+
+/** Incremental summary for one conversation (O(1) read, subscribes only to that conversation). */
+export function useConversationSummary(
+  stores: ConversationStores,
+  conversationId: string | undefined,
+): ConversationTimelineSummary | undefined {
+  const subscribe = useCallback((listener: () => void) => (
+    conversationId ? stores.timeline.subscribeConversation(conversationId, listener) : () => {}
+  ), [stores.timeline, conversationId]);
+  const getSnapshot = useCallback(
+    () => (conversationId ? stores.timeline.getSummary(conversationId) : undefined),
+    [stores.timeline, conversationId],
+  );
+  return useSyncExternalStore(subscribe, getSnapshot);
+}
+
+/** Derived slice over incremental per-conversation summaries (never scans timeline rows). */
+export function useConversationSummariesSelector<Slice>(
+  stores: ConversationStores,
+  select: (summaries: Record<string, ConversationTimelineSummary>) => Slice,
+  isEqual: (left: Slice, right: Slice) => boolean = Object.is,
+): Slice {
+  const selectRef = useRef(select);
+  selectRef.current = select;
+  const cache = useRef<{ summaries: Record<string, ConversationTimelineSummary>; select: (summaries: Record<string, ConversationTimelineSummary>) => Slice; slice: Slice } | null>(null);
+  const getSnapshot = useCallback(() => {
+    const current = stores.timeline.getSummaries();
+    const sel = selectRef.current;
+    const prev = cache.current;
+    if (prev && prev.summaries === current && prev.select === sel) return prev.slice;
+    const next = sel(current);
+    const slice = prev && isEqual(prev.slice, next) ? prev.slice : next;
+    cache.current = { summaries: current, select: sel, slice };
+    return slice;
+  }, [stores.timeline, isEqual]);
+  return useSyncExternalStore(stores.timeline.subscribeSummaries, getSnapshot);
 }
 
 /** One conversation's composer text; typing elsewhere does not re-render it. */
