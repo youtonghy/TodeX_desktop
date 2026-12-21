@@ -42,7 +42,7 @@ import { t } from '../i18n';
 import { toast } from '../components/ui/toast-store';
 import { piExtensionPlainText } from '../components/piExtensionPresentation';
 import { PiExtensionEffects, canApplyPluginDraft } from './piExtensionEffects';
-import { commandContextKey, findPromptCommand, routePiSlashCommand, type ProviderCommandCatalog } from './providerCommands';
+import { commandContextKey, findPromptCommand, parseCommandContextKey, routePiSlashCommand, type ProviderCommandCatalog } from './providerCommands';
 import { platform } from '../platform';
 import { claudeRegionCapability, claudeRegionError, type ClaudeRegionBlock } from './claudeRegion';
 import { migrateLegacyFollowUps, restoreQueuedFollowUps, type LegacyAddResult, type LegacyFollowUps, type LegacyQueueTarget } from './queuedFollowUps';
@@ -2469,14 +2469,15 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
   const activeCommandKey = activeCommandContext ? commandContextKey(activeCommandContext) : '';
   useEffect(() => {
     if (!hydrated || !activeCommandKey) return;
-    const [, workspace, provider, conversationId, runtimeId, , commandEpoch] = JSON.parse(activeCommandKey) as [string, string, string, string, string, string, number];
+    const context = parseCommandContextKey(activeCommandKey);
+    if (!context) return;
     const cacheKey = commandCatalogCacheKey(
       activeBackendConnectionId,
-      provider,
-      workspace,
-      conversationId || '',
-      runtimeId || '',
-      commandEpoch || undefined,
+      context.provider,
+      context.workspace,
+      context.conversationId || '',
+      context.runtimeId || '',
+      context.commandEpoch,
       settings.serverUrl,
       settings.deviceSecret,
     );
@@ -2497,7 +2498,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       [activeCommandKey]: { contextKey: activeCommandKey, status: 'loading', commands: [] } }));
     const api = backendApi(settings);
     void commandCatalogCacheRef.current
-      .getOrFetch(cacheKey, () => api.listProviderCommands(provider as ProviderKind, workspace, conversationId || undefined))
+      .getOrFetch(cacheKey, () => api.listProviderCommands(context.provider as ProviderKind, context.workspace, context.conversationId || undefined))
       .then(result => {
         if (!cancelled) setProviderCommandCatalogs(current => ({ ...current,
           [activeCommandKey]: { contextKey: activeCommandKey, status: 'ready', commands: result.commands, source: result.catalogSource } }));
@@ -2508,48 +2509,60 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
       });
     return () => { cancelled = true; };
   }, [activeBackendConnectionId, hydrated, activeCommandKey, commandCatalogRevision, settings.serverUrl, settings.deviceSecret, settings.encryptionProtocol, settings.encryptionPublicKey, settings.transportVerified]);
-  // Side chats load the catalog of their context once; the active one above
-  // refreshes on every switch (backed by the 60 s TTL + dedupe cache).
+  // Side chats load the catalog of their context once (and reload on explicit refresh);
+  // the active one above refreshes on every switch (backed by the 60 s TTL + dedupe cache).
   const providerCommandCatalogsRef = useRef(providerCommandCatalogs);
   providerCommandCatalogsRef.current = providerCommandCatalogs;
+  const pinnedCommandRevisionRef = useRef(commandCatalogRevision);
   const pinnedCommandKeys = [...new Set(pinnedConversations.ids.flatMap((id) => {
     const context = providerCommandContext(id);
     return context ? [commandContextKey(context)] : [];
   }))].filter((key) => key !== activeCommandKey).sort().join('\n');
   useEffect(() => {
+    const forcedRefresh = pinnedCommandRevisionRef.current !== commandCatalogRevision;
+    pinnedCommandRevisionRef.current = commandCatalogRevision;
     if (!hydrated || !pinnedCommandKeys) return;
+    let cancelled = false;
     const api = backendApi(settings);
     for (const key of pinnedCommandKeys.split('\n')) {
-      if (providerCommandCatalogsRef.current[key]) continue;
-      const [, workspace, provider, conversationId, runtimeId, , commandEpoch] = JSON.parse(key) as [string, string, string, string, string, string, number];
+      if (!forcedRefresh && providerCommandCatalogsRef.current[key]) continue;
+      const context = parseCommandContextKey(key);
+      if (!context) continue;
       const cacheKey = commandCatalogCacheKey(
         activeBackendConnectionId,
-        provider,
-        workspace,
-        conversationId || '',
-        runtimeId || '',
-        commandEpoch || undefined,
+        context.provider,
+        context.workspace,
+        context.conversationId || '',
+        context.runtimeId || '',
+        context.commandEpoch,
         settings.serverUrl,
         settings.deviceSecret,
       );
       const cached = commandCatalogCacheRef.current.get(cacheKey);
       if (cached) {
-        setProviderCommandCatalogs(current => ({ ...current,
-          [key]: { contextKey: key, status: 'ready', commands: cached.commands, source: cached.catalogSource } }));
+        setProviderCommandCatalogs(current => {
+          const existing = current[key];
+          if (existing?.status === 'ready' && existing.commands === cached.commands && existing.source === cached.catalogSource) return current;
+          return {
+            ...current,
+            [key]: { contextKey: key, status: 'ready', commands: cached.commands, source: cached.catalogSource },
+          };
+        });
         continue;
       }
       setProviderCommandCatalogs(current => ({ ...current, [key]: { contextKey: key, status: 'loading', commands: [] } }));
       void commandCatalogCacheRef.current
-        .getOrFetch(cacheKey, () => api.listProviderCommands(provider as ProviderKind, workspace, conversationId || undefined))
+        .getOrFetch(cacheKey, () => api.listProviderCommands(context.provider as ProviderKind, context.workspace, context.conversationId || undefined))
         .then(result => {
-          setProviderCommandCatalogs(current => ({ ...current,
+          if (!cancelled) setProviderCommandCatalogs(current => ({ ...current,
             [key]: { contextKey: key, status: 'ready', commands: result.commands, source: result.catalogSource } }));
         }).catch((error: unknown) => {
-          setProviderCommandCatalogs(current => ({ ...current,
+          if (!cancelled) setProviderCommandCatalogs(current => ({ ...current,
             [key]: { contextKey: key, status: 'error', commands: [],
               error: error instanceof Error ? error.message : t('sess.commandCatalogFailed') } }));
         });
     }
+    return () => { cancelled = true; };
   }, [activeBackendConnectionId, hydrated, pinnedCommandKeys, commandCatalogRevision, settings.serverUrl, settings.deviceSecret, settings.encryptionProtocol, settings.encryptionPublicKey, settings.transportVerified]);
 
 

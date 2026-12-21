@@ -14,6 +14,28 @@ export const commandContextKey = (context: CommandContext) => JSON.stringify([
   context.runtimeId ?? '', context.runtimeStatus ?? '', context.nativeSessionId ?? '', context.commandEpoch ?? 0,
 ]);
 
+/** Inverse of `commandContextKey`: parses the 8-element tuple back into a typed context. */
+export function parseCommandContextKey(key: string): CommandContext | null {
+  try {
+    const parsed: unknown = JSON.parse(key);
+    if (!Array.isArray(parsed) || parsed.length < 8) return null;
+    const [backend, workspace, provider, conversationId, runtimeId, runtimeStatus, nativeSessionId, commandEpoch] = parsed;
+    if (typeof backend !== 'string' || typeof workspace !== 'string' || typeof provider !== 'string') return null;
+    return {
+      backend,
+      workspace,
+      provider,
+      ...(typeof conversationId === 'string' && conversationId ? { conversationId } : {}),
+      ...(typeof runtimeId === 'string' && runtimeId ? { runtimeId } : {}),
+      ...(typeof runtimeStatus === 'string' && runtimeStatus ? { runtimeStatus } : {}),
+      ...(typeof nativeSessionId === 'string' && nativeSessionId ? { nativeSessionId } : {}),
+      ...(typeof commandEpoch === 'number' && commandEpoch > 0 ? { commandEpoch } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** Whether the agent runs this catalog command itself, sent as the prompt
  * text `/name args`: Claude and Pi report `prompt`, ACP agents
  * (Grok, Devin, OpenCode, ...) `provider-prompt`. */

@@ -21,6 +21,7 @@ import {
 import { classifyDockerError, parseInspect } from '../src/main/container/docker.ts';
 import { createServer } from 'node:net';
 import { pickPort, portAvailable, portRange } from '../src/main/container/ports.ts';
+import { cleanupStoppedContainers, type ContainerInfo } from '../src/main/container/index.ts';
 
 // Written by `todexc --name dev up --mount "/tmp/todexc-fixture/work/a b"
 // --mount /tmp/todexc-fixture/work/c:/workspace/c --port 7400 --agents ""`
@@ -160,4 +161,57 @@ test('a port held on the wildcard address is not available', async () => {
     await new Promise((resolve) => server.close(resolve));
   }
   assert.equal(await portAvailable(port), true);
+});
+
+test('cleanupStoppedContainers re-checks container state inside exclusive lock before removing', async () => {
+  const staleTime = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString();
+  const base: ContainerInfo = {
+    name: 'dev',
+    managed: true,
+    desktop: true,
+    container: 'cid-1',
+    state: 'exited',
+    health: null,
+    image: null,
+    listen: null,
+    port: null,
+    formerPorts: [],
+    mounts: [],
+    sshAgent: false,
+    socketPath: null,
+    ipcInstance: null,
+    ipcId: 'container-dev',
+    startedAt: staleTime,
+    finishedAt: staleTime,
+  };
+  let current: ContainerInfo = { ...base };
+  const removedManaged: string[] = [];
+  const removedUnmanaged: string[] = [];
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+
+  // Simulate container starting before cleanup acquires the exclusive lock.
+  const removed = await cleanupStoppedContainers({
+    list: async () => [{ ...current }],
+    exclusive: async (_name, task) => {
+      current = { ...current, state: 'running', finishedAt: null };
+      return task();
+    },
+    removeManaged: async (name) => { removedManaged.push(name); },
+    removeUnmanaged: async (container) => { removedUnmanaged.push(container); },
+  }, cutoff);
+
+  assert.equal(removed, 0);
+  assert.deepEqual(removedManaged, []);
+  assert.deepEqual(removedUnmanaged, []);
+
+  // When still stopped inside the lock, cleanup removes it.
+  current = { ...base };
+  const removedSecond = await cleanupStoppedContainers({
+    list: async () => [{ ...current }],
+    exclusive: async (_name, task) => task(),
+    removeManaged: async (name) => { removedManaged.push(name); },
+    removeUnmanaged: async (container) => { removedUnmanaged.push(container); },
+  }, cutoff);
+  assert.equal(removedSecond, 1);
+  assert.deepEqual(removedManaged, ['dev']);
 });

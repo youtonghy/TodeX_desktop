@@ -11,6 +11,7 @@ import { PreviewViews, previewPartition, type InspectColors, type PreviewTarget 
 import { PreviewProxy, type PreviewBackend } from './previewProxy';
 import { LocalBackendManager, registerIpcScheme } from './localBackend';
 import { CONTAINER_PREFS_KEY, ContainerManager, type ContainerPrefs } from './container';
+import { createQuitCoordinator } from './quitCoordinator';
 import { setIpcFetchImpl } from '@todex/protocol/ipcServerUrl';
 import { isMainLocale, mainT, setMainLocale } from './i18n';
 import { openPathRefusal, shellPathRefusal, type PathInfo, type ShellPathRefusal } from './shellPolicy';
@@ -828,7 +829,20 @@ const LOCAL_BACKEND_PREFS_KEY = 'todex.desktop.localBackend.v1';
 const LOCAL_BACKEND_RUNNING_KEY = 'todex.desktop.localBackendRunning.v1';
 let localBackend: LocalBackendManager | null = null;
 let containers: ContainerManager | null = null;
-let localBackendStopped = false;
+const quitCoordinator = createQuitCoordinator({
+  flush: flushStore,
+  prepareTasks: () => {
+    const tasks: Array<Promise<unknown>> = [];
+    if (localBackend && stopLocalBackendOnQuit()) {
+      tasks.push(localBackend.stopForQuit().catch((error) => debugLog('error', 'localBackend.stopForQuit.failed', { error })));
+    }
+    if (containers && stopContainersOnQuit()) {
+      tasks.push(containers.stopForQuit().catch((error) => debugLog('error', 'container.stopForQuit.failed', { error })));
+    }
+    return tasks;
+  },
+  quit: () => app.quit(),
+});
 
 function stopLocalBackendOnQuit(): boolean {
   return (readStore()[LOCAL_BACKEND_PREFS_KEY] as { stopOnQuit?: unknown } | undefined)?.stopOnQuit === true;
@@ -1164,27 +1178,7 @@ app.on('before-quit', (event) => {
   // A second instance never read or owned anything; its cache must not overwrite the store.
   if (!singleInstance) return;
   debugLog('info', 'app.before-quit');
-  flushStore();
-  // "Stop when TodeX quits": hold the quit until `daemon stop` and the container
-  // stops return. Only prevent the quit when at least one is configured to stop,
-  // and resume via `setImmediate` so an already-resolved promise cannot re-enter
-  // `app.quit()` before Electron finishes unwinding this `before-quit` dispatch
-  // (which otherwise resets the quit flag on macOS and leaves a windowless app).
-  if (localBackendStopped) return;
-  const stopBackend = Boolean(localBackend && stopLocalBackendOnQuit());
-  const stopContainers = Boolean(containers && stopContainersOnQuit());
-  if (!stopBackend && !stopContainers) {
-    localBackendStopped = true;
-    return;
-  }
-  localBackendStopped = true;
-  event.preventDefault();
-  void Promise.all([
-    stopBackend ? localBackend!.stopForQuit().catch((error) => debugLog('error', 'localBackend.stopForQuit.failed', { error })) : null,
-    stopContainers ? containers!.stopForQuit().catch((error) => debugLog('error', 'container.stopForQuit.failed', { error })) : null,
-  ]).finally(() => {
-    setImmediate(() => app.quit());
-  });
+  quitCoordinator.handleBeforeQuit(event);
 });
 app.on('child-process-gone', (_event, details) => debugLog('error', 'app.child-process-gone', { details }));
 app.on('window-all-closed', () => {

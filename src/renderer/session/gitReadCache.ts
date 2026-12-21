@@ -107,6 +107,10 @@ export function fetchGitStatusDeduped(
   }
   const cache = cacheFor(settings);
   let entry = cache.statusInFlight.get(repoPath);
+  if (entry && (entry.invalidated || entry.controller.signal.aborted)) {
+    cache.statusInFlight.delete(repoPath);
+    entry = undefined;
+  }
   if (!entry) {
     const controller = new AbortController();
     const created: InFlightStatusEntry = {
@@ -135,6 +139,10 @@ export function fetchGitStatusDeduped(
     const releaseSubscriber = () => {
       activeEntry.subscribers = Math.max(0, activeEntry.subscribers - 1);
       if (activeEntry.subscribers === 0 && !activeEntry.controller.signal.aborted) {
+        activeEntry.invalidated = true;
+        if (cache.statusInFlight.get(repoPath) === activeEntry) {
+          cache.statusInFlight.delete(repoPath);
+        }
         activeEntry.controller.abort();
       }
     };

@@ -69,6 +69,7 @@ export const REMOTE_LIST_LIMIT = 5000;
 export const WORKSPACE_LIST_LIMIT = 100;
 
 type CachedValue<T> = { value: T; fetchedAt: number };
+type InFlightValue<T> = { promise: Promise<T>; invalidated: boolean };
 
 function normalizeCachePath(path: string): string {
   const cleaned = path.replace(/[\\/]+/g, '/');
@@ -89,9 +90,9 @@ function isSameOrChildPath(candidate: string, prefix: string): boolean {
  */
 function createFileSourceCache(parentPathOf: (path: string) => string, ttlMs = FILE_SOURCE_CACHE_TTL_MS) {
   const listCache = new Map<string, CachedValue<FileSourceEntry[]>>();
-  const listInFlight = new Map<string, Promise<FileSourceEntry[]>>();
+  const listInFlight = new Map<string, InFlightValue<FileSourceEntry[]>>();
   const readCache = new Map<string, CachedValue<FileSourceFile>>();
-  const readInFlight = new Map<string, Promise<FileSourceFile>>();
+  const readInFlight = new Map<string, InFlightValue<FileSourceFile>>();
 
   const cap = <T>(map: Map<string, T>) => {
     while (map.size > FILE_SOURCE_MAX_ENTRIES) {
@@ -103,7 +104,7 @@ function createFileSourceCache(parentPathOf: (path: string) => string, ttlMs = F
 
   const fetchWithCache = <T>(
     cache: Map<string, CachedValue<T>>,
-    inFlight: Map<string, Promise<T>>,
+    inFlight: Map<string, InFlightValue<T>>,
     key: string,
     loader: () => Promise<T>,
     options?: FileSourceReadOptions,
@@ -115,42 +116,67 @@ function createFileSourceCache(parentPathOf: (path: string) => string, ttlMs = F
         return Promise.resolve(cached.value);
       }
       const running = inFlight.get(normalized);
-      if (running) return running;
+      if (running && !running.invalidated) return running.promise;
     } else {
       cache.delete(normalized);
+      const running = inFlight.get(normalized);
+      if (running) {
+        running.invalidated = true;
+        inFlight.delete(normalized);
+      }
     }
-    const promise = loader().then((value) => {
-      cache.delete(normalized);
-      cache.set(normalized, { value, fetchedAt: Date.now() });
-      cap(cache);
+    const entry: InFlightValue<T> = {
+      promise: Promise.resolve() as unknown as Promise<T>,
+      invalidated: false,
+    };
+    entry.promise = loader().then((value) => {
+      if (!entry.invalidated) {
+        cache.delete(normalized);
+        cache.set(normalized, { value, fetchedAt: Date.now() });
+        cap(cache);
+      }
       return value;
     }).finally(() => {
-      if (inFlight.get(normalized) === promise) inFlight.delete(normalized);
+      if (inFlight.get(normalized) === entry) inFlight.delete(normalized);
     });
-    inFlight.set(normalized, promise);
-    return promise;
+    inFlight.set(normalized, entry);
+    return entry.promise;
+  };
+
+  const invalidateInFlight = <T>(map: Map<string, InFlightValue<T>>, key: string) => {
+    const running = map.get(key);
+    if (running) {
+      running.invalidated = true;
+      map.delete(key);
+    }
   };
 
   const invalidateTree = (targetPath?: string) => {
     if (!targetPath) {
       listCache.clear();
+      for (const entry of listInFlight.values()) entry.invalidated = true;
       listInFlight.clear();
       readCache.clear();
+      for (const entry of readInFlight.values()) entry.invalidated = true;
       readInFlight.clear();
       return;
     }
     const parent = parentPathOf(targetPath);
-    for (const map of [listCache, listInFlight] as const) {
-      for (const key of [...map.keys()]) {
-        if (isSameOrChildPath(key, targetPath) || normalizeCachePath(key) === normalizeCachePath(parent)) {
-          map.delete(key);
-        }
+    for (const key of [...listCache.keys()]) {
+      if (isSameOrChildPath(key, targetPath) || normalizeCachePath(key) === normalizeCachePath(parent)) {
+        listCache.delete(key);
       }
     }
-    for (const map of [readCache, readInFlight] as const) {
-      for (const key of [...map.keys()]) {
-        if (isSameOrChildPath(key, targetPath)) map.delete(key);
+    for (const key of [...listInFlight.keys()]) {
+      if (isSameOrChildPath(key, targetPath) || normalizeCachePath(key) === normalizeCachePath(parent)) {
+        invalidateInFlight(listInFlight, key);
       }
+    }
+    for (const key of [...readCache.keys()]) {
+      if (isSameOrChildPath(key, targetPath)) readCache.delete(key);
+    }
+    for (const key of [...readInFlight.keys()]) {
+      if (isSameOrChildPath(key, targetPath)) invalidateInFlight(readInFlight, key);
     }
   };
 

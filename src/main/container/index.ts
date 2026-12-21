@@ -112,6 +112,52 @@ const CREATE_LOCK = ' create';
 const FORMER_PORTS_FILE = 'former-ports';
 const FORMER_PORTS_KEPT = 5;
 
+/** Whether a container snapshot is stopped and past the cleanup cutoff. */
+export function isContainerEligibleForCleanup(
+  item: Pick<ContainerInfo, 'container' | 'state' | 'finishedAt' | 'startedAt'>,
+  cutoffMs: number,
+): boolean {
+  if (!item.container || !['exited', 'created', 'dead'].includes(item.state)) return false;
+  const since = Date.parse(item.finishedAt ?? item.startedAt ?? '');
+  return Number.isFinite(since) && since <= cutoffMs;
+}
+
+/**
+ * Re-checks each candidate inside the instance lock before removing it, so a
+ * container started while cleanup was queued or running is never torn down.
+ */
+export async function cleanupStoppedContainers(deps: {
+  list: () => Promise<ContainerInfo[]>;
+  exclusive: <T>(name: string, task: () => Promise<T>) => Promise<T>;
+  removeManaged: (name: string) => Promise<void>;
+  removeUnmanaged: (container: string) => Promise<void>;
+  onError?: (name: string, error: unknown) => void;
+}, cutoffMs: number): Promise<number> {
+  let removed = 0;
+  for (const item of await deps.list()) {
+    if (!isContainerEligibleForCleanup(item, cutoffMs)) continue;
+    try {
+      if (item.managed) {
+        const didRemove = await deps.exclusive(item.name, async () => {
+          const current = (await deps.list()).find((entry) => entry.name === item.name);
+          if (!current || !isContainerEligibleForCleanup(current, cutoffMs)) return false;
+          await deps.removeManaged(item.name);
+          return true;
+        });
+        if (didRemove) removed += 1;
+      } else {
+        const current = (await deps.list()).find((entry) => entry.container === item.container);
+        if (!current || !isContainerEligibleForCleanup(current, cutoffMs)) continue;
+        await deps.removeUnmanaged(item.container!);
+        removed += 1;
+      }
+    } catch (error) {
+      deps.onError?.(item.name, error);
+    }
+  }
+  return removed;
+}
+
 export class ContainerManager {
   private readonly root = configRoot(process.env, homedir());
   private readonly locks = new Map<string, Promise<unknown>>();
@@ -717,20 +763,13 @@ export class ContainerManager {
   /** Removes containers stopped longer than `days` (home volumes and instance settings stay). */
   private async cleanupStopped(days: number): Promise<number> {
     const cutoff = Date.now() - days * DAY_MS;
-    let removed = 0;
-    for (const item of await this.list()) {
-      if (!item.container || !['exited', 'created', 'dead'].includes(item.state)) continue;
-      const since = Date.parse(item.finishedAt ?? item.startedAt ?? '');
-      if (!Number.isFinite(since) || since > cutoff) continue;
-      try {
-        if (item.managed) await this.exclusive(item.name, () => this.compose(item.name, ['down'], 'remove'));
-        else await runDocker(['rm', item.container], { timeoutMs: 60_000 });
-        removed += 1;
-      } catch (error) {
-        this.host.log('warn', 'container.cleanup.removeFailed', { name: item.name, error: errorMessage(error) });
-      }
-    }
-    return removed;
+    return cleanupStoppedContainers({
+      list: () => this.list(),
+      exclusive: (name, task) => this.exclusive(name, task),
+      removeManaged: async (name) => { await this.compose(name, ['down'], 'remove'); },
+      removeUnmanaged: async (container) => { await runDocker(['rm', container], { timeoutMs: 60_000 }); },
+      onError: (name, error) => this.host.log('warn', 'container.cleanup.removeFailed', { name, error: errorMessage(error) }),
+    }, cutoff);
   }
 
   async cleanup(): Promise<{ images: number; containers: number }> {
