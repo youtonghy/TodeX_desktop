@@ -111,4 +111,10 @@ export type LocalBackendDiscovery = {
 };
 
 /** A running TodeX container (`io.todex.instance` label); `ports` is `docker ps`'s Ports column. */
-export type LocalDockerContainer = { container: string; instance: string; ports: string };
+export type LocalDockerContainer = {
+  container: string;
+  instance: string;
+  ports: string;
+  /** Frozen (`docker pause`, e.g. idle freezing): its socket stays but does not answer. */
+  paused: boolean;
+};

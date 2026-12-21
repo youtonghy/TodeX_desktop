@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { LocalDockerContainer } from '../../preload/localBackendTypes.ts';
 
 export type DaemonStatus = {
   running: boolean;
@@ -121,14 +122,7 @@ export function dockerPairApprove(container: string, verificationCode: string): 
   return runBackend('docker', ['exec', '-u', 'todex', container, 'todex-agentd', 'pair', 'approve', verificationCode], 30_000);
 }
 
-export type DockerInstance = {
-  container: string;
-  instance: string;
-  ports: string;
-  /** Frozen (`docker pause`, e.g. idle freezing): its socket stays but does
-   * not answer. */
-  paused: boolean;
-};
+export type DockerInstance = LocalDockerContainer;
 
 const DOCKER_PS_FORMAT = '{{.Names}}\t{{.Label "io.todex.instance"}}\t{{.Ports}}\t{{.State}}';
 

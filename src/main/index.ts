@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, safeStorage, session, shell, systemPreferences } from 'electron';
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +12,7 @@ import { PreviewProxy, type PreviewBackend } from './previewProxy';
 import { LocalBackendManager, registerIpcScheme } from './localBackend';
 import { CONTAINER_PREFS_KEY, ContainerManager, type ContainerPrefs } from './container';
 import { createQuitCoordinator } from './quitCoordinator';
+import { createJsonStorePersistence } from './storePersistence';
 import { setIpcFetchImpl } from '@todex/protocol/ipcServerUrl';
 import { isMainLocale, mainT, setMainLocale } from './i18n';
 import { openPathRefusal, shellPathRefusal, type PathInfo, type ShellPathRefusal } from './shellPolicy';
@@ -69,7 +70,6 @@ const BUILD_VERSION = typeof __TODEX_BUILD_VERSION__ === 'string'
   : process.env.TODEX_BUILD_VERSION?.trim() || (app.isPackaged ? app.getVersion() : DEBUG_BUILD_VERSION);
 const DEBUG_BUILD = isDebugBuild(BUILD_VERSION);
 
-type StoreShape = Record<string, unknown>;
 
 let debugLogger: DebugLogger | null = null;
 let mainWindow: BrowserWindow | null = null;
@@ -260,137 +260,19 @@ function storePath(): string {
   return join(app.getPath('userData'), 'todex-desktop-store.json');
 }
 
-let storeCache: StoreShape | null = null;
-let storeDirty = false;
-let storeWriteTimer: ReturnType<typeof setTimeout> | null = null;
-const STORE_WRITE_DEBOUNCE_MS = 300;
-
 /** Keys only the main process writes: the renderer's `store:set` must not
  * redirect the debug log, flip update downloads behind the settings switch,
  * or overwrite sealed `secureStore` values. */
 const MAIN_OWNED_STORE_KEYS = new Set([DEBUG_LOG_PATH_KEY, UPDATES_AUTO_DOWNLOAD_KEY]);
-const RESERVED_STORE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
-function assertRendererStoreKey(key: unknown): asserts key is string {
-  if (typeof key !== 'string' || !key) throw new TypeError('store key must be a non-empty string');
-  if (RESERVED_STORE_KEYS.has(key)) throw new TypeError(`store key ${key} is reserved`);
-  if (MAIN_OWNED_STORE_KEYS.has(key) || key.startsWith('secure:')) throw new Error(`store key ${key} is managed by the main process`);
-}
-
-function emptyStore(): StoreShape {
-  return Object.create(null) as StoreShape;
-}
-
-function readStore(): StoreShape {
-  if (storeCache) {
-    return storeCache;
-  }
-  const target = storePath();
-  let raw: string;
-  try {
-    raw = readFileSync(target, 'utf8');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') debugLog('error', 'store.read.error', { error });
-    storeCache = emptyStore();
-    return storeCache;
-  }
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('the store is not a JSON object');
-    storeCache = Object.assign(emptyStore(), parsed);
-  } catch (error) {
-    // Keep the unreadable file for recovery instead of overwriting it with
-    // the next write, and start from an empty store.
-    const corrupt = `${target}.corrupt-${Date.now()}`;
-    try {
-      renameSync(target, corrupt);
-      console.error(`[${APP_IDENTITY}] settings store was unreadable; moved it to ${corrupt}`);
-    } catch (renameError) {
-      debugLog('error', 'store.quarantine.error', { error: renameError });
-    }
-    debugLog('error', 'store.parse.error', { error, corrupt });
-    storeCache = emptyStore();
-  }
-  return storeCache;
-}
-
-/** Replaces the store file atomically: a crash mid-write leaves the old file. */
-function writeStoreFile(target: string, contents: string): void {
-  mkdirSync(dirname(target), { recursive: true });
-  const temporary = `${target}.${process.pid}.tmp`;
-  const fd = openSync(temporary, 'w', 0o600);
-  try {
-    writeSync(fd, contents, null, 'utf8');
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-  try {
-    renameSync(temporary, target);
-  } catch (error) {
-    rmSync(temporary, { force: true });
-    throw error;
-  }
-}
-
-function flushStore(): void {
-  if (storeWriteTimer) {
-    clearTimeout(storeWriteTimer);
-    storeWriteTimer = null;
-  }
-  if (!storeDirty || !storeCache) {
-    return;
-  }
-  storeDirty = false;
-  try {
-    writeStoreFile(storePath(), JSON.stringify(storeCache));
-  } catch (error) {
-    // Still unsaved: the next write (or quitting) tries again.
-    storeDirty = true;
-    debugLog('error', 'store.flush.error', { error });
-  }
-}
-
-function scheduleStoreWrite(): void {
-  storeDirty = true;
-  if (storeWriteTimer) {
-    return;
-  }
-  storeWriteTimer = setTimeout(flushStore, STORE_WRITE_DEBOUNCE_MS);
-  storeWriteTimer.unref?.();
-}
-
-function writeStore(value: StoreShape): void {
-  storeCache = value;
-  scheduleStoreWrite();
-}
-
-/** Sets (or, with `undefined`, removes) `key` and writes the store file
- * before returning, pending debounced changes included; on failure the key
- * is put back and the error thrown. For values a caller acts on right away:
- * a history key is registered with a backend as soon as it is saved, and
- * must still be here after a crash. */
-function writeStoreKeyNow(key: string, value: unknown): void {
-  const store = readStore();
-  const had = Object.hasOwn(store, key);
-  const previous = store[key];
-  if (value === undefined) delete store[key];
-  else store[key] = value;
-  if (storeWriteTimer) {
-    clearTimeout(storeWriteTimer);
-    storeWriteTimer = null;
-  }
-  try {
-    writeStoreFile(storePath(), JSON.stringify(store));
-    storeDirty = false;
-  } catch (error) {
-    if (had) store[key] = previous;
-    else delete store[key];
-    // Other pending changes still need their write.
-    scheduleStoreWrite();
-    throw error;
-  }
-}
+const storePersistence = createJsonStorePersistence({
+  storePath,
+  mainOwnedKeys: MAIN_OWNED_STORE_KEYS,
+  appIdentity: APP_IDENTITY,
+  logError: (event, data) => debugLog('error', event, data),
+});
+const assertRendererStoreKey: (key: unknown) => asserts key is string = storePersistence.assertRendererStoreKey;
+const { read: readStore, write: writeStore, writeKeyNow: writeStoreKeyNow } = storePersistence;
 
 function initializeDebugLogging(): void {
   if (!DEBUG_BUILD) return;
@@ -830,9 +712,11 @@ const LOCAL_BACKEND_RUNNING_KEY = 'todex.desktop.localBackendRunning.v1';
 let localBackend: LocalBackendManager | null = null;
 let containers: ContainerManager | null = null;
 const quitCoordinator = createQuitCoordinator({
-  flush: flushStore,
   prepareTasks: () => {
     const tasks: Array<Promise<unknown>> = [];
+    if (storePersistence.hasPendingWork()) {
+      tasks.push(storePersistence.drain().catch((error) => debugLog('error', 'store.drain.failed', { error })));
+    }
     if (localBackend && stopLocalBackendOnQuit()) {
       tasks.push(localBackend.stopForQuit().catch((error) => debugLog('error', 'localBackend.stopForQuit.failed', { error })));
     }
@@ -951,12 +835,12 @@ app.whenReady().then(() => {
     // Resolves once the change is on disk (see writeStoreKeyNow).
     return enqueueSecureStore(storeKey, async () => {
       if (value === null || value === undefined) {
-        writeStoreKeyNow(storeKey, undefined);
+        await writeStoreKeyNow(storeKey, undefined);
         return;
       }
       await requireSecureStorage();
       const sealed = (await safeStorage.encryptStringAsync(value)).toString('base64');
-      writeStoreKeyNow(storeKey, sealed);
+      await writeStoreKeyNow(storeKey, sealed);
     });
   });
 
