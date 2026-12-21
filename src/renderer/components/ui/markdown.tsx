@@ -1,4 +1,4 @@
-import { memo, useId, useMemo, useState } from 'react';
+import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { marked } from 'marked';
 import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from 'react-markdown';
 import remarkBreaks from 'remark-breaks';
@@ -30,6 +30,8 @@ export interface MarkdownProps {
   /** Stable id so block keys survive re-renders of the same message. */
   id?: string;
   className?: string;
+  /** Coalesces rapid streaming updates to avoid full re-lexing every frame; flushes immediately when false. */
+  streaming?: boolean;
 }
 
 const REMARK_PLUGINS = [remarkGfm, remarkBreaks];
@@ -122,15 +124,42 @@ const Block = memo(function Block({ content, components }: { content: string; co
   );
 });
 
-export const Markdown = memo(function Markdown({ children, components, id, className }: MarkdownProps) {
+/** Minimum interval between full Markdown lexer passes while a reply is actively streaming. */
+const STREAMING_LEX_COALESCE_MS = 50;
+
+export const Markdown = memo(function Markdown({ children, components, id, className, streaming = false }: MarkdownProps) {
   const fallbackId = useId();
   const scope = id ?? fallbackId;
+  const [rendered, setRendered] = useState(children);
+  const lastUpdatedAtRef = useRef(0);
+
+  useEffect(() => {
+    if (!streaming) {
+      setRendered(children);
+      lastUpdatedAtRef.current = 0;
+      return;
+    }
+    const now = performance.now();
+    const elapsed = now - lastUpdatedAtRef.current;
+    if (elapsed >= STREAMING_LEX_COALESCE_MS) {
+      lastUpdatedAtRef.current = now;
+      setRendered(children);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      lastUpdatedAtRef.current = performance.now();
+      setRendered(children);
+    }, STREAMING_LEX_COALESCE_MS - elapsed);
+    return () => window.clearTimeout(timer);
+  }, [children, streaming]);
+
+  const text = streaming ? rendered : children;
   // Position keys: a streamed reply only grows its last block, which then
   // re-renders in place instead of remounting (and re-highlighting) anew.
   const blocks = useMemo(() => {
-    if (CROSS_BLOCK_REFERENCES.test(children)) return [{ content: children, key: `${scope}-all` }];
-    return marked.lexer(children).map((token, index) => ({ content: token.raw, key: `${scope}-${index}` }));
-  }, [children, scope]);
+    if (CROSS_BLOCK_REFERENCES.test(text)) return [{ content: text, key: `${scope}-all` }];
+    return marked.lexer(text).map((token, index) => ({ content: token.raw, key: `${scope}-${index}` }));
+  }, [text, scope]);
   const merged = useMemo(() => ({ ...DEFAULT_COMPONENTS, ...components }), [components]);
   return (
     <div className={cx('markdown', className)}>
