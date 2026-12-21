@@ -16,13 +16,13 @@ import { useT } from '../../i18n';
 import { backendApi } from '../../session/helpers';
 import { privateConversationIds } from '../../session/privateConversations';
 import { usePanelBackend, type PanelBackend } from '../../session/panelBackend';
-import type { TodeXSession } from '../../session/useTodeXSession';
+import type { HistoryCleanupSession } from '../../session/sessionTypes';
 
 const ACTIVE_STATUSES = new Set(['running', 'waiting_permission']);
 
 /** TodeX's own conversation history on a picked backend. Agents' own
  * session history is cleaned on each agent's page in CLI management. */
-export function TodexHistoryCleanup({ session }: { session: TodeXSession }) {
+export function TodexHistoryCleanup({ session }: { session: HistoryCleanupSession }) {
   const backend = usePanelBackend(session);
   return (
     <div className="flex flex-col gap-4">
@@ -37,7 +37,7 @@ export function TodexHistoryCleanup({ session }: { session: TodeXSession }) {
 
 /** TodeX's own conversations on the picked backend: usage, the backend's
  * automatic cleanup policy, and manual (multi-)selection cleanup. */
-function TodexHistoryTab({ session, backend }: { session: TodeXSession; backend: PanelBackend }) {
+function TodexHistoryTab({ session, backend }: { session: HistoryCleanupSession; backend: PanelBackend }) {
   const t = useT();
   const [entries, setEntries] = useState<ConversationStorageEntry[]>([]);
   const [totalBytes, setTotalBytes] = useState(0);

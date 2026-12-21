@@ -13,7 +13,7 @@ import { deviceIdentityFromSecret, generateDeviceIdentity } from '@todex/protoco
 import { transportFingerprint } from '@todex/protocol/secureChannel';
 import type { BackendDeployment } from '@todex/protocol/pathMapping';
 import { normalizeServerUrl, type BackendConnectionProfile } from '@todex/protocol/todex';
-import type { TodeXSession } from '../session/useTodeXSession';
+import type { DevicePairingSession } from '../session/sessionTypes';
 import { useT } from '../i18n';
 import { useNoticeToast } from './useNoticeToast';
 import { approveContainerPairing } from '../lib/localApproval';
@@ -22,7 +22,7 @@ import { Spinner, SpinnerIcon } from './ui/spinner';
 import { CodeBlock } from './ui/code-block';
 import { cx } from '@/utils/cx';
 
-type Props = { session: TodeXSession; backendId: string; deviceName: string; autoStartNonce?: number };
+type Props = { session: DevicePairingSession; backendId: string; deviceName: string; autoStartNonce?: number };
 type Phase = 'idle' | 'requesting' | 'pending' | 'approved' | 'rejected' | 'expired' | 'cancelled' | 'error';
 type Attempt = {
   profileId: string;

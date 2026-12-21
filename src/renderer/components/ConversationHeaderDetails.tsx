@@ -5,14 +5,14 @@ import { providerDisplayName } from '@todex/protocol/v2';
 import { Chip } from '@/components/base/badges/chip';
 import { Dropdown, DropdownPopover, DropdownTrigger } from '@/components/base/dropdown/dropdown';
 import { cx } from '@/utils/cx';
-import type { TodeXSession } from '../session/useTodeXSession';
+import type { GitStatusSession } from '../session/sessionTypes';
 import { isV2Conversation } from '../session/helpers';
 import { ProviderIcon } from './ProviderIcon';
 import { GitStatusDisplay } from './GitStatusIndicator';
 import { useConversationGitStatus } from './useConversationGitStatus';
 import { useT } from '../i18n';
 
-type Props = { session: TodeXSession; title: string; gitOpen: boolean; onOpenGit: () => void };
+type Props = { session: GitStatusSession; title: string; gitOpen: boolean; onOpenGit: () => void };
 
 export function ConversationHeaderDetails({ session, title, gitOpen, onOpenGit }: Props) {
   const t = useT();

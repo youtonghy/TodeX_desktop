@@ -36,10 +36,10 @@ import {
 } from '../session/helpers';
 import { cancelKanbanTaskSchedule, kanbanTimeZoneLabel, useKanbanTasks, useKanbanTimeZone } from '../session/kanbanTasks';
 import { usePanelBackend } from '../session/panelBackend';
-import type { TodeXSession } from '../session/useTodeXSession';
+import type { ArrangePanelSession } from '../session/sessionTypes';
 import { useLocale, useT } from '../i18n';
 
-type Props = { session: TodeXSession; onOpenConversation: () => void };
+type Props = { session: ArrangePanelSession; onOpenConversation: () => void };
 
 /** The Schedule page: Plan tasks placed on a calendar of the next seven days.
  * Dropping a task on a half hour schedules it (a fresh conversation sends the

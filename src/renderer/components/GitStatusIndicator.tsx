@@ -4,11 +4,11 @@ import { Tooltip, TooltipTrigger } from '@/components/base/tooltip/tooltip';
 import { Spinner } from '@/components/ui/spinner';
 import { cx } from '@/utils/cx';
 import { ShortcutHint } from './ShortcutHint';
-import type { TodeXSession } from '../session/useTodeXSession';
+import type { GitStatusSession } from '../session/sessionTypes';
 import { useT } from '../i18n';
 import { repoName, useConversationGitStatus } from './useConversationGitStatus';
 
-type Props = { session: TodeXSession; gitOpen: boolean; onOpenGit: () => void };
+type Props = { session: GitStatusSession; gitOpen: boolean; onOpenGit: () => void };
 
 export function GitStatusIndicator({ session, gitOpen, onOpenGit }: Props) {
   const state = useConversationGitStatus(session, gitOpen);

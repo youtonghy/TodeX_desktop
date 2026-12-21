@@ -1,5 +1,5 @@
 import { filesWorkspaceForConversation } from '../session/helpers';
-import type { TodeXSession } from '../session/useTodeXSession';
+import type { GitStatusSession } from '../session/sessionTypes';
 import { useGitStatus } from '../session/useGitStatus';
 import { useGitRepositories } from '../session/useGitRepositories';
 import type { GitRepositoryItem, GitStatusSummary } from '../lib/gitWorkspace';
@@ -30,7 +30,7 @@ function hasChanges(repo: GitRepositoryItem) {
   return !repo.error && (repo.files.length > 0 || repo.additions > 0 || repo.deletions > 0);
 }
 
-export function useConversationGitStatus(session: TodeXSession, gitOpen: boolean, enabled = true) {
+export function useConversationGitStatus(session: GitStatusSession, gitOpen: boolean, enabled = true) {
   const conversation = session.activeConversation;
   const workspace = filesWorkspaceForConversation(session.workspaces.find(item => item.id === conversation?.workspaceId), conversation);
   const connected = enabled && session.connectionState === 'open' && Boolean(workspace?.path)

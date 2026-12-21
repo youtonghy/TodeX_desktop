@@ -1,12 +1,12 @@
 import { BackendSelect } from '@/components/ui/backend-select';
 import { useT } from '../../i18n';
 import type { PanelBackend } from '../../session/panelBackend';
-import type { TodeXSession } from '../../session/useTodeXSession';
+import type { BackendLinksSession } from '../../session/sessionTypes';
 import { SettingsCard, SettingsRow } from './SettingsRows';
 
 /** Backend picker heading a settings page whose settings live on a backend;
  * nothing with a single backend. */
-export function BackendScopeRow({ session, backend }: { session: TodeXSession; backend: PanelBackend }) {
+export function BackendScopeRow({ session, backend }: { session: BackendLinksSession; backend: PanelBackend }) {
   const t = useT();
   if (session.backendConnections.filter((profile) => !profile.disabled).length < 2) return null;
   return (

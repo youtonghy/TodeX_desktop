@@ -18,7 +18,7 @@ import {
 } from '@todex/protocol/agentDesktop';
 import type { DesktopCameraState } from '@todex/protocol/conversationRuntime';
 import { permissionActions, type PendingRequest, type PermissionOption } from '@todex/protocol/todex';
-import type { TodeXSession } from '../session/useTodeXSession';
+import type { AgentCameraSession } from '../session/sessionTypes';
 import { useT } from '../i18n';
 import { backendApi } from '../session/helpers';
 import { agentToolRequestTitle } from '../session/completionNotifications';
@@ -183,7 +183,7 @@ export function cameraRequestDetails(request: PendingRequest): DesktopCameraDeta
  * captured. Allowing sends those choices with the answer.
  */
 export function CameraRequestCard({ session, conversationId, request, details, onSelect }: {
-  session: TodeXSession;
+  session: AgentCameraSession;
   /** The backend's (v2) conversation id. */
   conversationId: string;
   request: PendingRequest;
@@ -258,7 +258,7 @@ export function CameraRequestCard({ session, conversationId, request, details, o
  * the session got, and Stop. Pinned above the composer, collapsible.
  */
 export function CameraLiveView({ session, conversationId, state }: {
-  session: TodeXSession;
+  session: AgentCameraSession;
   /** The backend's (v2) conversation id. */
   conversationId: string;
   state: DesktopCameraState | undefined;

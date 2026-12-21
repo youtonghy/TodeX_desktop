@@ -4,7 +4,7 @@ import { useT } from '../i18n';
 import type { CapabilityManager, CatalogState } from '../screens/CapabilitiesPanel';
 import { backendApi } from './helpers';
 import type { PanelBackend } from './panelBackend';
-import type { TodeXSession } from './useTodeXSession';
+import type { BackendCapabilitiesSession } from './sessionTypes';
 
 type Catalogs = Partial<Record<ProviderKind, CatalogState>>;
 
@@ -12,7 +12,7 @@ type Catalogs = Partial<Record<ProviderKind, CatalogState>>;
  * scratch root (its user-level catalog, without any project's). The focused
  * backend's catalog lives in the session instead, next to the conversation
  * its skills attach to. */
-export function useBackendCapabilities(session: TodeXSession, backend: PanelBackend, enabled: boolean) {
+export function useBackendCapabilities(session: BackendCapabilitiesSession, backend: PanelBackend, enabled: boolean) {
   const t = useT();
   const { settings } = backend;
   const workspacePath = session.backendLinkStatus[backend.backendId]?.serverVersion?.scratch_workspace_root || settings.defaultWorkspacePath;

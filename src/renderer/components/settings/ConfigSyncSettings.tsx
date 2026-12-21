@@ -15,7 +15,7 @@ import { cx } from '@/utils/cx';
 import { useT, type MessageKey } from '../../i18n';
 import { configSyncItemText, type ConfigSyncRow, type ConfigSyncRowStatus } from '../../session/configSyncView';
 import { useConfigSync, type ConfigSyncController, type ConfigSyncIneligible, type ConfigSyncPreset, type ConfigSyncSide } from '../../session/useConfigSync';
-import type { TodeXSession } from '../../session/useTodeXSession';
+import type { PanelBackendSession } from '../../session/sessionTypes';
 import { BackendSelect } from '../ui/backend-select';
 import { HighlightedCode } from '../ui/code-block';
 import { IconAction } from '../ui/icon-action';
@@ -109,7 +109,7 @@ function SideStatus({ t, side, blocked }: { t: Translate; side: ConfigSyncSide; 
 
 function SidePicker({ t, session, label, hint, side, blocked, disabled, onChange }: {
   t: Translate;
-  session: TodeXSession;
+  session: PanelBackendSession;
   label: string;
   hint: string;
   side: ConfigSyncSide;
@@ -293,7 +293,7 @@ function CategorySection({ t, sync, category, rows, names, locked }: {
  * ones are written to the target, which never loses anything.
  */
 export function ConfigSyncSettings({ session, onBack, preset }: {
-  session: TodeXSession;
+  session: PanelBackendSession;
   onBack: () => void;
   /** Initial pair and preselected categories; read once on mount. */
   preset?: ConfigSyncPreset;

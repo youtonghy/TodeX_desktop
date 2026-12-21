@@ -11,7 +11,7 @@ import {
   switchToNativeIpc,
   type LocalBackendPrefs,
 } from './localPairing';
-import type { TodeXSession } from './useTodeXSession';
+import type { ManagedBackendSession } from './sessionTypes';
 
 /**
  * Suggests, once per profile and app run, switching a connection that
@@ -19,7 +19,7 @@ import type { TodeXSession } from './useTodeXSession';
  * when the daemon serves one. Off with the 本机 Backend page's
  * 「提醒切换到 IPC 连接」 preference.
  */
-export function useNativeIpcReminder(session: TodeXSession, deviceName: string): void {
+export function useNativeIpcReminder(session: ManagedBackendSession, deviceName: string): void {
   const sessionRef = useRef(session);
   sessionRef.current = session;
   const asked = useRef(new Set<string>());

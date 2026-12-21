@@ -7,7 +7,7 @@ import { Select, SelectItem } from '@/components/base/select/select';
 import { Alert } from '@/components/ui/alert';
 import { Modal } from '@/components/ui/modal';
 import { useT } from '../i18n';
-import type { TodeXSession } from '../session/useTodeXSession';
+import type { CustomAgentDialogSession } from '../session/sessionTypes';
 import { scopeAllowsAgent } from './agentCalling/AgentScopeSettings';
 import { ProviderIcon } from './ProviderIcon';
 import { ModelEffortPicker, type ModelEffortValue } from './settings/ModelEffortPicker';
@@ -21,7 +21,7 @@ const UNSET: ModelEffortValue = { model: null, reasoningEffort: null };
  */
 export function CustomAgentDialog({ isOpen, session, initialAgent, onInsert, onClose }: {
   isOpen: boolean;
-  session: Pick<TodeXSession, 'fetchAgentCalling' | 'modelCatalog' | 'providerModels' | 'v2Providers'>;
+  session: Pick<CustomAgentDialogSession, 'fetchAgentCalling' | 'modelCatalog' | 'providerModels' | 'v2Providers'>;
   /** Preselected when it can be called: the conversation's own agent. */
   initialAgent?: string;
   onInsert: (agent: CustomAgentMention) => void;

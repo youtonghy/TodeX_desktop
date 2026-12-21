@@ -6,7 +6,7 @@ import { Switch } from '@/components/base/switch/switch';
 import { cx } from '@/utils/cx';
 import type { AgentDesktopSettings as Settings } from '@todex/protocol/agentDesktop';
 import { ConnectionError } from '@todex/protocol/connectionError';
-import type { TodeXSession } from '../session/useTodeXSession';
+import type { AgentBrowserSettingsSession } from '../session/sessionTypes';
 import { useT } from '../i18n';
 import { platform } from '../platform';
 import { backendApi } from '../session/helpers';
@@ -35,7 +35,7 @@ const CHIP_COLORS = { success: 'lime', warning: 'yellow', default: 'neutral', da
  * the settings and their polling carry over.
  */
 export function AgentDesktopSettings({ session, page = null, onPageChange = () => {} }: {
-  session: TodeXSession;
+  session: AgentBrowserSettingsSession;
   page?: AgentDesktopPage | null;
   onPageChange?: (page: AgentDesktopPage | null) => void;
 }) {
@@ -50,7 +50,7 @@ export function AgentDesktopSettings({ session, page = null, onPageChange = () =
 }
 
 function BackendDesktopSettings({ session, backend, page, onPageChange }: {
-  session: TodeXSession;
+  session: AgentBrowserSettingsSession;
   backend: PanelBackend;
   page: AgentDesktopPage | null;
   onPageChange: (page: AgentDesktopPage | null) => void;

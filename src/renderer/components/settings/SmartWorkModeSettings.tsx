@@ -3,7 +3,7 @@ import type { ProviderModelDescriptor } from '@todex/protocol/v2';
 import { Select, SelectItem } from '@/components/base/select/select';
 import { useT } from '../../i18n';
 import { resolveSmartStage, SMART_WORK_MODE_PROVIDER, type SmartStage, type SmartWorkModeConfig } from '../../session/smartWorkMode';
-import type { TodeXSession } from '../../session/useTodeXSession';
+import type { SmartWorkModeSession } from '../../session/sessionTypes';
 import { ModelEffortPicker } from './ModelEffortPicker';
 import { SettingsCard, SettingsGroup, SettingsNote, SettingsRow, SettingsValueField } from './SettingsRows';
 
@@ -17,7 +17,7 @@ const NO_SKILL = '__none__';
  * for this device. Models and skills come from the focused backend's
  * Claude Code.
  */
-export function SmartWorkModeSettings({ session }: { session: TodeXSession }) {
+export function SmartWorkModeSettings({ session }: { session: SmartWorkModeSession }) {
   const t = useT();
   const config = session.smartWorkMode;
   const provider = session.v2Providers.find((item) => item.id === SMART_WORK_MODE_PROVIDER && item.available);
@@ -107,7 +107,7 @@ export function SmartWorkModeSettings({ session }: { session: TodeXSession }) {
 
 /** A stage's model and effort; an unlisted model shows (and runs) as the default. */
 function StageModelPicker({ session, label, stage, models, isDisabled, onChange }: {
-  session: TodeXSession;
+  session: SmartWorkModeSession;
   label: string;
   stage: SmartStage;
   models: ProviderModelDescriptor[];

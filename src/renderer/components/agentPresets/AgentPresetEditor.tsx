@@ -10,7 +10,7 @@ import { Textarea } from '@/components/base/textarea/textarea';
 import { TemplateCopyProvider } from '@/components/foundations/template-copy/template-copy';
 import { useT } from '../../i18n';
 import { presetAvatar } from '../../session/agentPresetAvatar';
-import type { TodeXSession } from '../../session/useTodeXSession';
+import type { ModelCatalog } from '../../session/sessionTypes';
 import { ProviderIcon } from '../ProviderIcon';
 import { ModelEffortPicker } from '../settings/ModelEffortPicker';
 import { SettingsSubpage } from '../settings/SettingsRows';
@@ -36,7 +36,7 @@ export function AgentPresetEditor({ preset, presets, api, providers, workspace, 
   api: Pick<V2ApiClient, 'listProviderModels'>;
   providers: ProviderDescriptor[];
   workspace: string;
-  modelCatalog: TodeXSession['modelCatalog'];
+  modelCatalog: ModelCatalog;
   /** `false`: the backend keeps no avatar, so changes to it are not saved. */
   storesAvatars: boolean | null;
   onSubmit: (input: AgentPresetInput) => Promise<void>;

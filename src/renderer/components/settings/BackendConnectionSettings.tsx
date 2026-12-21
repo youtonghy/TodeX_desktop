@@ -12,7 +12,7 @@ import { isStandbyProfile } from '../../session/backendRouting';
 import { daemonPeer } from '../../session/daemonPeers';
 import { UNPAIRED_TRANSPORT, backendApi, connectionStateLabel, healthLabelOf, isVersionMismatch } from '../../session/helpers';
 import type { ConfigSyncPreset } from '../../session/useConfigSync';
-import type { TodeXSession } from '../../session/useTodeXSession';
+import type { BackendSettingsSession } from '../../session/sessionTypes';
 import { useT } from '../../i18n';
 import { DevicePairingPanel } from '../DevicePairingPanel';
 import { HistoryEncryptionPanel } from '../HistoryEncryptionPanel';
@@ -36,7 +36,7 @@ function BackendDot({ profile }: { profile: BackendConnectionProfile }) {
  * page, in place of the overview.
  */
 export function BackendConnectionSettings({ session, page, onPageChange, deviceName, pairingAutoStart, historyRecoverySetup, footer, managed = false }: {
-  session: TodeXSession;
+  session: BackendSettingsSession;
   /** The backend whose page is open (or `CONFIG_SYNC_PAGE`); null shows the overview. */
   page: string | null;
   onPageChange: (backendId: string | null) => void;
@@ -136,7 +136,7 @@ export function BackendConnectionSettings({ session, page, onPageChange, deviceN
  * CLI accounts yet (typically a fresh container) from another paired one.
  */
 function AgentConfigSyncSuggestion({ session, profile, onSync }: {
-  session: TodeXSession;
+  session: BackendSettingsSession;
   profile: BackendConnectionProfile;
   onSync: (preset: ConfigSyncPreset) => void;
 }) {
@@ -178,7 +178,7 @@ function AgentConfigSyncSuggestion({ session, profile, onSync }: {
 
 /** One backend's own page: connection, device pairing, history encryption. */
 function BackendDetail({ session, profile, deviceName, pairingAutoStart, historyRecoverySetup, managed, onBack, onSyncAgentConfig }: {
-  session: TodeXSession;
+  session: BackendSettingsSession;
   profile: BackendConnectionProfile;
   deviceName: string;
   pairingAutoStart: number;

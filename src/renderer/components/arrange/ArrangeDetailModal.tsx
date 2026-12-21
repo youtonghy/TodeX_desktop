@@ -29,7 +29,7 @@ import { kanbanBackendLocalTime, kanbanTaskDraftText, kanbanTimeZoneLabel } from
 import { PERMISSION_MODES } from '../../session/permissions';
 import type { ScheduleAgentConfig, ScheduleWorkMode } from '../../session/scheduleConfig';
 import { SMART_EXECUTE_PERMISSION, resolveSmartStage, smartWorkModeAvailable } from '../../session/smartWorkMode';
-import type { TodeXSession } from '../../session/useTodeXSession';
+import type { ArrangeDetailSession } from '../../session/sessionTypes';
 import { ModelReasoningCard } from '../ModelReasoningCard';
 import { ProviderIcon } from '../ProviderIcon';
 
@@ -45,7 +45,7 @@ export type ArrangeDetailModalProps = {
   defaultConfig: ScheduleAgentConfig | null;
   duration: number;
   onChangeDuration: (minutes: number) => void;
-  session: TodeXSession;
+  session: ArrangeDetailSession;
   onOpenConversation: (workspaceId: string, conversationId: string) => void;
   onCancelSchedule: (entry: ArrangeEntry) => Promise<void>;
   onSaved?: (nextConversationId?: string) => void;

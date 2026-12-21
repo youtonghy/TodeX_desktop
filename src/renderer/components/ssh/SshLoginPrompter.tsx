@@ -4,7 +4,7 @@ import { useT } from '../../i18n';
 import { canRememberSshPasswords, loadSshPassword, saveSshPassword, sshPasswordsRememberable } from '../../lib/sshPasswordStore';
 import { ownerBackendId } from '../../session/backendRouting';
 import { backendApi } from '../../session/helpers';
-import type { TodeXSession } from '../../session/useTodeXSession';
+import type { SshLoginSession } from '../../session/sessionTypes';
 import { SSH_FAILURE_LABEL_KEYS } from './sshShared';
 import { Button } from '@/components/base/buttons/button';
 import { Checkbox } from '@/components/base/checkbox/checkbox';
@@ -31,7 +31,7 @@ type LoginPrompt = {
  * (or when it no longer works) the user is asked. Logging in opens the
  * shared connection the agent's command then reuses; dismissing declines.
  */
-export function SshLoginPrompter({ session }: { session: TodeXSession }) {
+export function SshLoginPrompter({ session }: { session: SshLoginSession }) {
   const t = useT();
   const [now, setNow] = useState(() => Date.now());
   const [queue, setQueue] = useState<LoginPrompt[]>([]);

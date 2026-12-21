@@ -6,7 +6,7 @@ import { useT, type MessageKey } from '@/i18n';
 import { hasCliSettings } from '@/lib/cliSettings';
 import type { PanelBackend } from '@/session/panelBackend';
 import { useBackendCapabilities } from '@/session/useBackendCapabilities';
-import type { TodeXSession } from '@/session/useTodeXSession';
+import type { CliAgentPageSession } from '../../session/sessionTypes';
 import { AgentProvidersPanel } from '../../screens/AgentProvidersPanel';
 import { CapabilitiesPanel, type ProviderChoice } from '../../screens/CapabilitiesPanel';
 import { NativeHistoryTab } from '../cleanup/NativeHistoryTab';
@@ -47,7 +47,7 @@ export function cliPageTabs(backend: PanelBackend, id: ManagedCliProvider): CliP
 }
 
 export function CliAgentPage({ session, backend, api, id, name, onBack, onAccountChanged }: {
-  session: TodeXSession;
+  session: CliAgentPageSession;
   backend: PanelBackend;
   api: () => V2ApiClient;
   id: ManagedCliProvider;
@@ -104,7 +104,7 @@ function CliPageTabs({ label, tabs }: { label: string; tabs: CliPageExtraTab[] }
 }
 
 /** Skills and MCPs every agent shares. */
-export function SharedCapabilitiesPage({ session, backend, onBack }: { session: TodeXSession; backend: PanelBackend; onBack: () => void }) {
+export function SharedCapabilitiesPage({ session, backend, onBack }: { session: CliAgentPageSession; backend: PanelBackend; onBack: () => void }) {
   const t = useT();
   return (
     <SettingsSubpage title={t('cliPage.shared')} description={t('cliPage.sharedHint')} onBack={onBack}>
@@ -116,7 +116,7 @@ export function SharedCapabilitiesPage({ session, backend, onBack }: { session: 
 /** The focused backend's catalog is the session's, where skills attach to
  * the active conversation; another backend's is read on its own and only
  * browsed and edited. */
-function BackendCapabilities({ session, backend, provider }: { session: TodeXSession; backend: PanelBackend; provider: ProviderChoice }) {
+function BackendCapabilities({ session, backend, provider }: { session: CliAgentPageSession; backend: PanelBackend; provider: ProviderChoice }) {
   const t = useT();
   const focused = backend.backendId === session.activeBackendConnectionId;
   const other = useBackendCapabilities(session, backend, !focused);
@@ -137,7 +137,7 @@ function BackendCapabilities({ session, backend, provider }: { session: TodeXSes
   );
 }
 
-function SessionCapabilities({ session, provider }: { session: TodeXSession; provider: ProviderChoice }) {
+function SessionCapabilities({ session, provider }: { session: CliAgentPageSession; provider: ProviderChoice }) {
   const conversation = session.activeConversation;
   return (
     <CapabilitiesPanel

@@ -22,12 +22,12 @@ import { Markdown } from '@/components/ui/markdown';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { cx } from '@/utils/cx';
 import { ToolCallCard, ToolCallText, type ToolCallState } from '../components/chat/ToolCallCard';
-import type { TodeXSession } from '../session/useTodeXSession';
+import type { SubagentsSession } from '../session/sessionTypes';
 import { useT, type MessageKey } from '../i18n';
 import { formatMs } from './formatMs';
 
 type Props = {
-  session: TodeXSession;
+  session: SubagentsSession;
   conversationId?: string;
 };
 

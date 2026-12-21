@@ -12,7 +12,7 @@ import { useT } from '../../i18n';
 import { backendBusy, connectContainer, containerProfiles } from '../../session/containerConnection';
 import { useContainerPrefs } from '../../session/containerPrefs';
 import { freezeContainer, wakeContainer } from '../../session/containerFreeze';
-import type { TodeXSession } from '../../session/useTodeXSession';
+import type { ContainerSettingsSession } from '../../session/sessionTypes';
 import { CreateContainerDialog } from '../container/CreateContainerDialog';
 import { ContainerLogsDialog } from '../container/ContainerLogsDialog';
 import { ConfirmDialog } from '../ui/modal';
@@ -106,7 +106,7 @@ function stateChip(t: T, item: ContainerInfo): { label: string; color: NonNullab
  * TodeX containers on this machine (todexc instances, which Desktop manages
  * fully, and plain compose ones), and automatic cleanup.
  */
-export function ContainerSettings({ session, deviceName }: { session: TodeXSession; deviceName: string }) {
+export function ContainerSettings({ session, deviceName }: { session: ContainerSettingsSession; deviceName: string }) {
   const t = useT();
   const api = window.todexDesktop.container;
   const [environment, setEnvironment] = useState<DockerEnvironment | null>(null);
@@ -419,7 +419,7 @@ export function ContainerSettings({ session, deviceName }: { session: TodeXSessi
 }
 
 function ContainerCard({ session, deviceName, item, busy, progress, error, onConnect, onStart, onStop, onRestart, onUpgrade, onLogs, onRemove, onAddMount, onRemoveMount, onFreeze, onWake }: {
-  session: TodeXSession;
+  session: ContainerSettingsSession;
   deviceName: string;
   item: ContainerInfo;
   busy: string | null;

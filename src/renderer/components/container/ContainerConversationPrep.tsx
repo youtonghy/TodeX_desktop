@@ -17,7 +17,8 @@ import { isContainerProfile, useContainerProfileIds } from '../../session/contai
 import { CONTAINER_PREFS_KEY } from '../../session/containerPrefs';
 import { NATIVE_INSTANCE } from '../../session/daemonPeers';
 import { CONFIG_SYNC_STORAGE_KEY, backendApi } from '../../session/helpers';
-import type { BackendPrepareGate, TodeXSession } from '../../session/useTodeXSession';
+import type { BackendPrepareGate } from '../../session/useTodeXSession';
+import type { ContainerPrepSession } from '../../session/sessionTypes';
 import { toast } from '../ui/toast-store';
 
 const ENGINE: ContainerPrepareEngine = {
@@ -42,7 +43,7 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
  * copied from the host backend. Also tells the composer which agents a
  * container can install that way. Renders nothing.
  */
-export function ContainerConversationPrep({ session }: { session: TodeXSession }) {
+export function ContainerConversationPrep({ session }: { session: ContainerPrepSession }) {
   const t = useT();
   const sessionRef = useRef(session);
   sessionRef.current = session;

@@ -6,7 +6,7 @@ import { Button } from '@/components/base/buttons/button';
 import { Input } from '@/components/base/input/input';
 import { Select, SelectItem } from '@/components/base/select/select';
 import { Switch } from '@/components/base/switch/switch';
-import type { TodeXSession } from '../session/useTodeXSession';
+import type { AgentCallingSettingsSession } from '../session/sessionTypes';
 import { useT, type MessageKey } from '../i18n';
 import { backendApi } from '../session/helpers';
 import { usePanelBackend, type PanelBackend } from '../session/panelBackend';
@@ -30,7 +30,7 @@ const CHILD_PERMISSION_LABELS: Record<AgentCallingChildPermission, MessageKey> =
  * server agents use to call each other, and the external API (`/api/v1`)
  * that API keys reach from a terminal.
  */
-export function AgentCallingSettings({ session }: { session: TodeXSession }) {
+export function AgentCallingSettings({ session }: { session: AgentCallingSettingsSession }) {
   const backend = usePanelBackend(session);
   return (
     <div className="flex flex-col gap-6">
@@ -40,7 +40,7 @@ export function AgentCallingSettings({ session }: { session: TodeXSession }) {
   );
 }
 
-function BackendAgentCallingSettings({ session, backend }: { session: TodeXSession; backend: PanelBackend }) {
+function BackendAgentCallingSettings({ session, backend }: { session: AgentCallingSettingsSession; backend: PanelBackend }) {
   const t = useT();
   const transport = backend.settings;
   const api = useMemo(

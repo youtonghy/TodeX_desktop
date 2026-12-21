@@ -16,13 +16,13 @@ import { Select, SelectItem } from '@/components/base/select/select';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { AppIcon } from '../components/AppIcon';
-import type { TodeXSession } from '../session/useTodeXSession';
+import type { UsageSession } from '../session/sessionTypes';
 import { getLocale, t, useT } from '../i18n';
 import type { UsageRecord } from '../session/helpers';
 import { dayKey, formatTokens } from './usageFormat';
 
 type Props = {
-  session: TodeXSession;
+  session: UsageSession;
 };
 
 type UsageTotals = {

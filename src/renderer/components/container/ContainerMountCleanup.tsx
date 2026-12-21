@@ -3,7 +3,7 @@ import type { ContainerPrefs } from '../../../preload/containerTypes';
 import { loadJson } from '../../lib/storage';
 import { backendBusy, containerProfiles } from '../../session/containerConnection';
 import { CONTAINER_PREFS_KEY } from '../../session/containerPrefs';
-import type { TodeXSession } from '../../session/useTodeXSession';
+import type { WorkspacesSession } from '../../session/sessionTypes';
 
 const INTERVAL_MS = 6 * 60 * 60 * 1000;
 // Lets a burst of workspace removals settle before the container is recreated.
@@ -18,7 +18,7 @@ function inside(path: string, root: string): boolean {
  * backend is idle, unmounts the folders no workspace of this app uses there
  * (never the last one). Renders nothing.
  */
-export function ContainerMountCleanup({ session }: { session: TodeXSession }) {
+export function ContainerMountCleanup({ session }: { session: WorkspacesSession }) {
   const sessionRef = useRef(session);
   sessionRef.current = session;
   const workspaceKey = session.workspaces.map((workspace) => `${workspace.backendConnectionId}:${workspace.path}`).sort().join('\n');

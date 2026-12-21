@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { IconArrowLeftRightLine, IconKey2Line, IconLinksLine, IconRefreshLine, IconServerLine, IconTerminalLine } from '@/components/foundations/icons/icons';
 import { isNotFoundError, type SshHostsResponse, type SshKeysResponse } from '@todex/protocol/ssh';
-import type { TodeXSession } from '../session/useTodeXSession';
+import type { SshPanelSession } from '../session/sessionTypes';
 import type { WorkbenchItem } from '../lib/panels';
 import { remoteFilesBinding, type RemoteFilesBinding } from '../session/fileSources';
 import { SshHostsTab } from '../components/ssh/SshHostsTab';
@@ -26,7 +26,7 @@ type SshTab = 'hosts' | 'keys' | 'connections' | 'forwards';
 const SSH_TABS: readonly SshTab[] = ['hosts', 'keys', 'connections', 'forwards'];
 
 type Props = {
-  session: TodeXSession;
+  session: SshPanelSession;
   /** Backend the view lists and connects on. */
   backendId: string;
   onBackendChange: (backendId: string) => void;

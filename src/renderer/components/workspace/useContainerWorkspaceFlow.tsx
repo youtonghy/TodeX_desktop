@@ -13,7 +13,7 @@ import { useT } from '../../i18n';
 import { fetchWorkspaceDirectorySnapshot } from '../../session/helpers';
 import { backendBusy, connectContainer, containerProfiles, waitForLink } from '../../session/containerConnection';
 import { SETUP_TEMPLATES, detectTemplates, setupScript, templateText, type SetupTemplateId } from '../../session/containerSetup';
-import type { TodeXSession } from '../../session/useTodeXSession';
+import type { ContainerWorkspaceFlowSession } from '../../session/sessionTypes';
 import { SettingsCard, SettingsNote, SettingsRow, SettingsValueField } from '../settings/SettingsRows';
 import { dockerProblemText } from '../settings/dockerProblem';
 
@@ -62,7 +62,7 @@ function containerPathOf(container: ContainerInfo, hostPath: string): string | n
  * dialog's body and footer; CreateWorkspaceModal renders them.
  */
 export function useContainerWorkspaceFlow({ session, enabled, name, setName, deviceName, onDone, onOpenSettings }: {
-  session: TodeXSession;
+  session: ContainerWorkspaceFlowSession;
   enabled: boolean;
   name: string;
   setName: (name: string) => void;

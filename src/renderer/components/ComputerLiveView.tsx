@@ -6,7 +6,7 @@ import { IconAction } from '@/components/ui/icon-action';
 import { toast } from '@/components/ui/toast-store';
 import { cx } from '@/utils/cx';
 import type { DesktopComputerState } from '@todex/protocol/conversationRuntime';
-import type { TodeXSession } from '../session/useTodeXSession';
+import type { LiveViewSession } from '../session/sessionTypes';
 import { useT } from '../i18n';
 import { backendApi } from '../session/helpers';
 import { useConversationRuntime } from '../session/conversationStore';
@@ -22,7 +22,7 @@ const FRAME_RETRY_MS = 2000;
  * only polls while it is the shown tab.
  */
 export function ComputerLivePane({ session, conversationId, isActive }: {
-  session: TodeXSession;
+  session: LiveViewSession;
   conversationId: string;
   isActive: boolean;
 }) {
@@ -41,7 +41,7 @@ export function ComputerLivePane({ session, conversationId, isActive }: {
  * side-panel tab and polls only while `isActive`.
  */
 export function ComputerLiveView({ session, conversationId, state, variant = 'card', isActive = true }: {
-  session: TodeXSession;
+  session: LiveViewSession;
   /** The backend's (v2) conversation id. */
   conversationId: string;
   state: DesktopComputerState | undefined;

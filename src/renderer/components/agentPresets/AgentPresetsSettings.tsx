@@ -13,7 +13,7 @@ import { toast } from '@/components/ui/toast-store';
 import { useT, type MessageKey } from '../../i18n';
 import { backendApi, reasoningEffortLabel } from '../../session/helpers';
 import { usePanelBackend, type PanelBackend } from '../../session/panelBackend';
-import type { TodeXSession } from '../../session/useTodeXSession';
+import type { AgentPresetsSession } from '../../session/sessionTypes';
 import { scopeAllowsAgent } from '../agentCalling/AgentScopeSettings';
 import { ProviderIcon } from '../ProviderIcon';
 import { BackendScopeRow } from '../settings/BackendScopeRow';
@@ -54,7 +54,7 @@ export function agentPresetWarning(
  * to it.
  */
 export function AgentPresetsSettings({ session, onOpenAgentCalling }: {
-  session: TodeXSession;
+  session: AgentPresetsSession;
   /** Shows Settings → Agent Calling, where the MCP entry is turned on. */
   onOpenAgentCalling: () => void;
 }) {
@@ -68,7 +68,7 @@ export function AgentPresetsSettings({ session, onOpenAgentCalling }: {
 }
 
 function BackendAgentPresets({ session, backend, onOpenAgentCalling }: {
-  session: TodeXSession;
+  session: AgentPresetsSession;
   backend: PanelBackend;
   onOpenAgentCalling: () => void;
 }) {
@@ -94,7 +94,7 @@ export function AgentPresetsSection({ api, providers, workspace, modelCatalog, o
   providers: ProviderDescriptor[];
   /** Workspace whose live model lists the form reads. */
   workspace: string;
-  modelCatalog: TodeXSession['modelCatalog'];
+  modelCatalog: AgentPresetsSession['modelCatalog'];
   onOpenAgentCalling: () => void;
 }) {
   const t = useT();

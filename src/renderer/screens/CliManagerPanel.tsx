@@ -25,7 +25,7 @@ import { SettingsCard, SettingsEntry } from '../components/settings/SettingsRows
 import { ProviderIcon } from '../components/ProviderIcon';
 import { NoticeToast } from '../components/NoticeToast';
 import { getLocale, t, useT, type MessageKey } from '../i18n';
-import type { TodeXSession } from '../session/useTodeXSession';
+import type { CliManagerSession } from '../session/sessionTypes';
 import { backendApi } from '../session/helpers';
 import { installUnavailableKey } from '../lib/cliSettings';
 import { usePanelBackend } from '../session/panelBackend';
@@ -54,7 +54,7 @@ const isImageManaged = (cli: CliVersionInfo) => cli.managedBy === 'image';
  * pages so the picked backend is kept.
  */
 export function CliManagerPanel({ session, page = null, onPageChange = () => {}, active = true }: {
-  session: TodeXSession;
+  session: CliManagerSession;
   page?: CliPage | null;
   onPageChange?: (page: CliPage | null) => void;
   active?: boolean;

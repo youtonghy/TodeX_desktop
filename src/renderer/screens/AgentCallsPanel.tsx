@@ -11,12 +11,12 @@ import { toast } from '@/components/ui/toast-store';
 import { cx } from '@/utils/cx';
 import { ProviderIcon } from '../components/ProviderIcon';
 import { presetAvatar } from '../session/agentPresetAvatar';
-import type { TodeXSession } from '../session/useTodeXSession';
+import type { AgentCallsSession } from '../session/sessionTypes';
 import { useT } from '../i18n';
 import { AGENT_CALL_DOT_CLASS, AGENT_CALL_STATUS_LABELS } from './agentCallStatus';
 
 type Props = {
-  session: TodeXSession;
+  session: AgentCallsSession;
   /** Local id of the calling (parent) conversation. */
   conversationId?: string;
   /** Shows the child conversation beside the main one (a side chat tab). */

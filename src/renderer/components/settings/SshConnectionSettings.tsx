@@ -8,7 +8,7 @@ import {
   SSH_SERVER_ALIVE_INTERVAL_RANGE,
   type SshConnectionSettings as Settings,
 } from '@todex/protocol/ssh';
-import type { TodeXSession } from '../../session/useTodeXSession';
+import type { PanelBackendSession } from '../../session/sessionTypes';
 import { useT } from '../../i18n';
 import { backendApi } from '../../session/helpers';
 import { usePanelBackend, type PanelBackend } from '../../session/panelBackend';
@@ -33,7 +33,7 @@ export function parseBoundedInteger(text: string, range: Range): number | undefi
  * SFTP, agent commands). The switch saves at once; the numbers save with the
  * button, so a half-typed value never reaches the backend.
  */
-export function SshConnectionSettings({ session }: { session: TodeXSession }) {
+export function SshConnectionSettings({ session }: { session: PanelBackendSession }) {
   const backend = usePanelBackend(session);
   return (
     <div className="flex flex-col gap-6">

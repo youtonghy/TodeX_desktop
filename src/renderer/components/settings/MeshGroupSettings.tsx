@@ -12,7 +12,7 @@ import { Textarea } from '@/components/base/textarea/textarea';
 import { isShareableMeshAddress, isMeshJoinCode, type MeshRelayRole } from '@todex/protocol/mesh';
 import { connectionStateLabel } from '../../session/helpers';
 import type { MeshGroupView, MeshJoinView, MeshMemberView } from '../../session/useMeshGroups';
-import type { TodeXSession } from '../../session/useTodeXSession';
+import type { MeshSettingsSession } from '../../session/sessionTypes';
 import { getLocale, useT } from '../../i18n';
 import { Alert } from '../ui/alert';
 import { CodeBlock } from '../ui/code-block';
@@ -43,7 +43,7 @@ type Dialog =
   | { kind: 'leave'; group: MeshGroupView }
   | { kind: 'forgetLeaving'; group: MeshGroupView };
 
-export function MeshGroupSettings({ session }: { session: TodeXSession }) {
+export function MeshGroupSettings({ session }: { session: MeshSettingsSession }) {
   const t = useT();
   const mesh = session.meshGroups;
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -418,7 +418,7 @@ function NodeDialog({ member, busy, error, onClose, onSave }: {
   );
 }
 
-function JoinProgress({ session }: { session: TodeXSession }) {
+function JoinProgress({ session }: { session: MeshSettingsSession }) {
   const t = useT();
   const progress = session.meshGroups.joinProgress;
   if (progress.status === 'error') {
@@ -542,7 +542,7 @@ function InviteDialog({ group, onClose }: { group: MeshGroupView | null; onClose
 }
 
 function AddBackendDialog({ session, group, busy, error, onClose, onAddPaired, onAddWithCode }: {
-  session: TodeXSession;
+  session: MeshSettingsSession;
   group: MeshGroupView;
   busy: boolean;
   error: string;

@@ -5,7 +5,7 @@ import { Button } from '@/components/base/buttons/button';
 import { IconAction } from '@/components/ui/icon-action';
 import { toast } from '@/components/ui/toast-store';
 import type { AgentBrowserFrame } from '@todex/protocol/agentDesktop';
-import type { TodeXSession } from '../session/useTodeXSession';
+import type { LiveViewSession } from '../session/sessionTypes';
 import { useT } from '../i18n';
 import { backendApi } from '../session/helpers';
 import { useConversationRuntime } from '../session/conversationStore';
@@ -35,7 +35,7 @@ function decodeFrameBytes(data: string): Uint8Array<ArrayBuffer> {
  * folded.
  */
 export function AgentBrowserLiveView({ session, conversationId, isActive = true, variant = 'pane' }: {
-  session: TodeXSession;
+  session: LiveViewSession;
   /** The local conversation id. */
   conversationId: string;
   isActive?: boolean;

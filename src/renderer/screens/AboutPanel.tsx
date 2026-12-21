@@ -4,7 +4,7 @@ import { Button } from '@/components/base/buttons/button';
 import { IconAction } from '@/components/ui/icon-action';
 import { toast } from '@/components/ui/toast-store';
 import { AppIcon } from '../components/AppIcon';
-import type { TodeXSession } from '../session/useTodeXSession';
+import type { AboutSession } from '../session/sessionTypes';
 import { connectionStateLabel } from '../session/helpers';
 import { useT } from '../i18n';
 import { platform } from '../platform';
@@ -13,7 +13,7 @@ import { slots } from '../platform/slots';
 const PROJECT_URL = 'https://github.com/youtonghy/TodeX_desktop';
 
 type Props = {
-  session: TodeXSession;
+  session: AboutSession;
 };
 
 /** Settings-row recipe: label left, value (and copy action) right. */

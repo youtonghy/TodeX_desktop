@@ -21,7 +21,7 @@ import { RadioDot } from '@/components/base/radio/radio';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { cx } from '@/utils/cx';
-import type { TodeXSession } from '../session/useTodeXSession';
+import type { ModelCatalog } from '../session/sessionTypes';
 import { reasoningEffortLabel, modelDisplayLabel } from '../session/helpers';
 import { ShanhaiModelPopover } from './ShanhaiModelTable';
 
@@ -122,7 +122,7 @@ function ModelMenu({ label, selectedKeys, onAction, className, children }: {
 interface ModelReasoningCardProps {
   currentModel: string;
   currentModelDescriptor?: ProviderModelDescriptor;
-  modelCatalog: TodeXSession['modelCatalog'];
+  modelCatalog: ModelCatalog;
   providerModels: ProviderModelDescriptor[];
   supportedReasoningEfforts: string[];
   currentReasoningEffort: string | null;

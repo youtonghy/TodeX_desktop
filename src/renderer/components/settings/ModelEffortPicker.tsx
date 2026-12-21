@@ -10,7 +10,7 @@ import { normalizeReasoningEffort } from '@todex/protocol/todex';
 import { Button } from '@/components/base/buttons/button';
 import { cx } from '@/utils/cx';
 import { modelDisplayLabel, reasoningEffortLabel } from '../../session/helpers';
-import type { TodeXSession } from '../../session/useTodeXSession';
+import type { ModelCatalog } from '../../session/sessionTypes';
 import { COMPOSER_POPOVER } from '../chat/ComposerControls';
 import { ModelReasoningCard } from '../ModelReasoningCard';
 import { EFFORT_TEXT } from '../modelReasoning';
@@ -50,7 +50,7 @@ export function ModelEffortPicker({ label, value, models, modelCatalog, isDisabl
   label: string;
   value: ModelEffortValue;
   models: ProviderModelDescriptor[];
-  modelCatalog: TodeXSession['modelCatalog'];
+  modelCatalog: ModelCatalog;
   isDisabled?: boolean;
   unset?: ModelEffortUnsetLabels;
   onChange: (value: ModelEffortValue) => void;

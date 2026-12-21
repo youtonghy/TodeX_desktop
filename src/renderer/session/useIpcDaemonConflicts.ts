@@ -5,7 +5,7 @@ import { t } from '../i18n';
 import { debugLog } from '../lib/debugLogger';
 import { orphanedStandbyProfiles } from './backendRouting';
 import { daemonConflicts } from './localPairing';
-import type { TodeXSession } from './useTodeXSession';
+import type { IpcConflictsSession } from './sessionTypes';
 
 /**
  * Keeps one enabled profile per daemon: once an IPC profile serves a daemon
@@ -20,7 +20,7 @@ import type { TodeXSession } from './useTodeXSession';
  * keeps this device in its group, without a notice; once no IPC profile
  * serves its daemon any more, it carries the data again.
  */
-export function useIpcDaemonConflicts(session: TodeXSession): void {
+export function useIpcDaemonConflicts(session: IpcConflictsSession): void {
   const sessionRef = useRef(session);
   sessionRef.current = session;
   const localBackend = window.todexDesktop.localBackend;

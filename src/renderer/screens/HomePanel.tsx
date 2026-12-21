@@ -21,11 +21,11 @@ import { readCachedProviderQuotas, writeCachedProviderQuotas } from '../session/
 import { backendApi, getConversationStatus, isListedConversation, isPrivateConversation, workspaceDisplayName, type ConversationRecord, type TimelineEntry, type UsageRecord } from '../session/helpers';
 import { HOME_COLUMNS, HOME_MIN_HEIGHT, isHomeWidgetId, resetHomeLayout, setHomeLayout, useHomeLayout, type HomeWidgetId, type HomeWidgetLayout } from '../session/homeLayout';
 import { quotaLimits } from '../session/quota';
-import type { TodeXSession } from '../session/useTodeXSession';
+import type { HomePanelSession } from '../session/sessionTypes';
 import { getLocale, useT } from '../i18n';
 import { dayKey, formatTokens } from './usageFormat';
 
-type Props = { session: TodeXSession; onOpenConversation: () => void };
+type Props = { session: HomePanelSession; onOpenConversation: () => void };
 
 /** How often the plan limits are fetched again while the board is open. */
 const QUOTA_REFRESH_MS = 60_000;

@@ -16,7 +16,7 @@ import { Select, SelectItem } from '@/components/base/select/select';
 import { getLocale, useT } from '../../i18n';
 import { backendApi } from '../../session/helpers';
 import { usePanelBackend, type PanelBackend } from '../../session/panelBackend';
-import type { TodeXSession } from '../../session/useTodeXSession';
+import type { PanelBackendSession } from '../../session/sessionTypes';
 import { noteVoiceService, useVoiceInput, voiceInputSupported } from '../../session/voiceInput';
 import { VoiceInputButton } from '../chat/VoiceInputButton';
 import { toast } from '../ui/toast-store';
@@ -28,7 +28,7 @@ const PROVIDER_LABELS: Record<TranscriptionProvider, string> = { openai: 'OpenAI
 const LANGUAGES = ['zh', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'pt', 'ru'];
 
 /** Settings → Voice input: the speech service the picked backend uses. */
-export function VoiceInputSettings({ session }: { session: TodeXSession }) {
+export function VoiceInputSettings({ session }: { session: PanelBackendSession }) {
   const backend = usePanelBackend(session);
   return (
     <div className="flex flex-col gap-6">

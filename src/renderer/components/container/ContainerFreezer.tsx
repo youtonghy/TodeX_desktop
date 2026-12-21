@@ -7,7 +7,7 @@ import { followMovedPort } from '../../session/containerConnection';
 import { noteContainerProfiles } from '../../session/containerProfileIds';
 import { backendActive, idleExpired } from '../../session/containerIdle';
 import { CONTAINER_PREFS_KEY } from '../../session/containerPrefs';
-import type { TodeXSession } from '../../session/useTodeXSession';
+import type { ContainerFreezerSession } from '../../session/sessionTypes';
 import { toast } from '../ui/toast-store';
 
 const SAMPLE_MS = 30_000;
@@ -19,7 +19,7 @@ const SAMPLE_MS = 30_000;
  * nothing ran on its backend (as this app sees it) for the chosen time, and
  * wakes it for a send, a terminal, or opening one of its workspaces. Renders nothing.
  */
-export function ContainerFreezer({ session }: { session: TodeXSession }) {
+export function ContainerFreezer({ session }: { session: ContainerFreezerSession }) {
   const t = useT();
   const sessionRef = useRef(session);
   sessionRef.current = session;

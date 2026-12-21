@@ -14,7 +14,7 @@ import type {
   LocalPairingRequest,
   PairingEncryption,
 } from '../../../preload/localBackendTypes';
-import type { TodeXSession } from '../../session/useTodeXSession';
+import type { ManagedBackendSession } from '../../session/sessionTypes';
 import {
   LOCAL_BACKEND_PREFS_KEY,
   NATIVE_INSTANCE,
@@ -57,7 +57,7 @@ function formatTime(ms: number | null | undefined): string {
  * run it with the shared data directory, pair over IPC and connect; then the
  * backend TUI's settings, remote access and device approval as a page. TodeX
  * containers are managed in Settings → TodeX Container. */
-export function LocalBackendSettings({ session, deviceName }: { session: TodeXSession; deviceName: string }) {
+export function LocalBackendSettings({ session, deviceName }: { session: ManagedBackendSession; deviceName: string }) {
   const t = useT();
   const api = window.todexDesktop.localBackend;
   const [discovery, setDiscovery] = useState<LocalBackendDiscovery | null>(null);

@@ -15,7 +15,7 @@ import {
 import { loadJson, saveJson } from '../lib/storage';
 import { configSyncRows, type ConfigSyncRow } from './configSyncView';
 import { CONFIG_SYNC_STORAGE_KEY, backendApi } from './helpers';
-import type { TodeXSession } from './useTodeXSession';
+import type { PanelBackendSession } from './sessionTypes';
 
 /** Why a backend cannot take part in a sync; null when it can. */
 export type ConfigSyncIneligible = 'unpaired' | 'disconnected' | null;
@@ -53,7 +53,7 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
  * backends (secrets included) live in memory only; the stored baseline holds
  * content hashes.
  */
-export function useConfigSync(session: TodeXSession, preset?: ConfigSyncPreset, { active = true }: {
+export function useConfigSync(session: PanelBackendSession, preset?: ConfigSyncPreset, { active = true }: {
   /** Off: nothing is read yet (a wizard step that is not showing). */
   active?: boolean;
 } = {}) {

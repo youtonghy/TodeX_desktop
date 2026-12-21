@@ -5,7 +5,7 @@ import { Button } from '@/components/base/buttons/button';
 import { Select, SelectItem } from '@/components/base/select/select';
 import type { AgentBrowserEngine, AgentBrowserHostApproval, AgentBrowserInstall, AgentBrowserProfiles, AgentDesktopSettings } from '@todex/protocol/agentDesktop';
 import type { V2ApiClient } from '@todex/protocol/v2';
-import type { TodeXSession } from '../session/useTodeXSession';
+import type { AgentBrowserSettingsSession } from '../session/sessionTypes';
 import { useT } from '../i18n';
 import { SettingsCard, SettingsGroup, SettingsNote, SettingsRow } from './settings/SettingsRows';
 import { LiveViewPlacementSetting } from './LiveViewPlacementSetting';
@@ -27,7 +27,7 @@ const HOST_APPROVAL_LABELS = { ask: 'agentBrowser.hostApprovalAsk', auto: 'agent
  * the user always allows agents to open, which can be removed.
  */
 export function AgentBrowserSettings({ session, backendId, api, settings, onSettings }: {
-  session: TodeXSession;
+  session: AgentBrowserSettingsSession;
   /** Backend these settings live on. */
   backendId: string;
   api: V2ApiClient;
