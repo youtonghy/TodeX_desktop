@@ -62,13 +62,14 @@ export class KindleDashboardModel {
     };
   }
 
-  applyTap(rawX: number, rawY: number): 'ok' | 'exit' {
+  applyTap(rawX: number, rawY: number): 'ok' | 'exit' | 'config' {
     const { x, y } = this.mapTouch(rawX, rawY);
     const hit = this.hitboxes.find((box) => x >= box.x1 && x <= box.x2 && y >= box.y1 && y <= box.y2);
     if (!hit) return 'ok';
 
     const { action, payload } = hit;
     if (action === 'nav:exit') return 'exit';
+    if (action === 'edit_server') return 'config';
     if (action === 'nav:refresh') {
       this.forceFullNext = true;
     } else if (action.startsWith('nav:')) {
@@ -113,6 +114,9 @@ export class KindleDashboardModel {
     const navH = 58;
     const bodyTop = headerH;
     const bodyBot = H - navH;
+
+    // Header brand logo hitbox (top-left "[T] TodeX" opens Kindle server address editor)
+    addHit(0, 0, 124, headerH, 'edit_server');
 
     // Header orientation button hitbox (top-right, left of clock & optional battery)
     const nowStr = `${String(snap.now.getHours()).padStart(2, '0')}:${String(snap.now.getMinutes()).padStart(2, '0')}`;

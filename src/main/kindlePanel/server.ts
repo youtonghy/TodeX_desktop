@@ -124,6 +124,10 @@ export function createKindlePanelServer(options: KindlePanelServerOptions): Kind
         sendBytes(res, 200, Buffer.alloc(0), { 'x-action': 'exit' });
         return;
       }
+      if (action === 'config') {
+        sendBytes(res, 200, Buffer.alloc(0), { 'x-action': 'config' });
+        return;
+      }
       const result = await renderCached('');
       sendBytes(res, 200, result.png!, {
         'content-type': 'image/png',

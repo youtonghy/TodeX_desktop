@@ -124,6 +124,11 @@ test('KindlePanelServer serves /ping, /preview, /frame ETag 304, and /tap intera
     assert.equal(f2.status, 304);
     assert.equal(renderCalls, 1);
 
+    // Tap top-left "[T] TodeX" logo returns X-Action: config to edit server address on Kindle.
+    const cfgRes = await fetchLocal(port, '/tap?x=30&y=26');
+    assert.equal(cfgRes.status, 200);
+    assert.equal(cfgRes.headers['x-action'], 'config');
+
     // Tap bottom-right "退出" button returns X-Action: exit.
     const exitRes = await fetchLocal(port, '/tap?x=550&y=770');
     assert.equal(exitRes.status, 200);
