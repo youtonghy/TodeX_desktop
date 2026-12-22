@@ -217,13 +217,6 @@ export function XtermTerminal({ stream, isActive, isDisabled = false, ...handler
     };
   }, [stream]);
 
-  // The palette follows the app's light/dark switch.
-  useEffect(() => {
-    const observer = new MutationObserver(() => viewRef.current?.syncTheme());
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] });
-    return () => observer.disconnect();
-  }, []);
-
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;

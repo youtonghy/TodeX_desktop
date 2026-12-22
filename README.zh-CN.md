@@ -100,6 +100,8 @@ Agent 工作时，它的计划清单和目标会固定在输入框上方，不�
 
 工作台在对话旁边以标签页打开：工作树的 Git diff、后端机器上的终端、工作区文件、用于本地开发服务器的浏览器（带元素拾取器，可把页面元素作为引用加入消息），以及 Agent 当前操作的实时画面。
 
+终端能跟上大量输出：落后太多的终端（例如 `cat` 一个大文件）会直接跳到后端给出的当前屏幕快照，而不是把中间的输出全部重放，所以打字和 Ctrl-C 仍然及时。最近显示过的终端保留 GPU 渲染器，切回时立即显示。
+
 **终端** 页面管理后端机器的 SSH 主机（自动读取 `~/.ssh/config`，也可手动添加或导入，另有内置的 `Local` 主机）、SSH 密钥（查看、导入、生成）、FTP 站点、当前连接和端口转发。主机可在工作台中打开为终端或 SFTP/FTP 文件浏览器。为主机打开 **Agent 访问** 后，Agent 就能在上面执行命令，可按对话或逐条命令审批。
 
 ![终端主机](docs/screenshots/terminal-hosts-zh.png)
@@ -204,6 +206,7 @@ pnpm run dev:demo       # 在浏览器中用演示数据预览界面（上面的
 pnpm run typecheck
 pnpm run test:visual    # 主要界面的截图测试
 pnpm run test:electron  # 桌面外壳的冒烟测试
+pnpm run bench:terminal # 终端吞吐、回显延迟与切换耗时（TODEX_BENCH_GPU=0 时测 DOM 渲染器）
 pnpm run package        # 打包安装程序
 ```
 

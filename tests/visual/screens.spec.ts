@@ -875,7 +875,8 @@ for (const theme of ['light', 'dark'] as Theme[]) {
 }
 
 // Leaving a terminal parks its view instead of destroying it: coming back
-// shows the same instance, which kept its size and took the output meanwhile.
+// shows the same instance, which kept its size and took the output meanwhile,
+// and its WebGL renderer (when the browser has one) instead of building another.
 test('terminal keeps running while another page is shown', async ({ page, openDemo }) => {
   await openDemo('light');
   await page.getByRole('button', { name: '打开右侧面板' }).click();
@@ -886,6 +887,9 @@ test('terminal keeps running while another page is shown', async ({ page, openDe
   await expect(terminal).toBeVisible();
   await settle(page);
   await terminal.evaluate((element) => { element.dataset.kept = 'yes'; });
+  const canvas = page.locator('.xterm-screen canvas');
+  const webgl = await canvas.count() > 0;
+  if (webgl) await canvas.first().evaluate((element) => { element.dataset.kept = 'yes'; });
   const before = await page.locator('.xterm-screen').boundingBox();
 
   const rows = page.getByRole('grid', { name: '对话' }).getByRole('row');
@@ -894,6 +898,7 @@ test('terminal keeps running while another page is shown', async ({ page, openDe
   await settle(page);
   await rows.filter({ hasText: '重构结账页表单校验' }).click();
   await expect(page.locator('.xterm[data-kept]')).toBeVisible();
+  if (webgl) await expect(page.locator('.xterm-screen canvas[data-kept]')).toHaveCount(1);
   await settle(page);
   expect(await page.locator('.xterm-screen').boundingBox()).toEqual(before);
 

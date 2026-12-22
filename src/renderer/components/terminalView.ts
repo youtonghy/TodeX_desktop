@@ -6,7 +6,7 @@ import { UnicodeGraphemesAddon } from '@xterm/addon-unicode-graphemes';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { Terminal, type IDisposable, type IMarker, type ITheme } from '@xterm/xterm';
-import { TERMINAL_STREAM_LIMIT, type TerminalStream } from '@todex/protocol/terminalStream';
+import type { TerminalStream } from '@todex/protocol/terminalStream';
 import {
   findFileLinks,
   isTerminalImageType,
@@ -21,7 +21,26 @@ import { terminalFontFamily, type TerminalPreferences } from '../session/termina
 
 /** OSC 52 clipboard writes longer than this are ignored. */
 const OSC52_MAX_CHARS = 100_000;
-const HIDDEN_FLUSH_MS = 250;
+
+// Flow control (xterm.js's write-callback watermarks): output handed to xterm
+// and not parsed yet stays under a high-water mark, more waits in the view,
+// and a view that falls further behind than its backlog limit skips ahead to
+// the backend's screen snapshot instead of parsing everything in between.
+// The terminal itself never slows down; only what this window shows skips.
+/** Unparsed output on screen; xterm stays responsive to keys below 500K. */
+const ACTIVE_HIGH_WATER = 256 * 1024;
+/** Unparsed output of a parked view, topped up every `PARKED_REFILL_MS`. */
+const PARKED_HIGH_WATER = 32 * 1024;
+const PARKED_REFILL_MS = 50;
+const ACTIVE_BACKLOG_LIMIT = 1024 * 1024;
+const PARKED_BACKLOG_LIMIT = 256 * 1024;
+/** A parked view that fell behind asks for a snapshot at most this often. */
+const PARKED_RESYNC_DELAY_MS = 1000;
+/** A snapshot that never comes: catch up from the output the stream kept. */
+const RESYNC_TIMEOUT_MS = 3000;
+/** Views keeping a WebGL context after they were last shown (browsers cap
+ * how many a page may hold; the oldest falls back to the DOM renderer). */
+const MAX_WEBGL_VIEWS = 4;
 
 export type TerminalCommandFinished = { exitCode: number | null; durationMs: number };
 
@@ -44,9 +63,13 @@ export type XtermTerminalHandlers = {
   onProgress?: (progress: { state: number; value: number }) => void;
   /** Ctrl/⌘-click on a `path:line:col` reference; the receiver resolves it. */
   onOpenFile?: (path: string, line?: number, column?: number) => void;
-  /** The kept output lost its start: ask the backend for the screen instead.
-   * True when a snapshot is on its way (it arrives as a reset). */
+  /** The kept output lost its start, or the view fell behind and skipped
+   * output: ask the backend for the screen instead. True when a snapshot is
+   * on its way (it arrives as a reset). */
   onRequestSnapshot?: () => boolean;
+  /** The view fell behind and drops output until its snapshot: the backend
+   * may stop sending it (`terminal.pause`); the snapshot request resumes it. */
+  onSkipOutput?: () => void;
   /** Images pasted (with no text) or dropped: store them where the program
    * can read them and resolve with their paths, which are then pasted. */
   onPasteImages?: (files: File[]) => Promise<string[]>;
@@ -127,6 +150,43 @@ function terminalTheme(colors: TerminalColors): ITheme {
   return theme;
 }
 
+/** Resolved once and shared by every view, until the app's theme changes. */
+let cachedColors: TerminalColors | null = null;
+const currentColors = () => (cachedColors ??= resolveColors(THEME_TOKENS));
+const liveViews = new Set<TerminalView>();
+let themeObserver: MutationObserver | null = null;
+
+/** One observer follows the app's light/dark switch for every view. */
+function watchTheme() {
+  if (themeObserver) return;
+  themeObserver = new MutationObserver(() => {
+    cachedColors = null;
+    for (const view of liveViews) if (view.host.isConnected) view.syncTheme();
+  });
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] });
+}
+
+/** Views holding a WebGL context, least recently shown first. */
+const webglHolders: Array<{ isActive: () => boolean; release: () => void }> = [];
+
+function keepWebgl(holder: (typeof webglHolders)[number]) {
+  const index = webglHolders.indexOf(holder);
+  if (index >= 0) webglHolders.splice(index, 1);
+  webglHolders.push(holder);
+  let excess = webglHolders.length - MAX_WEBGL_VIEWS;
+  for (const candidate of [...webglHolders]) {
+    if (excess <= 0) break;
+    if (candidate.isActive()) continue;
+    candidate.release();
+    excess -= 1;
+  }
+}
+
+function dropWebgl(holder: (typeof webglHolders)[number]) {
+  const index = webglHolders.indexOf(holder);
+  if (index >= 0) webglHolders.splice(index, 1);
+}
+
 /** `#rrggbb` without alpha, as overview rulers and search highlights need. */
 export const opaque = (color: string) => color.slice(0, 7);
 
@@ -175,7 +235,8 @@ export type TerminalView = {
   searchAddon: SearchAddon;
   colors: TerminalColors;
   promptMarkers: IMarker[];
-  /** On screen; only then it is fitted, drawn with WebGL, and may write the clipboard. */
+  /** On screen; only then it is fitted, parses output at full speed, and may
+   * write the clipboard. Recently shown views keep their WebGL renderer. */
   isActive: boolean;
   handlers: XtermTerminalHandlers;
   ui: TerminalViewUi;
@@ -222,7 +283,8 @@ export function createTerminalView(stream: TerminalStream, container: HTMLElemen
       leave: () => view.ui.setLinkHint(''),
     },
   });
-  const colors = resolveColors(THEME_TOKENS);
+  watchTheme();
+  const colors = currentColors();
   terminal.options.theme = terminalTheme(colors);
 
   const fitAddon = new FitAddon();
@@ -296,15 +358,17 @@ export function createTerminalView(stream: TerminalStream, container: HTMLElemen
       });
     },
     syncTheme: () => {
-      view.colors = resolveColors(THEME_TOKENS);
-      terminal.options.theme = terminalTheme(view.colors);
+      // Setting a theme rebuilds the renderer's glyph atlas: only on a change.
+      const latest = currentColors();
+      if (latest === view.colors) return;
+      view.colors = latest;
+      terminal.options.theme = terminalTheme(latest);
     },
     setActive: (active) => {
+      if (view.isActive === active) return;
       view.isActive = active;
       if (!active) {
         cancelFit();
-        webgl?.dispose();
-        webgl = null;
         return;
       }
       if (!webgl && !webglFailed) {
@@ -313,7 +377,7 @@ export function createTerminalView(stream: TerminalStream, container: HTMLElemen
           addon.onContextLoss(() => {
             webglFailed = true;
             addon.dispose();
-            if (webgl === addon) webgl = null;
+            if (webgl === addon) releaseWebgl();
           });
           terminal.loadAddon(addon);
           webgl = addon;
@@ -321,8 +385,11 @@ export function createTerminalView(stream: TerminalStream, container: HTMLElemen
           webglFailed = true;
         }
       }
+      if (webgl) keepWebgl(webglHolder);
       view.requestFit();
       terminal.refresh(0, terminal.rows - 1);
+      // Output that waited while parked, or a skip that waited for this.
+      refill();
     },
     attach: (container) => {
       // The component showing it now has not heard the size yet.
@@ -336,21 +403,29 @@ export function createTerminalView(stream: TerminalStream, container: HTMLElemen
       host.remove();
     },
     dispose: () => {
+      liveViews.delete(view);
       unsubscribe();
-      cancelFlush();
+      cancelOutputTimers();
       cancelFit();
       window.clearTimeout(resizeTimer);
       disposables.forEach((disposable) => disposable.dispose());
-      webgl?.dispose();
-      webgl = null;
+      releaseWebgl();
       terminal.dispose();
       host.remove();
     },
   };
-  // Only visible terminals hold a WebGL context (browsers cap how many a page
-  // may have). A lost or unavailable context falls back to the DOM renderer.
+  liveViews.add(view);
+  // Shown and recently shown terminals hold a WebGL context (see
+  // `MAX_WEBGL_VIEWS`). A lost or unavailable context falls back to the DOM
+  // renderer.
   let webgl: WebglAddon | null = null;
   let webglFailed = false;
+  const releaseWebgl = () => {
+    dropWebgl(webglHolder);
+    webgl?.dispose();
+    webgl = null;
+  };
+  const webglHolder = { isActive: () => view.isActive, release: releaseWebgl };
   let reportedSize = '';
   const reportSize = () => {
     window.clearTimeout(resizeTimer);
@@ -504,59 +579,136 @@ export function createTerminalView(stream: TerminalStream, container: HTMLElemen
     else view.ui.actions.pasteText(text);
   };
   host.addEventListener('paste', onPaste, true);
-  on(terminal.onData((data) => view.handlers.onData(data)));
+  // Input produced together (a paste, a burst of mouse reports) goes out as
+  // one message, still within the same task.
+  let input = '';
+  on(terminal.onData((data) => {
+    if (!input) {
+      queueMicrotask(() => {
+        const pending = input;
+        input = '';
+        if (pending) view.handlers.onData(pending);
+      });
+    }
+    input += data;
+  }));
   on(terminal.onResize(reportSize));
 
-  // Output: what the stream kept, then live updates written once a frame.
-  let pending = '';
-  let writeFrame = 0;
-  let writeTimer = 0;
+  // Output: what the stream kept, then live updates, written to xterm as they
+  // arrive (it parses in slices that leave room for each frame) as long as
+  // what it has not parsed stays under the high-water mark.
+  let unparsed = 0;
+  const backlog: string[] = [];
+  let backlogLength = 0;
+  /** Dropping output until a snapshot arrives. */
+  let skipping = false;
+  let skippedAt = 0;
+  /** The snapshot was asked for; the next reset ends the skip. */
+  let resyncAsked = false;
+  let refillTimer = 0;
+  let resyncTimer = 0;
   let lastActivity = 0;
-  const flush = () => {
-    writeFrame = 0;
-    writeTimer = 0;
-    if (!pending) return;
-    terminal.write(pending);
-    pending = '';
+  const highWater = () => (view.isActive ? ACTIVE_HIGH_WATER : PARKED_HIGH_WATER);
+  const write = (data: string) => {
+    unparsed += data.length;
+    terminal.write(data, () => {
+      unparsed = Math.max(0, unparsed - data.length);
+      if (backlog.length) scheduleRefill();
+      else if (skipping) requestResync();
+    });
   };
-  const cancelFlush = () => {
-    window.cancelAnimationFrame(writeFrame);
-    window.clearTimeout(writeTimer);
-    writeFrame = 0;
-    writeTimer = 0;
+  const clearBacklog = () => {
+    backlog.length = 0;
+    backlogLength = 0;
+    window.clearTimeout(refillTimer);
+    refillTimer = 0;
   };
-  // Frames stop in a hidden window, so output is flushed on a timer there.
-  const scheduleFlush = () => {
-    if (writeFrame || writeTimer) return;
-    if (document.hidden) writeTimer = window.setTimeout(flush, HIDDEN_FLUSH_MS);
-    else writeFrame = window.requestAnimationFrame(flush);
+  function refill() {
+    window.clearTimeout(refillTimer);
+    refillTimer = 0;
+    while (backlog.length && unparsed < highWater()) {
+      const data = backlog.shift()!;
+      backlogLength -= data.length;
+      write(data);
+    }
+    if (skipping) requestResync();
+  }
+  function scheduleRefill() {
+    if (view.isActive) refill();
+    else if (!refillTimer) refillTimer = window.setTimeout(refill, PARKED_REFILL_MS);
+  }
+  const endSkip = () => {
+    skipping = false;
+    resyncAsked = false;
+    window.clearTimeout(resyncTimer);
+    resyncTimer = 0;
+  };
+  const cancelOutputTimers = () => {
+    clearBacklog();
+    endSkip();
+  };
+  /** Starts over from what the stream kept, when no snapshot comes. */
+  const catchUpLocally = () => {
+    endSkip();
+    terminal.reset();
+    view.promptMarkers = [];
+    const kept = stream.snapshot();
+    if (kept) write(kept);
+  };
+  /** Once what was handed to xterm is parsed (and, parked, a while after the
+   * skip began), asks for the screen as it is now. */
+  function requestResync() {
+    if (!skipping || resyncAsked || unparsed > 0 || backlog.length) return;
+    const wait = view.isActive ? 0 : skippedAt + PARKED_RESYNC_DELAY_MS - Date.now();
+    if (wait > 0) {
+      window.clearTimeout(resyncTimer);
+      resyncTimer = window.setTimeout(requestResync, wait);
+      return;
+    }
+    resyncAsked = true;
+    if (!view.handlers.onRequestSnapshot?.()) {
+      catchUpLocally();
+      return;
+    }
+    window.clearTimeout(resyncTimer);
+    resyncTimer = window.setTimeout(catchUpLocally, RESYNC_TIMEOUT_MS);
+  }
+  const skipAhead = () => {
+    skipping = true;
+    skippedAt = Date.now();
+    clearBacklog();
+    view.handlers.onSkipOutput?.();
+    requestResync();
+  };
+  const push = (data: string) => {
+    if (skipping) return;
+    if (!backlog.length && unparsed < highWater()) {
+      write(data);
+      return;
+    }
+    backlog.push(data);
+    backlogLength += data.length;
+    if (backlogLength > (view.isActive ? ACTIVE_BACKLOG_LIMIT : PARKED_BACKLOG_LIMIT)) skipAhead();
+    else if (!view.isActive) scheduleRefill();
   };
   // Kept output was laid out for the widths the PTY had back then (and a
   // truncated tail may start mid-sequence): replaying it here would garble
   // progress bars and prompts, so prefer the backend's screen snapshot.
   const kept = stream.snapshot();
-  if (kept && !view.handlers.onRequestSnapshot?.()) terminal.write(kept);
+  if (kept && !view.handlers.onRequestSnapshot?.()) write(kept);
   const unsubscribe = stream.subscribe((update) => {
     if (update.kind === 'reset') {
-      cancelFlush();
-      pending = '';
+      // While skipping, only a reset after this view's own request counts:
+      // another window's snapshot would leave this one's output paused.
+      if (skipping && !resyncAsked) return;
+      endSkip();
+      clearBacklog();
       terminal.reset();
       view.promptMarkers = [];
-      if (update.data) terminal.write(update.data);
+      if (update.data) write(update.data);
       return;
     }
-    pending += update.data;
-    if (pending.length > TERMINAL_STREAM_LIMIT) {
-      // More than the stream keeps arrived unwritten: redraw from what it
-      // kept instead of writing (and holding) all of it.
-      cancelFlush();
-      pending = '';
-      terminal.reset();
-      view.promptMarkers = [];
-      terminal.write(stream.snapshot());
-    } else {
-      scheduleFlush();
-    }
+    push(update.data);
     const now = Date.now();
     if (now - lastActivity > ACTIVITY_THROTTLE_MS) {
       lastActivity = now;
