@@ -7,7 +7,7 @@ import { ownerBackendId, workspaceRemovalScope } from '../backendRouting';
 import { addNotification } from '../notificationFeed';
 import { completionNotificationBody, postCompletionNotification, requestNotificationBody, requestNotificationKind, requestNotificationTitle, shouldNotifyCompletion } from '../completionNotifications';
 import type { CheckpointPreview, PermissionMode, ProviderKind, RollbackMode, RollbackResult } from '@todex/protocol/v2';
-import { SMART_WORK_MODE_PROVIDER, smartPromptPhase, smartWorkModeAvailable } from '../smartWorkMode';
+import { isSmartWorkModeProvider, smartPromptPhase, smartStages, smartWorkModeAvailable } from '../smartWorkMode';
 import { gitDiffUnsupported, readGitWorkingTreeDiff } from '../../lib/gitWorkspace';
 import { detachKanbanConversation } from '../kanbanTasks';
 import { toast } from '../../components/ui/toast-store';
@@ -536,9 +536,9 @@ export function useConversationActions({ core, recovery, transport }: UseConvers
    * a new plan (see `smartPromptPhase`); called once that message is sent. */
   const restartSmartPlanForSkills = useCallback((conversationId: string, skills: SelectedSkillAttachment[]) => {
     const record = stores.conversations.get().find((item) => item.id === conversationId);
-    if (record?.mode !== 'smart' || record.provider !== SMART_WORK_MODE_PROVIDER) return;
+    if (record?.mode !== 'smart' || !isSmartWorkModeProvider(record.provider)) return;
     const phase = record.smartPhase ?? 'plan';
-    if (phase === 'plan' || smartPromptPhase(smartWorkModeRef.current, phase, skills) !== 'plan') return;
+    if (phase === 'plan' || smartPromptPhase(smartStages(smartWorkModeRef.current, record.provider), phase, skills) !== 'plan') return;
     updateConversation(conversationId, smartPlanRestart(record));
   }, [smartPlanRestart, updateConversation]);
   const applyConversationWorkMode = useCallback(async (

@@ -35,9 +35,15 @@ function makeProvider(
   };
 }
 
+/** Stands in for `smartWorkModeAvailable`, which pulls in the platform layer. */
+const smartAvailable: Parameters<typeof resolveScheduleAgentConfig>[0]['smartAvailable'] = (provider, config) => (
+  (provider === 'claude-code' || provider === 'pi') && config?.supportsPlan === true
+);
+
 test('resolveScheduleAgentConfig inherits active conversation agent, model, effort, and modes on the same backend', () => {
   const providers = [makeProvider('codex'), makeProvider('claude-code')];
   const result = resolveScheduleAgentConfig({
+    smartAvailable,
     backendConnectionId: 'b1',
     workspaceId: 'w1',
     providers,
@@ -80,6 +86,7 @@ test('resolveScheduleAgentConfig falls back to workspace recent -> backend recen
     makeProvider('claude-code'),
   ];
   const result = resolveScheduleAgentConfig({
+    smartAvailable,
     backendConnectionId: 'b1',
     workspaceId: 'w1',
     providers,
@@ -104,6 +111,7 @@ test('resolveScheduleAgentConfig falls back to workspace recent -> backend recen
   });
 
   const noConvs = resolveScheduleAgentConfig({
+    smartAvailable,
     backendConnectionId: 'b1',
     providers,
     conversations: [],
@@ -117,6 +125,7 @@ test('resolveScheduleAgentConfig downgrades unsupported smart mode and respects 
     makeProvider('claude-code', { supportsPlan: true, modes: ['ask'] }),
   ];
   const downgraded = resolveScheduleAgentConfig({
+    smartAvailable,
     backendConnectionId: 'b1',
     providers,
     activeConversationId: 'c1',
@@ -127,6 +136,7 @@ test('resolveScheduleAgentConfig downgrades unsupported smart mode and respects 
   assert.equal(downgraded?.mode, 'implement');
 
   const overridden = resolveScheduleAgentConfig({
+    smartAvailable,
     backendConnectionId: 'b1',
     providerOverride: 'claude-code',
     providers,
@@ -137,4 +147,20 @@ test('resolveScheduleAgentConfig downgrades unsupported smart mode and respects 
   });
   assert.equal(overridden?.provider, 'claude-code');
   assert.equal(overridden?.permissionMode, 'ask');
+});
+
+test('resolveScheduleAgentConfig keeps smart mode for every agent that offers it', () => {
+  const input = {
+    backendConnectionId: 'b1',
+    activeConversationId: 'c1',
+    conversations: [
+      { id: 'c1', workspaceId: 'w1', backendConnectionId: 'b1', provider: 'pi', mode: 'smart' as const, updatedAt: 10 },
+    ],
+    smartAvailable,
+  };
+  const modeWith = (supportsPlan: boolean) => resolveScheduleAgentConfig({
+    ...input, providers: [makeProvider('pi', { supportsPlan, modes: ['full-access'] })],
+  })?.mode;
+  assert.equal(modeWith(true), 'smart');
+  assert.equal(modeWith(false), 'implement');
 });

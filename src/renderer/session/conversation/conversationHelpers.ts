@@ -100,7 +100,7 @@ export type ConversationRecord = {
   sessionId: string;
   threadId: string;
   localAdapterState?: LocalAdapterState;
-  /** `smart`: Claude Code plans, then implements once the plan is approved
+  /** `smart`: the agent plans, then implements once the plan is approved
    * (session/smartWorkMode.ts); `smartPhase` says which comes next. */
   mode?: 'plan' | 'implement' | 'smart';
   smartPhase?: 'plan' | 'execute';

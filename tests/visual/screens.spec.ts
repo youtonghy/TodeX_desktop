@@ -815,6 +815,18 @@ for (const [tab, slug] of Object.entries(SETTINGS_TABS)) {
   });
 }
 
+for (const theme of ['light', 'dark'] as Theme[]) {
+  test(`smart work mode settings for Pi (${theme})`, async ({ page, openDemo }) => {
+    await openDemo(theme);
+    await page.getByRole('button', { name: '设置', exact: true }).click();
+    await settingsSection(page, '智能工作模式').click();
+    await page.getByRole('radio', { name: 'Pi', exact: true }).click();
+    await expect(page.getByText('Pi 没有审批机制，执行阶段以完全访问运行')).toBeVisible();
+    await settle(page);
+    await expect(page).toHaveScreenshot(`settings-smart-work-mode-pi-${theme}.png`, { mask: volatile(page) });
+  });
+}
+
 test('web access: settings', async ({ page, openDemo }) => {
   await openDemo('light', 'webAccess=1');
   await page.getByRole('button', { name: '设置', exact: true }).click();
@@ -1724,6 +1736,26 @@ test('smart conversation with a plan handoff', async ({ page, openDemo }) => {
   await expect(page.getByRole('button', { name: /选择工作模式/ })).toContainText('智能 · 执行中');
   await settle(page);
   await expect(page).toHaveScreenshot('smart-plan-handoff-light.png', { mask: volatile(page) });
+});
+
+// Pi plans on its own stages too; it has no auto-approval, so the plan card
+// and the handoff line say it executes with full access.
+test('smart conversation with Pi', async ({ page, openDemo }) => {
+  await openDemo('light');
+  await page.getByText('为订单列表加分页').first().click();
+  const modeButton = page.getByRole('button', { name: /选择工作模式/ });
+  await modeButton.click();
+  await page.getByRole('option', { name: '智能' }).click();
+  await expect(modeButton).toContainText('智能 · 计划中');
+  await page.getByRole('textbox', { name: '消息输入' }).fill('先给导出加进度提示出个计划');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('完整计划见上方。批准后切换到 Pi Default，以完全访问执行。')).toBeVisible();
+  await page.getByRole('button', { name: '批准计划' }).click();
+  await expect(page.getByRole('note').filter({ hasText: '已批准计划，已切换到 Pi Default · 以完全访问执行' })).toBeVisible();
+  await expect(page.getByText('计划已批准，开始实施第 1 步。')).toBeVisible();
+  await expect(modeButton).not.toContainText('智能');
+  await settle(page);
+  await expect(page).toHaveScreenshot('smart-plan-handoff-pi-light.png', { mask: volatile(page) });
 });
 
 // The same smart conversation taking on a new task: Claude enters Plan mode

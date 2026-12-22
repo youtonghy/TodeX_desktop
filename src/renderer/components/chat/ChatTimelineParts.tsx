@@ -19,6 +19,7 @@ import { cx } from '@/utils/cx';
 import { Dropdown, DropdownPopover, DropdownTrigger } from '@/components/base/dropdown/dropdown';
 import { AgentLimitsCard } from '@/components/application/agent-limits/agent-limits-card';
 import { ProviderIcon } from '../ProviderIcon';
+import { isSmartWorkModeProvider, SMART_EXECUTE_PERMISSIONS } from '../../session/smartWorkMode';
 import { quotaLimits, quotaMessage } from '../../session/quota';
 import { toast } from '@/components/ui/toast-store';
 import { CopyGlyph, FeedbackButton } from './MessageActions';
@@ -121,8 +122,8 @@ const AUTO_REVIEWS: Record<NonNullable<TimelineEntry['providerNoticeReviewStatus
   strictReviewRequired: 'chat.providerNotice.autoReviewNeedsPerson',
 };
 
-/** `agent` names the conversation's agent (Claude Code, Pi, …). */
-function providerNoticeText(notice: NonNullable<TimelineEntry['providerNotice']>, entry: TimelineEntry, agent: string, modelLabel: (id: string) => string): string {
+/** `agent` names the conversation's agent (Claude Code, Pi, …), `provider` is its id. */
+function providerNoticeText(notice: NonNullable<TimelineEntry['providerNotice']>, entry: TimelineEntry, agent: string, provider: string | undefined, modelLabel: (id: string) => string): string {
   const source = entry.providerNoticeSettingsSource;
   const layer = source ? (SETTINGS_SOURCES[source] ? t(SETTINGS_SOURCES[source]) : source) : '';
   switch (notice) {
@@ -141,6 +142,10 @@ function providerNoticeText(notice: NonNullable<TimelineEntry['providerNotice']>
     case 'plan_handoff': {
       if (!entry.providerNoticeModel) return t('chat.providerNotice.planHandoffNoModel');
       const model = modelLabel(entry.providerNoticeModel);
+      if (isSmartWorkModeProvider(provider) && SMART_EXECUTE_PERMISSIONS[provider] === 'full-access') {
+        return t(entry.providerNoticeApplied === 'next_turn'
+          ? 'chat.providerNotice.planHandoffNextTurnFullAccess' : 'chat.providerNotice.planHandoffFullAccess', { model });
+      }
       return entry.providerNoticeApplied === 'next_turn'
         ? t('chat.providerNotice.planHandoffNextTurn', { model })
         : t(PROVIDER_NOTICES[notice], { model });
@@ -801,6 +806,8 @@ type ChatTimelineItemProps = {
   checkpointed: boolean;
   /** The conversation's agent, as notices about its own work name it. */
   agentName: string;
+  /** That agent's id. */
+  provider: string | undefined;
   thinking: boolean;
   isStreamingGroup: boolean;
   /** `toolUseId`s of the background tasks the agent still waits on. */
@@ -970,6 +977,7 @@ export const ChatTimelineItem = memo(function ChatTimelineItem({
   conversationId,
   checkpointed,
   agentName,
+  provider,
   thinking,
   isStreamingGroup,
   backgroundToolIds,
@@ -1171,9 +1179,8 @@ export const ChatTimelineItem = memo(function ChatTimelineItem({
   if (entry.providerNotice) {
     return (
       <p data-message-id={entry.id} role="note" title={entry.providerNoticeDetail || entry.subtitle || undefined} className="py-1 text-center text-caption-1-regular text-text-tertiary">
-        {providerNoticeText(entry.providerNotice, entry, agentName, (id) => (
-          // Only Claude Code hands a plan off or re-plans (smart work mode).
-          session.providerModels['claude-code']?.find((item) => item.id === id)?.displayName || id
+        {providerNoticeText(entry.providerNotice, entry, agentName, provider, (id) => (
+          session.providerModels[provider as ProviderKind]?.find((item) => item.id === id)?.displayName || id
         ))}
       </p>
     );
@@ -1249,6 +1256,7 @@ export const ChatTimelineItem = memo(function ChatTimelineItem({
   && prev.conversationId === next.conversationId
   && prev.checkpointed === next.checkpointed
   && prev.agentName === next.agentName
+  && prev.provider === next.provider
   && prev.thinking === next.thinking
   && prev.isStreamingGroup === next.isStreamingGroup
   && prev.backgroundToolIds === next.backgroundToolIds

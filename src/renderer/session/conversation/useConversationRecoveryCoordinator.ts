@@ -182,7 +182,7 @@ export function useConversationRecoveryCoordinator({ core, persistence, catalog 
   }, []);
   const lastSequenceTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   /** A smart conversation's phase follows the backend: an approved plan
-   * (`plan_handoff`) moves it on to execution, Claude entering Plan mode on
+   * (`plan_handoff`) moves it on to execution, the agent entering Plan mode on
    * its own (`plan_reentered`) back to planning. A live event always
    * applies; a replayed one only when it is newer than the last time the
    * phase was set, so replay never undoes a later manual choice. Not

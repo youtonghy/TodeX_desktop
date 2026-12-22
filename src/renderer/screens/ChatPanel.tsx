@@ -169,6 +169,7 @@ export function ChatPanel(props: Props) {
     slashQuery,
     smartAvailable,
     smartExecuteStage,
+    smartPermission,
     smartPhase,
     smartStage,
     submissionStatus,
@@ -261,6 +262,7 @@ export function ChatPanel(props: Props) {
               item={item}
               conversationId={conversation.id}
               agentName={agentLabel}
+              provider={currentProvider}
               thinking={item.type === 'entry' && isChatToolEntry(item.entry) ? thinking : false}
               isStreamingGroup={item.type === 'executionGroup' && thinking && backgroundTaskCount === 0 && item.id === latestProcessGroupId}
               backgroundToolIds={backgroundToolIds}
@@ -360,7 +362,7 @@ export function ChatPanel(props: Props) {
             fallbackTitle={sessionPermissionIds.has(request.requestId) ? t('chat.piPluginRequest') : request.title || t('chat.permissionApproval')}
             deviceSecret={session.settings.deviceSecret}
             planHint={smartPhase === 'plan' && smartExecuteStage
-              ? t('runStatus.planReviewSmartHint', { model: providerModels.find((item) => item.id === smartExecuteStage.model)?.displayName || modelDisplayLabel(smartExecuteStage.model, session.modelCatalog) })
+              ? t(smartPermission === 'full-access' ? 'runStatus.planReviewSmartHintFullAccess' : 'runStatus.planReviewSmartHint', { model: providerModels.find((item) => item.id === smartExecuteStage.model)?.displayName || modelDisplayLabel(smartExecuteStage.model, session.modelCatalog) })
               : undefined}
             onSelect={(option, data) => { session.sendApprovalResponse(option, request, data); }}
           />;

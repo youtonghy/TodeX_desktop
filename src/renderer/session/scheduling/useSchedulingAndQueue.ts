@@ -11,6 +11,7 @@ import { type FollowUpQueueState, parseFollowUpQueue } from '@todex/protocol/con
 import { toast } from '../../components/ui/toast-store';
 import { desktopAlert } from '../../lib/desktopAlert';
 import { resolveScheduleAgentConfig, type ScheduleAgentConfig } from '../scheduleConfig';
+import { smartWorkModeAvailable } from '../smartWorkMode';
 import { attachKanbanTask, detachKanbanTask, getKanbanTasks, type KanbanTask, kanbanTaskCanStartConversation, kanbanTaskConversationIds, kanbanTaskDraftText, replaceKanbanTaskConversationById } from '../kanbanTasks';
 import { type ComposerSendMode, LEGACY_QUEUED_FOLLOW_UPS_KEY } from '../sessionInternals';
 import { providerPrivateMode } from '../privateConversations';
@@ -409,6 +410,7 @@ export function useSchedulingAndQueue({ core, persistence, recovery, transport, 
       workspaceBackendOf: (wsId) => stores.workspaces.get().find((item) => item.id === wsId)?.backendConnectionId ?? activeBackendConnectionIdRef.current,
       modelsOf: (provider) => providerModelsFor(resolvedBackend, provider),
       preferenceOf: (provider) => providerModelPreferencesRef.current[providerModelPreferenceKey(resolvedBackend, provider)],
+      smartAvailable: smartWorkModeAvailable,
     });
   }, [providerModelsFor, stores]);
   /** Updates an existing unstarted local draft linked to `task`, or creates a

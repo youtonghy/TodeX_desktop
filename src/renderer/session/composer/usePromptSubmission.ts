@@ -1,9 +1,9 @@
 import { useCallback } from 'react';
 import { activeConversationSchedule, attachmentPrompt, attachmentTextBlock, backendApi, type ComposerAttachmentDraft, connectionErrorText, conversationFromManifest, conversationPermissionCapabilities, type ConversationRecord, formatResetInstant, hasBackendQueue, isDefaultConversationTitle, isNoneWorkspaceId, isPrivateConversation, isV2Conversation, liveComposerAttachments, makeSystemEntry, type SelectedSkillAttachment, selectedSkillSummary } from '../helpers';
-import { type AgentProviderRestartResult, CONVERSATION_BACKGROUND_TASKS_STOP, type ManagedProviderAgent, type PromptContentRef, type PromptSkillRef, PROVIDER_DISPLAY_NAMES, type ProviderKind } from '@todex/protocol/v2';
+import { type AgentProviderRestartResult, CONVERSATION_BACKGROUND_TASKS_STOP, type ManagedProviderAgent, type PromptContentRef, type PromptSkillRef, PROVIDER_DISPLAY_NAMES, providerDisplayName, type ProviderKind } from '@todex/protocol/v2';
 import { uploadedPromptContent } from '@todex/protocol/promptUploads';
 import { createRequestId, WorkspaceRecord } from '@todex/protocol/todex';
-import { SMART_WORK_MODE_PROVIDER, smartPromptFields, smartPromptPhase, smartWorkModeAvailable } from '../smartWorkMode';
+import { isSmartWorkModeProvider, SMART_EXECUTE_PERMISSIONS, smartPromptFields, smartPromptPhase, smartStages, smartWorkModeAvailable } from '../smartWorkMode';
 import { toast } from '../../components/ui/toast-store';
 import { t } from '../../i18n';
 import { desktopAlert } from '../../lib/desktopAlert';
@@ -155,18 +155,22 @@ export function usePromptSubmission({ core, persistence, recovery, transport, co
   ): Record<string, unknown> => {
     const skillRefs = promptSkillsFromAttachments(skills);
     const content = [...promptContentFromAttachments(attachments), ...extraContent];
-    if (conversation.mode === 'smart' && conversation.provider === SMART_WORK_MODE_PROVIDER) {
+    if (conversation.mode === 'smart' && isSmartWorkModeProvider(conversation.provider)) {
       // Smart work mode: the phase's configured model and effort; a plan also
       // carries the plan skill and what to run once it is approved.
+      const provider = conversation.provider;
+      const stages = smartStages(smartWorkModeRef.current, provider);
       const backendId = backendIdForConversation(conversation.id);
-      const catalog = capabilityCatalogsRef.current[SMART_WORK_MODE_PROVIDER];
-      const providerModels = providerModelsByBackendRef.current[backendId]?.[SMART_WORK_MODE_PROVIDER]?.length
-        ? providerModelsByBackendRef.current[backendId]![SMART_WORK_MODE_PROVIDER]!
-        : providersForConversation(conversation).find((item) => item.id === SMART_WORK_MODE_PROVIDER)?.models ?? [];
-      const phase = smartPromptPhase(smartWorkModeRef.current, conversation.smartPhase ?? 'plan', skills);
+      const catalog = capabilityCatalogsRef.current[provider];
+      const liveModels = providerModelsByBackendRef.current[backendId]?.[provider];
+      const providerModels = liveModels?.length
+        ? liveModels
+        : providersForConversation(conversation).find((item) => item.id === provider)?.models ?? [];
+      const phase = smartPromptPhase(stages, conversation.smartPhase ?? 'plan', skills);
       const supportsReplan = conversationPermissionCapabilities(conversation, providersForConversation(conversation))?.supportsReplan === true;
-      const smart = smartPromptFields(smartWorkModeRef.current, phase, providerModels,
+      const smart = smartPromptFields(stages, SMART_EXECUTE_PERMISSIONS[provider], phase, providerModels,
         catalog?.status === 'ready' ? catalog.skills?.skills : undefined, supportsReplan);
+      if (!smart) throw new Error(t('sess.smartModelUnset', { agent: providerDisplayName(provider) }));
       const warningKey = `${conversation.id}\n${smart.missingSkill ?? ''}`;
       if (smart.missingSkill && !smartSkillWarningsRef.current.has(warningKey)) {
         smartSkillWarningsRef.current.add(warningKey);

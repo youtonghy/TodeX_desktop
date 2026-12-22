@@ -71,7 +71,7 @@ While an agent works, its plan checklist and its goal stay above the composer, s
 
 ## Models, reasoning and work modes
 
-Pick the model from a searchable list and drag the reasoning effort; Codex also offers Fast mode. Each conversation has a work mode: **Implement**, **Plan** (the agent proposes a plan for you to review first) or, for Claude Code, **Smart**: plan with one model, then, once you approve the plan, switch to an execution model that runs with auto-approval.
+Pick the model from a searchable list and drag the reasoning effort; Codex also offers Fast mode. Each conversation has a work mode: **Implement**, **Plan** (the agent proposes a plan for you to review first) or, for Claude Code and Pi, **Smart**: plan with one model and an optional skill, then, once you approve the plan, switch to an execution model that carries it out (with auto-approval in Claude Code, with full access in Pi). Set the models up per agent under **Settings › Smart work mode**.
 
 | Model and reasoning effort | Work modes |
 | :---: | :---: |

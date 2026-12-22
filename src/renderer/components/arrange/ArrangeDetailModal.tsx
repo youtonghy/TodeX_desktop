@@ -28,7 +28,7 @@ import { formatResetInstant, modelDisplayLabel } from '../../session/helpers';
 import { kanbanBackendLocalTime, kanbanTaskDraftText, kanbanTimeZoneLabel } from '../../session/kanbanTasks';
 import { PERMISSION_MODES } from '../../session/permissions';
 import type { ScheduleAgentConfig, ScheduleWorkMode } from '../../session/scheduleConfig';
-import { SMART_EXECUTE_PERMISSION, resolveSmartStage, smartWorkModeAvailable } from '../../session/smartWorkMode';
+import { SMART_EXECUTE_PERMISSIONS, resolveSmartStage, smartStages, smartWorkModeAvailable } from '../../session/smartWorkMode';
 import type { ArrangeDetailSession } from '../../session/sessionTypes';
 import { ModelReasoningCard } from '../ModelReasoningCard';
 import { ProviderIcon } from '../ProviderIcon';
@@ -265,15 +265,18 @@ function ArrangeDetailBody({
     () => PERMISSION_MODES.filter((mode) => permissionConfig?.modes?.includes(mode)),
     [permissionConfig?.modes],
   );
-  const smartAvailable = smartWorkModeAvailable(selectedProvider || undefined, permissionConfig);
+  const agent: string = selectedProvider ?? '';
+  const smartProvider = smartWorkModeAvailable(agent, permissionConfig) ? agent : null;
+  const smartAvailable = smartProvider !== null;
   const effectiveMode: ScheduleWorkMode = selectedMode === 'smart' && smartAvailable
     ? 'smart'
     : selectedMode === 'plan' && permissionConfig?.supportsPlan
       ? 'plan'
       : 'implement';
 
-  const smartPlanStage = effectiveMode === 'smart'
-    ? resolveSmartStage(session.smartWorkMode.plan, providerModels)
+  const smartPermission = effectiveMode === 'smart' && smartProvider ? SMART_EXECUTE_PERMISSIONS[smartProvider] : null;
+  const smartPlanStage = effectiveMode === 'smart' && smartProvider
+    ? resolveSmartStage(smartStages(session.smartWorkMode, smartProvider).plan, providerModels)
     : null;
 
   const resolvedModel = useMemo(() => {
@@ -298,8 +301,8 @@ function ArrangeDetailBody({
         ?? (supportedReasoningEfforts.includes('medium') ? 'medium' : supportedReasoningEfforts[0])
         ?? null;
 
-  const effectivePermission: PermissionMode | undefined = effectiveMode === 'smart'
-    ? SMART_EXECUTE_PERMISSION
+  const effectivePermission: PermissionMode | undefined = smartPermission
+    ? smartPermission
     : selectedPermission && permissionModes.includes(selectedPermission)
       ? selectedPermission
       : permissionConfig?.defaultMode && permissionModes.includes(permissionConfig.defaultMode)
@@ -521,7 +524,7 @@ function ArrangeDetailBody({
               label={t('kanban.schedulePermission')}
               selectedKey={effectivePermission ?? null}
               isDisabled={effectiveMode === 'smart' || permissionModes.length <= 1}
-              hint={effectiveMode === 'smart' ? t('chat.smartPermissionHint') : undefined}
+              hint={smartPermission ? t(smartPermission === 'full-access' ? 'chat.permissionHintPi' : 'chat.smartPermissionHint') : undefined}
               onSelectionChange={(key) => {
                 if (key !== null) setSelectedPermission(String(key) as PermissionMode);
               }}

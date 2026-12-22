@@ -8,7 +8,7 @@ import { buildAgentReferenceSuggestions, buildAppReferenceSuggestions, buildCapa
 import { attachmentName, type ComposerSuggestion, diskPath, droppedFiles, inlineAttachmentContent, isImeCompositionKey, isSupportedComposerImage, isTextFile, matchesAlready, MAX_COMPOSER_IMAGE_BYTES, MAX_COMPOSER_TEXT_BYTES, type Props, readFileAsDataUrl, REFERENCE_TYPE_KEYS } from './ChatTimelineParts';
 import type { DragEvent, KeyboardEvent, MouseEvent as ReactMouseEvent } from 'react';
 import { activeChatProcessId } from '../conversationTimeline';
-import { resolveSmartStage, SMART_EXECUTE_PERMISSION, smartWorkModeAvailable } from '../../session/smartWorkMode';
+import { resolveSmartStage, SMART_EXECUTE_PERMISSIONS, smartStages, smartWorkModeAvailable } from '../../session/smartWorkMode';
 import { normalizeReasoningEffort } from '@todex/protocol/todex';
 import type { ChatQuote } from '../../screens/focusedSideChat';
 import { toast } from '@/components/ui/toast-store';
@@ -271,11 +271,13 @@ export function buildChatComposerProps(
   const providerModels = liveProviderModels?.length ? liveProviderModels : providerDescriptor?.models ?? [];
   const permissionConfig = conversationPermissionCapabilities(conversation, session.v2Providers);
   // Smart work mode: the phase's model and effort come from its setting.
-  const smartAvailable = smartWorkModeAvailable(currentProvider, permissionConfig);
-  const smartPhase = conversation.mode === 'smart' && smartAvailable ? conversation.smartPhase ?? 'plan' : null;
-  const smartStage = smartPhase ? resolveSmartStage(session.smartWorkMode[smartPhase], providerModels) : null;
+  const smartProvider = smartWorkModeAvailable(currentProvider, permissionConfig) ? currentProvider : null;
+  const smartAvailable = smartProvider !== null;
+  const smartPhase = conversation.mode === 'smart' && smartProvider ? conversation.smartPhase ?? 'plan' : null;
+  const smartConfig = smartPhase && smartProvider ? smartStages(session.smartWorkMode, smartProvider) : null;
+  const smartStage = smartPhase && smartConfig ? resolveSmartStage(smartConfig[smartPhase], providerModels) : null;
   // What approving a smart conversation's plan switches to.
-  const smartExecuteStage = smartPhase === 'plan' ? resolveSmartStage(session.smartWorkMode.execute, providerModels) : null;
+  const smartExecuteStage = smartPhase === 'plan' && smartConfig ? resolveSmartStage(smartConfig.execute, providerModels) : null;
   const currentModel = smartStage?.model || conversation.model || providerModels.find((item) => item.isDefault)?.id || (currentProvider === 'codex' ? workspace.model || session.settings.defaultModel : '');
   const currentModelDescriptor = providerModels.find((item) => item.id === currentModel);
   const supportedReasoningEfforts = currentModelDescriptor?.supportedReasoningEfforts ?? [];
@@ -293,11 +295,12 @@ export function buildChatComposerProps(
     ?? providerModels.find((item) => item.id === contextModelId || item.id.endsWith(`/${contextModelId}`))?.contextWindow;
   // Client menu order, limited to the modes the agent declares.
   const permissionModes = PERMISSION_MODES.filter((mode) => permissionConfig?.modes?.includes(mode));
-  // Smart execution always runs with auto-approval.
-  const currentPermission = smartPhase === 'execute' ? SMART_EXECUTE_PERMISSION : session.resolvePermissionMode(conversation, workspace);
+  // Smart execution always runs with the agent's fixed permission mode.
+  const smartPermission = smartProvider ? SMART_EXECUTE_PERMISSIONS[smartProvider] : null;
+  const currentPermission = smartPhase === 'execute' && smartPermission ? smartPermission : session.resolvePermissionMode(conversation, workspace);
   const fixedPermission = permissionModes.length === 1;
   const canChoosePermission = permissionModes.length > 0;
-  const permissionHint = smartPhase === 'execute' ? t('chat.smartPermissionHint')
+  const permissionHint = smartPhase === 'execute' && smartPermission === 'auto' ? t('chat.smartPermissionHint')
     : agentProvider === 'pi' ? t('chat.permissionHintPi')
     : !canChoosePermission ? t('chat.permissionHintUnavailable')
       : !currentPermission ? t('chat.permissionHintReselect')
@@ -768,6 +771,7 @@ export function buildChatComposerProps(
     slashQuery,
     smartAvailable,
     smartExecuteStage,
+    smartPermission,
     smartPhase,
     smartStage,
     submissionStatus,

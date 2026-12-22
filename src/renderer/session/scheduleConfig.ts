@@ -33,13 +33,6 @@ export type ScheduleConfigPreferenceLike = {
   lastWorkMode?: 'plan' | 'implement';
 };
 
-function supportsScheduledSmartMode(
-  provider: string,
-  config: ProviderDescriptor['capabilities']['permissionConfig'] | undefined,
-): boolean {
-  return provider === 'claude-code' && config?.supportsPlan === true && config?.modes?.includes('auto') === true;
-}
-
 /** Resolves the default Agent and model capabilities for drag-scheduling a
  * waiting task on `backendConnectionId`.
  *
@@ -63,6 +56,8 @@ export function resolveScheduleAgentConfig(input: {
   workspaceBackendOf?: (workspaceId: string) => string | null | undefined;
   modelsOf?: (provider: ProviderKind) => readonly ProviderModelDescriptor[] | undefined;
   preferenceOf?: (provider: ProviderKind) => ScheduleConfigPreferenceLike | undefined;
+  /** Whether the agent offers smart work mode (`smartWorkModeAvailable`). */
+  smartAvailable: (provider: ProviderKind, config: ProviderDescriptor['capabilities']['permissionConfig'] | undefined) => boolean;
 }): ScheduleAgentConfig | null {
   const pool = input.providers.filter(
     (item) => item.available && item.capabilities.scheduledConversations === true,
@@ -160,7 +155,7 @@ export function resolveScheduleAgentConfig(input: {
   );
 
   let mode: ScheduleWorkMode = 'implement';
-  if (fromActive?.mode === 'smart' && supportsScheduledSmartMode(provider, permConfig)) {
+  if (fromActive?.mode === 'smart' && input.smartAvailable(provider, permConfig)) {
     mode = 'smart';
   } else if (fromActive?.mode === 'plan' && permConfig?.supportsPlan) {
     mode = 'plan';

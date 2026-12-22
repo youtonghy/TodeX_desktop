@@ -14,6 +14,7 @@ import type {
 import type { AgentCallingSettings, AgentPreset, ApiKeySummary, ConversationEvent, ConversationManifest, DshPackage, DshPluginList, DshPluginOperation, DshPluginRow, McpCatalog, McpServerCatalogDescriptor, ProviderKind, SkillCatalog, SkillCatalogDescriptor } from '@todex/protocol/v2';
 import { applyMergePatch, setAt, type SettingsObject } from '../lib/cliSettings';
 import { isDevVersion } from '../session/helpers';
+import { isSmartWorkModeProvider } from '../session/smartWorkMode';
 import { TRANSCRIPTION_MASKED_KEY, TRANSCRIPTION_PROVIDERS, type TranscriptionSettingsInput } from '@todex/protocol/transcription';
 import { demoMesh } from './mesh';
 import * as fixtures from './fixtures';
@@ -1860,14 +1861,14 @@ function cancelDemoTurn(journal: Journal, turnId?: string): boolean {
 
 /** Streams a short scripted turn so prompts typed in the preview get an answer. */
 /** A smart work mode prompt's plan switches (`afterPlan`, `replan`). */
-type SmartRun = { afterPlan?: { model?: string }; replan?: { model?: string; reasoningEffort?: string | null } };
+type SmartRun = { afterPlan?: { model?: string; permissionMode?: string }; replan?: { model?: string; reasoningEffort?: string | null } };
 
 function smartRun(payload: Record<string, unknown>): SmartRun {
   const record = (value: unknown) => (value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined);
   const afterPlan = record(payload.afterPlan);
   const replan = record(payload.replan);
   return {
-    ...(afterPlan ? { afterPlan: { model: String(afterPlan.model ?? '') } } : {}),
+    ...(afterPlan ? { afterPlan: { model: String(afterPlan.model ?? ''), permissionMode: String(afterPlan.permissionMode ?? '') } } : {}),
     ...(replan ? { replan: { model: String(replan.model ?? ''), reasoningEffort: typeof replan.reasoningEffort === 'string' ? replan.reasoningEffort : null } } : {}),
   };
 }
@@ -1891,7 +1892,7 @@ function playCannedTurn(journal: Journal, text: string, smart: SmartRun = {}): s
     playSshTurn(journal, turnId, text);
     return turnId;
   }
-  if (/计划|plan/i.test(text) && journal.manifest.provider === 'claude-code' && !journal.manifest.parentConversationId) {
+  if (/计划|plan/i.test(text) && isSmartWorkModeProvider(journal.manifest.provider) && !journal.manifest.parentConversationId) {
     playPlanTurn(journal, turnId, text, smart);
     return turnId;
   }
@@ -2189,11 +2190,12 @@ function playSshTurn(journal: Journal, turnId: string, text: string): void {
   ], () => demoPermissions.delete(permissionId));
 }
 
-/** A Claude Code prompt asking for a plan plays a turn that hands one in
+/** A Claude Code or Pi prompt asking for a plan plays a turn that hands one in
  * for approval (`ExitPlanMode` as a plan review); approving runs it, and
  * requesting changes sends the note back. */
 function playPlanTurn(journal: Journal, turnId: string, text: string, smart: SmartRun = {}): void {
   const permissionId = `${turnId}-plan`;
+  const provider = journal.manifest.provider;
   const toolCallId = `${turnId}-exit-plan`;
   const toolName = 'ExitPlanMode';
   const plan = '## 给导出加上进度提示\n\n1. 在 `exportReport()` 里按页上报进度\n2. 导出对话框显示进度条和剩余页数\n3. 取消导出时清理临时文件\n4. 补一个大报表的导出测试';
@@ -2207,7 +2209,7 @@ function playPlanTurn(journal: Journal, turnId: string, text: string, smart: Sma
     [0, 'message.created', { role: 'user', content: text }],
     [150, 'turn.started', { status: 'running' }],
     ...(replan ? [[300, 'provider.event', {
-      provider: 'claude-code', providerMethod: 'plan_reentered',
+      provider, providerMethod: 'plan_reentered',
       metadata: { workMode: 'plan', model: replan.model, reasoningEffort: replan.reasoningEffort ?? null },
     }] satisfies DemoStep] : []),
     [500, 'tool.started', { toolCallId, toolName, arguments: args }],
@@ -2219,8 +2221,8 @@ function playPlanTurn(journal: Journal, turnId: string, text: string, smart: Sma
         appendDemoEvent(journal, turnId, 'permission.resolved', { permissionId, outcome });
         if (approved && handoffModel) {
           appendDemoEvent(journal, turnId, 'provider.event', {
-            provider: 'claude-code', providerMethod: 'plan_handoff',
-            metadata: { workMode: 'implement', model: handoffModel, permissionMode: 'auto', applied: 'now', reason: 'plan_approved' },
+            provider, providerMethod: 'plan_handoff',
+            metadata: { workMode: 'implement', model: handoffModel, permissionMode: smart.afterPlan?.permissionMode || 'auto', applied: 'now', reason: 'plan_approved' },
           });
         }
         scheduleDemoTurn(journal, turnId, [
@@ -2237,7 +2239,7 @@ function playPlanTurn(journal: Journal, turnId: string, text: string, smart: Sma
         permissionId,
         providerRequestId: permissionId,
         kind: 'plan',
-        title: "Approve Claude's plan?",
+        title: provider === 'pi' ? "Approve Pi's plan?" : "Approve Claude's plan?",
         details: { tool_name: toolName, input: args, plan },
         options: [
           { optionId: 'approve', kind: 'allow_once', name: 'Approve' },
