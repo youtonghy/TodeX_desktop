@@ -207,6 +207,18 @@ export function installBrowserDesktopBridge(): void {
         onState: () => () => undefined,
       };
     })(),
+    kindlePanel: (() => {
+      const unavailable = async (): Promise<never> => {
+        throw new Error(t('storage.browserShell'));
+      };
+      return {
+        available: false,
+        getState: unavailable,
+        setEnabled: unavailable,
+        setPort: unavailable,
+        onState: () => () => undefined,
+      };
+    })(),
     updates: (() => {
       const state = { status: 'unsupported' as const, currentVersion: __TODEX_BUILD_VERSION__, autoDownload: false, reason: 'dev' as const };
       return {

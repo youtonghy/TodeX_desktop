@@ -34,6 +34,7 @@ import { DEMO_MESH_DEVICE_SECRET, DEMO_MESH_NAS_ID, demoMesh } from './mesh';
 import { demoLocalBackend } from './localBackend';
 import { demoContainer } from './container';
 import { demoWebAccess } from './webAccess';
+import { demoKindlePanel } from './kindlePanel';
 
 export { demoWebAccessLogin } from './webAccess';
 import { MESH_GROUPS_STORAGE_KEY, meshDeviceSecretKey } from '../session/meshGroups';
@@ -131,6 +132,8 @@ export function installDemoMode(): boolean {
   // browser waits to be allowed. (`webAccess=login`: what that browser sees.)
   const webAccess = params.get('webAccess');
   if (webAccess === '1' || webAccess === 'request') bridge.webAccess = demoWebAccess(webAccess === 'request');
+  // `kindlePanel=1`: Settings › Kindle panel, turned on.
+  if (params.get('kindlePanel') === '1') bridge.kindlePanel = demoKindlePanel();
   // `container=prepare`: the demo backend is a TodeX container lacking Claude Code (see demo/transport).
   if (params.get('container') === 'prepare') {
     bridge.container = demoContainer(bridge.container);

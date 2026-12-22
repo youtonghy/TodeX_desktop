@@ -1,7 +1,7 @@
 // Desktop pieces of the shared screens (see ./types.ts PlatformSlots):
 // local backend and containers, updates and the Workbench browser tab.
 import { useEffect, useRef } from 'react';
-import { IconBox3Line, IconGlobalLine, IconHardDrive3Line } from '@/components/foundations/icons/icons';
+import { IconBox3Line, IconGlobalLine, IconHardDrive3Line, IconTabletLine } from '@/components/foundations/icons/icons';
 import { toast } from '@/components/ui/toast-store';
 import { BrowserPane } from '../components/BrowserPane';
 import { ContainerSettings } from '../components/settings/ContainerSettings';
@@ -9,6 +9,7 @@ import { LocalBackendSettings } from '../components/settings/LocalBackendSetting
 import { UpdateSettings } from '../components/settings/UpdateSettings';
 import { WebAccessBrowserSettings } from '../components/webAccess/WebAccessBrowserSettings';
 import { WebAccessSettings } from '../components/webAccess/WebAccessSettings';
+import { KindlePanelSettings } from '../components/kindlePanel/KindlePanelSettings';
 import { useContainerWorkspaceFlow } from '../components/workspace/useContainerWorkspaceFlow';
 import { useIpcDaemonConflicts } from '../session/useIpcDaemonConflicts';
 import { useNativeIpcReminder } from '../session/useNativeIpcReminder';
@@ -58,6 +59,7 @@ function useSessionEffects(session: TodeXSession): void {
 const LOCAL_BACKEND_SECTION: PlatformSettingsSection = { id: 'local-backend', labelKey: 'localBackend.title', icon: IconHardDrive3Line, Component: LocalBackendSettings };
 const CONTAINER_SECTION: PlatformSettingsSection = { id: 'container', labelKey: 'container.title', icon: IconBox3Line, Component: ContainerSettings };
 const WEB_ACCESS_SECTION: PlatformSettingsSection = { id: 'web-access', labelKey: 'webAccess.title', icon: IconGlobalLine, Component: WebAccessSettings };
+const KINDLE_PANEL_SECTION: PlatformSettingsSection = { id: 'kindle-panel', labelKey: 'kindlePanel.title', icon: IconTabletLine, Component: KindlePanelSettings };
 
 const desktopSlots: PlatformSlots = {
   useSessionEffects,
@@ -69,6 +71,7 @@ const desktopSlots: PlatformSlots = {
       ...(window.todexDesktop.localBackend?.available ? [LOCAL_BACKEND_SECTION] : []),
       ...(window.todexDesktop.container?.available ? [CONTAINER_SECTION] : []),
       ...(window.todexDesktop.webAccess?.available ? [WEB_ACCESS_SECTION] : []),
+      ...(window.todexDesktop.kindlePanel?.available ? [KINDLE_PANEL_SECTION] : []),
     ];
   },
   AboutExtras: UpdateSettings,

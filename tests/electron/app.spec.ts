@@ -224,6 +224,44 @@ test('serves browsers only while web access is on and each one was allowed', asy
   await browser.dispose();
 });
 
+test('serves the Kindle e-ink panel only while enabled and captures 600x800 PNG frames', async () => {
+  const kindlePanel = () => page.evaluate(() => window.todexDesktop.kindlePanel.getState());
+  expect(await kindlePanel()).toMatchObject({ enabled: false, running: false, port: 8765 });
+  await expect(page.evaluate(() => window.todexDesktop.store.set('todex.desktop.kindlePanel.v1', { enabled: true })))
+    .rejects.toThrow('managed by the main process');
+
+  const probe = createServer();
+  await new Promise<void>((done) => { probe.listen(0, '0.0.0.0', done); });
+  const { port } = probe.address() as AddressInfo;
+  await new Promise((done) => { probe.close(done); });
+  await page.evaluate((value) => window.todexDesktop.kindlePanel.setPort(value), port);
+  const client = await request.newContext({ baseURL: `http://127.0.0.1:${port}` });
+  await expect(client.get('/ping')).rejects.toThrow('ECONNREFUSED');
+
+  const started = await page.evaluate(() => window.todexDesktop.kindlePanel.setEnabled(true));
+  expect(started).toMatchObject({ enabled: true, running: true, port, previewUrl: `http://127.0.0.1:${port}/preview` });
+  expect(await (await client.get('/ping')).text()).toBe('ok\n');
+
+  const frame = await client.get('/frame?bat=85&chg=1');
+  expect(frame.status()).toBe(200);
+  expect(frame.headers()['content-type']).toBe('image/png');
+  const etag = frame.headers()['x-etag'];
+  expect(etag).toBeTruthy();
+  const png = await frame.body();
+  expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+  expect(png.readUInt32BE(16)).toBe(600);
+  expect(png.readUInt32BE(20)).toBe(800);
+
+  expect((await client.get(`/frame?etag=${etag}&bat=85&chg=1`)).status()).toBe(304);
+  const exitRes = await client.get('/tap?x=550&y=770');
+  expect(exitRes.status()).toBe(200);
+  expect(exitRes.headers()['x-action']).toBe('exit');
+
+  await page.evaluate(() => window.todexDesktop.kindlePanel.setEnabled(false));
+  await expect(client.get('/ping')).rejects.toThrow('ECONNREFUSED');
+  await client.dispose();
+});
+
 test('keeps the on-device history cache across a restart', async () => {
   // The renderer's IndexedDB (session/historyCache.ts) lives in the profile.
   const write = () => new Promise<void>((resolve, reject) => {

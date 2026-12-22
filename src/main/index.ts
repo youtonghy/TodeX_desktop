@@ -11,6 +11,7 @@ import { PreviewViews, previewPartition, type InspectColors, type PreviewTarget 
 import { PreviewProxy, type PreviewBackend } from './previewProxy';
 import { LocalBackendManager, registerIpcScheme } from './localBackend';
 import { WEB_ACCESS_STORE_KEY, WebAccessManager } from './webAccess';
+import { KINDLE_PANEL_STORE_KEY, KindlePanelManager } from './kindlePanel';
 import { CONTAINER_PREFS_KEY, ContainerManager, type ContainerPrefs } from './container';
 import { createQuitCoordinator } from './quitCoordinator';
 import { createJsonStorePersistence } from './storePersistence';
@@ -277,7 +278,7 @@ function storePath(): string {
 /** Keys only the main process writes: the renderer's `store:set` must not
  * redirect the debug log, flip update downloads behind the settings switch,
  * open web access without its own channels, or overwrite sealed `secureStore` values. */
-const MAIN_OWNED_STORE_KEYS = new Set([DEBUG_LOG_PATH_KEY, UPDATES_AUTO_DOWNLOAD_KEY, WEB_ACCESS_STORE_KEY]);
+const MAIN_OWNED_STORE_KEYS = new Set([DEBUG_LOG_PATH_KEY, UPDATES_AUTO_DOWNLOAD_KEY, WEB_ACCESS_STORE_KEY, KINDLE_PANEL_STORE_KEY]);
 
 const storePersistence = createJsonStorePersistence({
   storePath,
@@ -726,6 +727,7 @@ const LOCAL_BACKEND_RUNNING_KEY = 'todex.desktop.localBackendRunning.v1';
 let localBackend: LocalBackendManager | null = null;
 let containers: ContainerManager | null = null;
 let webAccess: WebAccessManager | null = null;
+let kindlePanel: KindlePanelManager | null = null;
 const quitCoordinator = createQuitCoordinator({
   prepareTasks: () => {
     const tasks: Array<Promise<unknown>> = [];
@@ -739,6 +741,7 @@ const quitCoordinator = createQuitCoordinator({
       tasks.push(containers.stopForQuit().catch((error) => debugLog('error', 'container.stopForQuit.failed', { error })));
     }
     if (webAccess?.running) tasks.push(webAccess.stop());
+    if (kindlePanel?.running) tasks.push(kindlePanel.stop());
     return tasks;
   },
   quit: () => app.quit(),
@@ -1060,6 +1063,19 @@ app.whenReady().then(() => {
   });
   webAccess.register(handleIpc);
   webAccess.resume();
+  kindlePanel = new KindlePanelManager({
+    defaultServerUrl: DEFAULT_BACKEND_URL,
+    read: (key) => readStore()[key],
+    write: (key, value) => {
+      const store = readStore();
+      store[key] = value;
+      writeStore(store);
+    },
+    onState: (state) => liveWindow()?.webContents.send('kindlePanel:state', state),
+    log: (level, event, data) => debugLog(level, event, data ?? {}),
+  });
+  kindlePanel.register(handleIpc);
+  kindlePanel.resume();
   syncLinuxDesktopEntry();
   handleIpc('updates:getState', () => updateState());
   handleIpc('updates:check', () => checkForUpdates());

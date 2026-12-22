@@ -30,7 +30,7 @@ import { HistoryCacheSettings } from '../components/settings/HistoryCacheSetting
 import { slots } from '../platform/slots';
 import { LOCALE_LABELS, SUPPORTED_LOCALES, getLocalePreference, isLocale, setLocalePreference, useT, type LocalePreference } from '../i18n';
 
-export type SettingsSection = 'general' | 'features' | 'appearance' | 'connection' | 'mesh' | 'local-backend' | 'container' | 'web-access' | 'cli' | 'ssh' | 'notifications' | 'agent' | 'agent-calling' | 'agent-presets' | 'smart-work-mode' | 'voice-input' | 'about';
+export type SettingsSection = 'general' | 'features' | 'appearance' | 'connection' | 'mesh' | 'local-backend' | 'container' | 'web-access' | 'kindle-panel' | 'cli' | 'ssh' | 'notifications' | 'agent' | 'agent-calling' | 'agent-presets' | 'smart-work-mode' | 'voice-input' | 'about';
 /** Show a category on open or while open; `at` makes a repeat request distinct. */
 export type SettingsSectionRequest = { section: SettingsSection; at: number };
 

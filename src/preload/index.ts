@@ -14,8 +14,10 @@ import type {
 import type { ContainerInfo, ContainerMountResult, ContainerProgress, ContainerSetupDone, ContainerSetupOutput, DockerEnvironment } from './containerTypes';
 
 import type { WebAccessGrant, WebAccessState } from './webAccessTypes';
+import type { KindlePanelState } from './kindlePanelTypes';
 
 export type * from './webAccessTypes';
+export type * from './kindlePanelTypes';
 export type * from './localBackendTypes';
 export type * from './containerTypes';
 
@@ -305,6 +307,20 @@ const api = {
       ipcRenderer.on('webAccess:state', handler);
       return () => {
         ipcRenderer.removeListener('webAccess:state', handler);
+      };
+    },
+  },
+  /** The e-ink dashboard HTTP server this desktop serves to a Kindle on the LAN. */
+  kindlePanel: {
+    available: true,
+    getState: () => invoke('kindlePanel:getState') as Promise<KindlePanelState>,
+    setEnabled: (enabled: boolean) => invoke('kindlePanel:setEnabled', enabled) as Promise<KindlePanelState>,
+    setPort: (port: number) => invoke('kindlePanel:setPort', port) as Promise<KindlePanelState>,
+    onState: (listener: (state: KindlePanelState) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, state: KindlePanelState) => listener(state);
+      ipcRenderer.on('kindlePanel:state', handler);
+      return () => {
+        ipcRenderer.removeListener('kindlePanel:state', handler);
       };
     },
   },

@@ -838,6 +838,16 @@ test('web access: settings', async ({ page, openDemo }) => {
 });
 
 for (const theme of ['light', 'dark'] as Theme[]) {
+  test(`kindle panel: settings (${theme})`, async ({ page, openDemo }) => {
+    await openDemo(theme, 'kindlePanel=1');
+    await page.getByRole('button', { name: '设置', exact: true }).click();
+    await settingsSection(page, 'Kindle 面板').click();
+    await settle(page);
+    await expect(page).toHaveScreenshot(`settings-kindle-panel-${theme}.png`, { mask: volatile(page) });
+  });
+}
+
+for (const theme of ['light', 'dark'] as Theme[]) {
   // `openDemo` waits for the home page, which the open question covers.
   const open = async (page: Page, state: string) => {
     await page.clock.install({ time: FIXED_NOW });

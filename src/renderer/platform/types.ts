@@ -112,8 +112,8 @@ export type Platform = {
 };
 
 export type PlatformSettingsSection = {
-  id: 'local-backend' | 'container' | 'web-access';
-  labelKey: 'localBackend.title' | 'container.title' | 'webAccess.title';
+  id: 'local-backend' | 'container' | 'web-access' | 'kindle-panel';
+  labelKey: 'localBackend.title' | 'container.title' | 'webAccess.title' | 'kindlePanel.title';
   icon: ComponentType<{ className?: string }>;
   Component: ComponentType<{ session: TodeXSession; deviceName: string }>;
 };

@@ -3,8 +3,10 @@ import type { LocalDockerContainer, LocalSocketEvent, PairingEncryption, LocalAd
 import type { ContainerInfo, ContainerMountResult, ContainerPrefs, ContainerProgress, ContainerSetupDone, ContainerSetupOutput, DockerEnvironment } from './containerTypes';
 
 import type { WebAccessGrant, WebAccessState } from './webAccessTypes';
+import type { KindlePanelState } from './kindlePanelTypes';
 
 export type * from './webAccessTypes';
+export type * from './kindlePanelTypes';
 export type { ContainerInfo, ContainerMountResult, ContainerPrefs, ContainerProgress, ContainerSetupDone, ContainerSetupOutput, DockerEnvironment };
 export type { LocalDockerContainer, LocalSocketEvent, PairingEncryption, LocalAdminStatus, LocalBackendConfigPatch, LocalBackendConfig, LocalPairingRequest, LocalPairedDevice, LocalDaemonStatus, LocalBackendDiscovery };
 
@@ -176,6 +178,16 @@ export type TodeXDesktopApi = {
     removeBrowser: (id: string) => Promise<WebAccessState>;
     decide: (requestId: string, approved: boolean) => Promise<WebAccessState>;
     onState: (listener: (state: WebAccessState) => void) => () => void;
+  };
+  /** The e-ink dashboard HTTP server this desktop serves to a Kindle on the LAN (Settings → Kindle panel). */
+  kindlePanel: {
+    /** False in the browser bridge. */
+    available: boolean;
+    getState: () => Promise<KindlePanelState>;
+    setEnabled: (enabled: boolean) => Promise<KindlePanelState>;
+    /** Rejects for an invalid port; one in use is reported in the state. */
+    setPort: (port: number) => Promise<KindlePanelState>;
+    onState: (listener: (state: KindlePanelState) => void) => () => void;
   };
   /** Release auto-updates (GitHub Releases), driven by the main process. */
   updates: {
