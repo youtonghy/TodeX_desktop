@@ -505,6 +505,7 @@ export function useMeshGroups({
   // The node id behind each connected IPC profile, read once per profile.
   const askingNode = useRef(new Set<string>());
   useEffect(() => {
+    if (platform.settingsAccess?.('mesh') === false) return;
     for (const profile of profiles) {
       const link = links[profile.id];
       if (profile.mesh || !isIpcServerUrl(profile.serverUrl) || link?.state !== 'open' || link.mesh !== true) continue;

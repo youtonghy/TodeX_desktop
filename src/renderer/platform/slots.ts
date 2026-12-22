@@ -1,17 +1,20 @@
 // Desktop pieces of the shared screens (see ./types.ts PlatformSlots):
 // local backend and containers, updates and the Workbench browser tab.
 import { useEffect, useRef } from 'react';
-import { IconBox3Line, IconHardDrive3Line } from '@/components/foundations/icons/icons';
+import { IconBox3Line, IconGlobalLine, IconHardDrive3Line } from '@/components/foundations/icons/icons';
 import { toast } from '@/components/ui/toast-store';
 import { BrowserPane } from '../components/BrowserPane';
 import { ContainerSettings } from '../components/settings/ContainerSettings';
 import { LocalBackendSettings } from '../components/settings/LocalBackendSettings';
 import { UpdateSettings } from '../components/settings/UpdateSettings';
+import { WebAccessBrowserSettings } from '../components/webAccess/WebAccessBrowserSettings';
+import { WebAccessSettings } from '../components/webAccess/WebAccessSettings';
 import { useContainerWorkspaceFlow } from '../components/workspace/useContainerWorkspaceFlow';
 import { useIpcDaemonConflicts } from '../session/useIpcDaemonConflicts';
 import { useNativeIpcReminder } from '../session/useNativeIpcReminder';
 import type { TodeXSession } from '../session/useTodeXSession';
 import { useT } from '../i18n';
+import { isWebAccessPage } from '../lib/webAccess';
 import { AppOverlays } from './AppOverlays';
 import { platform } from './index';
 import type { PlatformSettingsSection, PlatformSlots } from './types';
@@ -54,8 +57,9 @@ function useSessionEffects(session: TodeXSession): void {
 
 const LOCAL_BACKEND_SECTION: PlatformSettingsSection = { id: 'local-backend', labelKey: 'localBackend.title', icon: IconHardDrive3Line, Component: LocalBackendSettings };
 const CONTAINER_SECTION: PlatformSettingsSection = { id: 'container', labelKey: 'container.title', icon: IconBox3Line, Component: ContainerSettings };
+const WEB_ACCESS_SECTION: PlatformSettingsSection = { id: 'web-access', labelKey: 'webAccess.title', icon: IconGlobalLine, Component: WebAccessSettings };
 
-export const slots: PlatformSlots = {
+const desktopSlots: PlatformSlots = {
   useSessionEffects,
   useAppEffects,
   AppOverlays,
@@ -64,6 +68,7 @@ export const slots: PlatformSlots = {
     return [
       ...(window.todexDesktop.localBackend?.available ? [LOCAL_BACKEND_SECTION] : []),
       ...(window.todexDesktop.container?.available ? [CONTAINER_SECTION] : []),
+      ...(window.todexDesktop.webAccess?.available ? [WEB_ACCESS_SECTION] : []),
     ];
   },
   AboutExtras: UpdateSettings,
@@ -71,3 +76,17 @@ export const slots: PlatformSlots = {
   get containerWorkspaces() { return containersAvailable(); },
   useContainerWorkspaceFlow,
 };
+
+/** In a browser (lib/webAccess.ts) nothing of this computer is offered. */
+const webAccessSlots: PlatformSlots = {
+  useSessionEffects: () => undefined,
+  useAppEffects: () => undefined,
+  AppOverlays: null,
+  settingsSections: [{ ...WEB_ACCESS_SECTION, Component: WebAccessBrowserSettings }],
+  AboutExtras: null,
+  BrowserPane: null,
+  containerWorkspaces: false,
+  useContainerWorkspaceFlow,
+};
+
+export const slots: PlatformSlots = isWebAccessPage ? webAccessSlots : desktopSlots;

@@ -34,6 +34,7 @@ TodeX Desktop is the desktop client of TodeX. It connects to one or more TodeX b
 - [Agent Calling](#agent-calling)
 - [Usage profile](#usage-profile)
 - [Local backend and TodeX containers](#local-backend-and-todex-containers)
+- [Web access](#web-access)
 - [Security and privacy](#security-and-privacy)
 - [Install and get started](#install-and-get-started)
 - [Development](#development)
@@ -155,6 +156,18 @@ You don't need a terminal to run a backend:
 - **Settings › Local backend** downloads the backend release that matches this app, verifies it and starts it on this computer. The app talks to it over a local socket and approves its own pairing. The page mirrors the backend's console: listen address and port, workspace roots, start at login, the pairing QR code, and approving or revoking devices. You can turn the network listener off so that only this app can reach the backend. In release builds, if the backend was running when you last used the app and you didn't stop it from Settings, the app starts it again at launch.
 - **Settings › TodeX Container** runs agents in [TodeX containers](https://github.com/youtonghy/TodeX_container) on this machine's Docker: check the Docker setup; create, start, stop, upgrade and delete containers; and create a **container workspace** from a host folder, with setup commands (suggested from the folder's lockfiles). A new container starts without your agent config: before a conversation's first message, TodeX installs that conversation's agent if the container lacks it and copies that agent's accounts, CLI settings and instructions, MCP servers and skills from this computer's backend, so the conversation runs in the container with the same setup (turn this off in the same settings page). Idle containers can freeze automatically and wake up when you use them again.
 
+## Web access
+
+**Settings › Web access** lets phones, tablets and other computers on the same network use this app in a browser. It is off by default, and nothing listens until you turn it on.
+
+1. Turn on **Allow access from browsers**. The page shows the address (port 7360 unless you change it), its QR code and an access code.
+2. Open the address on the other device. The connection is encrypted with a certificate this computer signs itself, so the browser warns the first time; you can compare the fingerprint shown in Settings before you continue.
+3. Enter the access code. The first time a browser signs in, this computer asks whether to allow it; both screens show the same number.
+
+A sign-in lasts 7 days, after which an allowed browser needs only the access code. Removing a browser, turning web access off or quitting the app disconnects it at once, and a new access code signs everyone out. Web access works only while the app is running, and only for devices with a private network address.
+
+A signed-in browser can do the work this app does: read and send conversations, edit files, run agents and use terminals, all on the computers your backends run on. Allow only devices you trust. Changing CLI management, SSH, agent tools, Agent Calling, smart mode and voice, or cleaning up history stays closed until you open each one under **Settings browsers may change**; reload the page in the browser to see newly opened ones. Backend connections, the recovery key, backend groups, the local backend, containers, updates and web access itself can only be changed on this computer. Device keys never leave it; the browser gets the history key while it is signed in, to decrypt conversations, and does not store it.
+
 ## Security and privacy
 
 - **Device verification**: each device pairs once by comparing a code with the backend. The backend's key is pinned at the same time, and every request is signed by this device.
@@ -177,6 +190,7 @@ On first launch a short tour points out these entries in the sidebar (Settings, 
 | Backend unreachable | The backend isn't running, or the address or port is wrong. | Start `todex-agentd` and check the address. |
 | Encrypted pairing required | A remote backend that hasn't been paired, or its encryption changed. | Run device verification (**Re-pair**) in Settings. |
 | WebSocket failure | Requests work but the live connection doesn't. | Check firewalls and proxies; if the backend's key changed, pair again. |
+| Another device cannot open the web access address | A firewall blocks the port, or the devices are on different networks. | Allow incoming connections for TodeX and check that both are on the same network. |
 | Agent unavailable | The agent CLI isn't installed or signed in on the backend. | Install it from **CLI management** and sign in on the backend machine. |
 
 ## Development

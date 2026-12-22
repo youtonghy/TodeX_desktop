@@ -13,6 +13,9 @@ import type {
 
 import type { ContainerInfo, ContainerMountResult, ContainerProgress, ContainerSetupDone, ContainerSetupOutput, DockerEnvironment } from './containerTypes';
 
+import type { WebAccessGrant, WebAccessState } from './webAccessTypes';
+
+export type * from './webAccessTypes';
 export type * from './localBackendTypes';
 export type * from './containerTypes';
 
@@ -284,6 +287,24 @@ const api = {
       ipcRenderer.on('container:progress', handler);
       return () => {
         ipcRenderer.removeListener('container:progress', handler);
+      };
+    },
+  },
+  /** The page this desktop serves to browsers on the LAN. */
+  webAccess: {
+    available: true,
+    getState: () => invoke('webAccess:getState') as Promise<WebAccessState>,
+    setEnabled: (enabled: boolean) => invoke('webAccess:setEnabled', enabled) as Promise<WebAccessState>,
+    setPort: (port: number) => invoke('webAccess:setPort', port) as Promise<WebAccessState>,
+    setGrants: (grants: WebAccessGrant[]) => invoke('webAccess:setGrants', grants) as Promise<WebAccessState>,
+    regenerateCode: () => invoke('webAccess:regenerateCode') as Promise<WebAccessState>,
+    removeBrowser: (id: string) => invoke('webAccess:removeBrowser', id) as Promise<WebAccessState>,
+    decide: (requestId: string, approved: boolean) => invoke('webAccess:decide', requestId, approved) as Promise<WebAccessState>,
+    onState: (listener: (state: WebAccessState) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, state: WebAccessState) => listener(state);
+      ipcRenderer.on('webAccess:state', handler);
+      return () => {
+        ipcRenderer.removeListener('webAccess:state', handler);
       };
     },
   },

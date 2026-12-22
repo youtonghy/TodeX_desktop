@@ -2,6 +2,9 @@ import type { LocalDockerContainer, LocalSocketEvent, PairingEncryption, LocalAd
 
 import type { ContainerInfo, ContainerMountResult, ContainerPrefs, ContainerProgress, ContainerSetupDone, ContainerSetupOutput, DockerEnvironment } from './containerTypes';
 
+import type { WebAccessGrant, WebAccessState } from './webAccessTypes';
+
+export type * from './webAccessTypes';
 export type { ContainerInfo, ContainerMountResult, ContainerPrefs, ContainerProgress, ContainerSetupDone, ContainerSetupOutput, DockerEnvironment };
 export type { LocalDockerContainer, LocalSocketEvent, PairingEncryption, LocalAdminStatus, LocalBackendConfigPatch, LocalBackendConfig, LocalPairingRequest, LocalPairedDevice, LocalDaemonStatus, LocalBackendDiscovery };
 
@@ -157,6 +160,22 @@ export type TodeXDesktopApi = {
     onSetupOutput: (listener: (output: ContainerSetupOutput) => void) => () => void;
     onSetupDone: (listener: (done: ContainerSetupDone) => void) => () => void;
     onProgress: (listener: (progress: ContainerProgress) => void) => () => void;
+  };
+  /** The page this desktop serves to browsers on the LAN (Settings → Web access). */
+  webAccess: {
+    /** False in the browser bridge. */
+    available: boolean;
+    getState: () => Promise<WebAccessState>;
+    setEnabled: (enabled: boolean) => Promise<WebAccessState>;
+    /** Rejects for an invalid port; one in use is reported in the state. */
+    setPort: (port: number) => Promise<WebAccessState>;
+    setGrants: (grants: WebAccessGrant[]) => Promise<WebAccessState>;
+    /** Makes a new access code and signs every browser out. */
+    regenerateCode: () => Promise<WebAccessState>;
+    /** Signs the browser out; it has to be allowed again. */
+    removeBrowser: (id: string) => Promise<WebAccessState>;
+    decide: (requestId: string, approved: boolean) => Promise<WebAccessState>;
+    onState: (listener: (state: WebAccessState) => void) => () => void;
   };
   /** Release auto-updates (GitHub Releases), driven by the main process. */
   updates: {

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, safeStorage, session, shell, systemPreferences } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, safeStorage, session, shell, systemPreferences } from 'electron';
 import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -10,6 +10,7 @@ import { syncDesktopEntry } from './desktopEntry';
 import { PreviewViews, previewPartition, type InspectColors, type PreviewTarget } from './previewViews';
 import { PreviewProxy, type PreviewBackend } from './previewProxy';
 import { LocalBackendManager, registerIpcScheme } from './localBackend';
+import { WEB_ACCESS_STORE_KEY, WebAccessManager } from './webAccess';
 import { CONTAINER_PREFS_KEY, ContainerManager, type ContainerPrefs } from './container';
 import { createQuitCoordinator } from './quitCoordinator';
 import { createJsonStorePersistence } from './storePersistence';
@@ -253,6 +254,19 @@ function enqueueSecureStore<T>(key: string, task: () => Promise<T>): Promise<T> 
   return run;
 }
 
+/** A `secureStore` value; null when unset. */
+function readSecureValue(key: string): Promise<string | null> {
+  const storeKey = secureStoreKey(key);
+  // Queued behind pending writes so a read sees the latest set.
+  return enqueueSecureStore(storeKey, async () => {
+    const sealed = readStore()[storeKey];
+    if (typeof sealed !== 'string') return null;
+    await requireSecureStorage();
+    const { result } = await safeStorage.decryptStringAsync(Buffer.from(sealed, 'base64'));
+    return result;
+  });
+}
+
 // Main-process only: the renderer changes it through 'updates:setAutoDownload'.
 const UPDATES_AUTO_DOWNLOAD_KEY = 'updates.autoDownload';
 
@@ -262,8 +276,8 @@ function storePath(): string {
 
 /** Keys only the main process writes: the renderer's `store:set` must not
  * redirect the debug log, flip update downloads behind the settings switch,
- * or overwrite sealed `secureStore` values. */
-const MAIN_OWNED_STORE_KEYS = new Set([DEBUG_LOG_PATH_KEY, UPDATES_AUTO_DOWNLOAD_KEY]);
+ * open web access without its own channels, or overwrite sealed `secureStore` values. */
+const MAIN_OWNED_STORE_KEYS = new Set([DEBUG_LOG_PATH_KEY, UPDATES_AUTO_DOWNLOAD_KEY, WEB_ACCESS_STORE_KEY]);
 
 const storePersistence = createJsonStorePersistence({
   storePath,
@@ -711,6 +725,7 @@ const LOCAL_BACKEND_PREFS_KEY = 'todex.desktop.localBackend.v1';
 const LOCAL_BACKEND_RUNNING_KEY = 'todex.desktop.localBackendRunning.v1';
 let localBackend: LocalBackendManager | null = null;
 let containers: ContainerManager | null = null;
+let webAccess: WebAccessManager | null = null;
 const quitCoordinator = createQuitCoordinator({
   prepareTasks: () => {
     const tasks: Array<Promise<unknown>> = [];
@@ -723,6 +738,7 @@ const quitCoordinator = createQuitCoordinator({
     if (containers && stopContainersOnQuit()) {
       tasks.push(containers.stopForQuit().catch((error) => debugLog('error', 'container.stopForQuit.failed', { error })));
     }
+    if (webAccess?.running) tasks.push(webAccess.stop());
     return tasks;
   },
   quit: () => app.quit(),
@@ -815,17 +831,7 @@ app.whenReady().then(() => {
 
   // Secrets (history device keys) are sealed by the OS keychain and kept in the
   // store as base64 under a `secure:` prefix; the plaintext never touches disk.
-  handleIpc('secureStore:get', (_event, key: string) => {
-    const storeKey = secureStoreKey(key);
-    // Queued behind pending writes so a read sees the latest set.
-    return enqueueSecureStore(storeKey, async () => {
-      const sealed = readStore()[storeKey];
-      if (typeof sealed !== 'string') return null;
-      await requireSecureStorage();
-      const { result } = await safeStorage.decryptStringAsync(Buffer.from(sealed, 'base64'));
-      return result;
-    });
-  });
+  handleIpc('secureStore:get', (_event, key: string) => readSecureValue(key));
 
   handleIpc('secureStore:set', (_event, key: string, value: string | null) => {
     const storeKey = secureStoreKey(key);
@@ -1024,6 +1030,36 @@ app.whenReady().then(() => {
     const rect = bounds && typeof bounds === 'object' ? bounds as Electron.Rectangle : null;
     previews?.setBounds(key, rect && [rect.x, rect.y, rect.width, rect.height].every(Number.isFinite) ? rect : null);
   });
+  /** Unsealed secrets web access uses, kept while the sealed value is the same. */
+  const openedSecrets = new Map<string, { sealed: unknown; value: string | null }>();
+  webAccess = new WebAccessManager({
+    root: join(__dirname, '../renderer'),
+    appOrigin: DESKTOP_APP_ORIGIN,
+    defaultServerUrl: DEFAULT_BACKEND_URL,
+    read: (key) => readStore()[key],
+    write: (key, value) => {
+      const store = readStore();
+      store[key] = value;
+      writeStore(store);
+    },
+    readSecret: async (key) => {
+      const sealed = readStore()[secureStoreKey(key)];
+      const opened = openedSecrets.get(key);
+      if (opened && opened.sealed === sealed) return opened.value;
+      const legacy = readStore()[key];
+      // Profiles saved before secureStore existed keep theirs in the store.
+      const value = typeof sealed === 'string' ? await readSecureValue(key) : typeof legacy === 'string' ? legacy : null;
+      if (typeof sealed === 'string') openedSecrets.set(key, { sealed, value });
+      return value;
+    },
+    prepareIpcSocket: (instance) => localBackend!.prepareSocket(instance),
+    openIpcSocket: (url) => localBackend!.openSocket(url),
+    onState: (state) => liveWindow()?.webContents.send('webAccess:state', state),
+    onRequest: () => announceWebAccessRequest(),
+    log: (level, event, data) => debugLog(level, event, data ?? {}),
+  });
+  webAccess.register(handleIpc);
+  webAccess.resume();
   syncLinuxDesktopEntry();
   handleIpc('updates:getState', () => updateState());
   handleIpc('updates:check', () => checkForUpdates());
@@ -1048,13 +1084,34 @@ app.whenReady().then(() => {
     },
   });
 
+  const openMainWindow = () => {
+    mainWindow = createWindow();
+    mainWindow.on('closed', () => {
+      previews?.closeAll();
+    });
+  };
+  /** Points at the question a new browser raised. The window is not pulled to
+   * the front: a key meant for another app must not answer it. */
+  function announceWebAccessRequest(): void {
+    const window = liveWindow();
+    if (window?.isFocused()) return;
+    const reveal = () => {
+      const target = liveWindow();
+      if (!target) return openMainWindow();
+      if (target.isMinimized()) target.restore();
+      target.show();
+      target.focus();
+    };
+    window?.flashFrame(true);
+    app.dock?.bounce('informational');
+    if (!Notification.isSupported()) return;
+    const notification = new Notification({ title: mainT('webAccess.requestTitle'), body: mainT('webAccess.requestBody') });
+    notification.on('click', reveal);
+    notification.show();
+  }
+
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      mainWindow = createWindow();
-      mainWindow.on('closed', () => {
-        previews?.closeAll();
-      });
-    }
+    if (BrowserWindow.getAllWindows().length === 0) openMainWindow();
   });
 });
 

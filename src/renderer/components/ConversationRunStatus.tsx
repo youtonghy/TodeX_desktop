@@ -24,6 +24,7 @@ import { cx } from '@/utils/cx';
 import { useNoticeToast } from './useNoticeToast';
 import { ConversationPromptInputContext, type ConversationPromptInputContextValue, type PromptStatus } from './useConversationPromptInput';
 import { getLocale, t, useLocale, useT } from '../i18n';
+import { platform } from '../platform';
 import { isMacLike } from '../lib/shortcuts';
 import { agentToolRequestTitle } from '../session/completionNotifications';
 
@@ -614,9 +615,12 @@ export function ConversationPermissionActions({ request, deviceSecret, onSelect 
   { request: PendingRequest; deviceSecret?: string; onSelect: (option: boolean | PermissionOption, data?: PermissionAnswerData) => void }) {
   const t = useT();
   // Only requests that name their answering devices need this device's id.
-  const gate = useMemo(() => permissionDeviceGate(request, Array.isArray(request.data.allowedDeviceIds)
-    ? deviceIdentityFromSecret(deviceSecret)?.deviceId
-    : undefined), [deviceSecret, request]);
+  const gate = useMemo(() => {
+    const allowed: unknown = request.data.allowedDeviceIds;
+    return permissionDeviceGate(request, Array.isArray(allowed)
+      ? deviceIdentityFromSecret(deviceSecret)?.deviceId ?? platform.deviceIds?.().find((id) => allowed.includes(id))
+      : undefined);
+  }, [deviceSecret, request]);
   if (!gate.allowed) {
     return <p className="text-caption-1-regular text-text-secondary">{gate.deviceNames.length
       ? t('runStatus.answerOnDevice', { devices: gate.deviceNames.join(', ') })

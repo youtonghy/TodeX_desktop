@@ -27,3 +27,6 @@ overrides:
   # this app has none: revisit if one is added.
   tar@^7: ^8.0.4
   undici@^6: ^6.29.1
+  # Not a patch: selfsigned's packages keep their ASN.1 schemas in this one,
+  # so two copies of it (webcrypto locks an older one) cannot read each other's.
+  '@peculiar/asn1-schema@^2': ^2.11.1

@@ -2,10 +2,20 @@ import { ContainerConversationPrep } from '../components/container/ContainerConv
 import { ContainerFreezer } from '../components/container/ContainerFreezer';
 import { ContainerMountCleanup } from '../components/container/ContainerMountCleanup';
 import { ContainerSetupNotices } from '../components/workspace/ContainerWorkspaceFlow';
+import { WebAccessRequestDialog } from '../components/webAccess/WebAccessRequestDialog';
 import type { TodeXSession } from '../session/useTodeXSession';
 
-/** Container housekeeping rendered beside the app, where Docker is available. */
 export function AppOverlays({ session }: { session: TodeXSession }) {
+  return (
+    <>
+      {window.todexDesktop.webAccess.available ? <WebAccessRequestDialog /> : null}
+      <ContainerOverlays session={session} />
+    </>
+  );
+}
+
+/** Container housekeeping rendered beside the app, where Docker is available. */
+function ContainerOverlays({ session }: { session: TodeXSession }) {
   if (!window.todexDesktop.container.available) return null;
   return (
     <>

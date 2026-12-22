@@ -365,7 +365,8 @@ export function useSessionPersistence({ core }: UseSessionPersistenceDeps) {
       setActiveWorkspaceId(restoredWorkspaceId);
       setActiveConversationId(restoredConversationId);
       setNoneBackendSelection(restoredNoneBackendId);
-      setAutoConnectEnabled(hydratedProfiles.length > 0 || Boolean(storedSettings?.serverUrl?.trim()));
+      // Where another program signs for this client, no pairing comes first.
+      setAutoConnectEnabled(hydratedProfiles.length > 0 || Boolean(storedSettings?.serverUrl?.trim()) || Boolean(platform.deviceIds));
       setHydrated(true);
     })();
 

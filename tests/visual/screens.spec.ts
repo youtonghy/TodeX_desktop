@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, settle, test, volatile, type Theme } from './demo';
+import { expect, settle, test, volatile, FIXED_NOW, type Theme } from './demo';
 
 // Full-window screenshots of the main screens in the `?demo` preview. A diff
 // here means a shared style, token or layout changed somewhere visible; update
@@ -812,6 +812,53 @@ for (const [tab, slug] of Object.entries(SETTINGS_TABS)) {
     await settingsSection(page, tab).click();
     await settle(page);
     await expect(page).toHaveScreenshot(`settings-${slug}-light.png`, { mask: volatile(page) });
+  });
+}
+
+test('web access: settings', async ({ page, openDemo }) => {
+  await openDemo('light', 'webAccess=1');
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await settingsSection(page, '网页访问').click();
+  await settle(page);
+  await expect(page).toHaveScreenshot('settings-web-access-light.png', { mask: volatile(page) });
+  await page.getByRole('switch', { name: 'SSH 管理' }).evaluate((element) => element.scrollIntoView({ block: 'center' }));
+  await expect(page).toHaveScreenshot('settings-web-access-grants-light.png', { mask: volatile(page) });
+});
+
+for (const theme of ['light', 'dark'] as Theme[]) {
+  // `openDemo` waits for the home page, which the open question covers.
+  const open = async (page: Page, state: string) => {
+    await page.clock.install({ time: FIXED_NOW });
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+    await page.goto(`/?demo&theme=${theme}&webAccess=${state}`);
+  };
+
+  test(`web access: a new browser asks on the desktop (${theme})`, async ({ page }) => {
+    await open(page, 'request');
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('482 913');
+    await settle(page);
+    await expect(dialog).toHaveScreenshot(`web-access-request-${theme}.png`);
+    await dialog.getByRole('button', { name: '允许', exact: true }).click();
+    await expect(dialog).toBeHidden();
+  });
+
+  // The page a browser gets before it is signed in; the app is not loaded yet.
+  test(`web access: signing in from a browser (${theme})`, async ({ page }) => {
+    await open(page, 'login');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    const code = page.getByLabel('访问码');
+    await expect(code).toBeVisible();
+    await settle(page);
+    await expect(page).toHaveScreenshot(`web-access-login-${theme}.png`);
+    await code.fill('wrong');
+    await page.getByRole('button', { name: '登录' }).click();
+    await expect(page.getByText('访问码不正确')).toBeVisible();
+    await code.fill('K7MPX-4RTQH');
+    await page.getByRole('button', { name: '登录' }).click();
+    await expect(page.getByText('482 913')).toBeVisible();
+    await settle(page);
+    await expect(page).toHaveScreenshot(`web-access-waiting-${theme}.png`);
   });
 }
 

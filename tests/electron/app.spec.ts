@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { _electron as electron, expect, request, test, type ElectronApplication, type Page } from '@playwright/test';
 
 // Smoke tests of the desktop shell: the built main + preload (`electron-vite
 // build`) with the renderer from the dev server Playwright starts. The app
@@ -183,6 +184,44 @@ test('picks a local folder for a new workspace through the native dialog', async
   await dialog.getByRole('button', { name: '本机选择' }).click();
   await expect(dialog.getByRole('textbox', { name: '目录' })).toHaveValue(picked);
   await page.keyboard.press('Escape');
+});
+
+test('serves browsers only while web access is on and each one was allowed', async () => {
+  const webAccess = () => page.evaluate(() => window.todexDesktop.webAccess.getState());
+  expect(await webAccess()).toMatchObject({ enabled: false, running: false, grants: [], browsers: [] });
+  await expect(page.evaluate(() => window.todexDesktop.store.set('todex.desktop.webAccess.v1', { enabled: true })))
+    .rejects.toThrow('managed by the main process');
+
+  const probe = createServer();
+  await new Promise<void>((done) => { probe.listen(0, '0.0.0.0', done); });
+  const { port } = probe.address() as AddressInfo;
+  await new Promise((done) => { probe.close(done); });
+  await page.evaluate((value) => window.todexDesktop.webAccess.setPort(value), port);
+  const origin = `https://127.0.0.1:${port}`;
+  const browser = await request.newContext({ baseURL: origin, ignoreHTTPSErrors: true, extraHTTPHeaders: { origin } });
+  await expect(browser.get('/')).rejects.toThrow('ECONNREFUSED');
+
+  const { accessCode } = await page.evaluate(() => window.todexDesktop.webAccess.setEnabled(true));
+  expect(await (await browser.get('/')).text()).toContain('name="todex-web-access"');
+  expect((await browser.get('/api/session')).status()).toBe(401);
+  expect((await browser.post('/api/login', { data: { code: 'AAAAA-AAAAA' } })).status()).toBe(403);
+  // The right code alone does not let a new browser in.
+  const login = await (await browser.post('/api/login', { data: { code: accessCode } })).json();
+  expect(login).toMatchObject({ status: 'pending' });
+  expect((await browser.get('/api/session')).status()).toBe(401);
+
+  const dialog = page.getByRole('dialog').filter({ hasText: `${login.matchCode.slice(0, 3)} ${login.matchCode.slice(3)}` });
+  await dialog.getByRole('button', { name: '允许', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(await (await browser.post('/api/login/poll', { data: {} })).json()).toEqual({ status: 'ok' });
+  const session = await (await browser.get('/api/session')).json();
+  expect(session).toMatchObject({ grants: [], backends: [{ route: expect.stringMatching(/^web-/) }] });
+  expect(JSON.stringify(session)).not.toContain(OFFLINE_BACKEND);
+  expect((await browser.put(`/backend/${session.backends[0].route}/v2/agent-calling`, { data: {} })).status()).toBe(403);
+
+  await page.evaluate(() => window.todexDesktop.webAccess.setEnabled(false));
+  await expect(browser.get('/api/session')).rejects.toThrow('ECONNREFUSED');
+  await browser.dispose();
 });
 
 test('keeps the on-device history cache across a restart', async () => {

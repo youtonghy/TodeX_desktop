@@ -253,6 +253,18 @@ export class LocalBackendManager {
     });
   }) as typeof fetch;
 
+  /** A main-process WebSocket to a `todex-ipc://` URL whose instance
+   * `prepareSocket` has resolved. */
+  openSocket(rawUrl: string): WebSocket {
+    const url = new URL(rawUrl);
+    if (isLocalAdminPath(url.pathname)) throw new Error('forbidden');
+    return socketWebSocket(this.socketFor(url.hostname), `${url.pathname}${url.search}`, { origin: this.host.appOrigin });
+  }
+
+  prepareSocket(instance: string): Promise<void> {
+    return this.ensureResolved(instance);
+  }
+
   private rememberPairing(instance: string, body: string): void {
     try {
       const { requestId, expiresAt } = JSON.parse(body) as { requestId?: unknown; expiresAt?: unknown };

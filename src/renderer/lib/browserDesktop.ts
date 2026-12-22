@@ -1,5 +1,6 @@
 import type { TodeXDesktopApi } from '../../preload/index';
 import { t } from '../i18n';
+import { isWebAccessPage, webAccessStores } from './webAccess';
 
 const PREFIX = 'todex.browser.';
 
@@ -189,6 +190,23 @@ export function installBrowserDesktopBridge(): void {
         onSetupDone: () => () => undefined,
       };
     })(),
+    // Only the desktop itself serves (and configures) web access.
+    webAccess: (() => {
+      const unavailable = async (): Promise<never> => {
+        throw new Error(t('storage.browserShell'));
+      };
+      return {
+        available: false,
+        getState: unavailable,
+        setEnabled: unavailable,
+        setPort: unavailable,
+        setGrants: unavailable,
+        regenerateCode: unavailable,
+        removeBrowser: unavailable,
+        decide: unavailable,
+        onState: () => () => undefined,
+      };
+    })(),
     updates: (() => {
       const state = { status: 'unsupported' as const, currentVersion: __TODEX_BUILD_VERSION__, autoDownload: false, reason: 'dev' as const };
       return {
@@ -203,7 +221,7 @@ export function installBrowserDesktopBridge(): void {
     })(),
   };
 
-  window.todexDesktop = api;
+  window.todexDesktop = isWebAccessPage ? { ...api, ...webAccessStores(api.store) } : api;
 }
 
 /** The system scheme from the media query, unless the user picked light or dark. */

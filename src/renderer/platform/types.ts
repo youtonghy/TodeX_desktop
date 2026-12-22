@@ -90,6 +90,13 @@ export type Platform = {
   preview?: PlatformPreview;
   /** LAN beacons of device group nodes (docs/mesh-v1.md); desktop only. */
   meshBeacons?: () => Promise<{ nodeId: string; address: string; port: number; seenAt: number }[]>;
+  /** Whether this client may show a settings page (or 'history-cleanup');
+   * absent where it may show all. A page served by a desktop to a browser
+   * shows what the desktop's user opened to it. */
+  settingsAccess?: (area: string) => boolean;
+  /** Device ids another program signs this client's requests with (a page
+   * served by a desktop holds no device key of its own). */
+  deviceIds?: () => string[];
   /** Removes every key and secret this client stored (web "clear local data"). */
   clearLocalData?: () => Promise<void>;
   /** Persistence of the on-device history cache (session/historyCache.ts);
@@ -105,8 +112,8 @@ export type Platform = {
 };
 
 export type PlatformSettingsSection = {
-  id: 'local-backend' | 'container';
-  labelKey: 'localBackend.title' | 'container.title';
+  id: 'local-backend' | 'container' | 'web-access';
+  labelKey: 'localBackend.title' | 'container.title' | 'webAccess.title';
   icon: ComponentType<{ className?: string }>;
   Component: ComponentType<{ session: TodeXSession; deviceName: string }>;
 };

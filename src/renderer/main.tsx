@@ -5,8 +5,10 @@ import { DirectionProvider } from '@/components/foundations/direction/direction'
 import { IconStyleProvider } from '@/components/foundations/icons/icon-style';
 import { TemplateCopyProvider } from '@/components/foundations/template-copy/template-copy';
 import { App } from './App';
+import { WebAccessLogin } from './components/webAccess/WebAccessLogin';
 import { WindowControlBar } from './components/WindowControlBar';
 import { installBrowserDesktopBridge } from './lib/browserDesktop';
+import { installWebAccessTransport, isWebAccessPage, openWebAccessSession, webAccessLogin, type WebAccessLoginApi } from './lib/webAccess';
 import { installIpcWebSocket } from './lib/ipcWebSocket';
 import { installRendererDebugLogging } from './lib/debugLogger';
 import { getLocale, subscribeLocale, t } from './i18n';
@@ -28,8 +30,9 @@ const TEMPLATE_COPY = {
 
 /** Keeps BoardUI's text direction, React Aria locale, portalled menus and
  * built-in copy in step with the in-app language, and every icon in the
- * chosen icon style. */
-function Root() {
+ * chosen icon style. `login` shows web access's sign-in page instead of the
+ * app. */
+function Root({ login }: { login: WebAccessLoginApi | null }) {
   const locale = useSyncExternalStore(subscribeLocale, getLocale);
   // Re-created per locale so translated copy re-renders on a language switch.
   const translate = useCallback((text: string) => {
@@ -41,7 +44,9 @@ function Root() {
     <DirectionProvider locale={locale}>
       <IconStyleProvider value={iconStyle}>
         <TemplateCopyProvider translate={translate}>
-          {window.todexDesktop.app.windowChrome === 'custom' ? (
+          {login ? (
+            <WebAccessLogin api={login} onSignedIn={() => window.location.reload()} />
+          ) : window.todexDesktop.app.windowChrome === 'custom' ? (
             // Frameless Linux window: the app draws its own title bar above.
             <div className="flex h-full flex-col bg-background-full">
               <WindowControlBar />
@@ -55,14 +60,20 @@ function Root() {
 }
 
 async function boot() {
+  let login: WebAccessLoginApi | null = null;
   // Dev-only demo preview: `?demo` serves fixture data instead of a backend.
   if (import.meta.env.DEV && new URLSearchParams(window.location.search).has('demo')) {
-    const { installDemoMode } = await import('./demo');
+    const { installDemoMode, demoWebAccessLogin } = await import('./demo');
     installDemoMode();
+    login = demoWebAccessLogin();
   }
 
   installBrowserDesktopBridge();
   installIpcWebSocket();
+  if (isWebAccessPage) {
+    installWebAccessTransport();
+    if (!(await openWebAccessSession())) login = webAccessLogin;
+  }
   installRendererDebugLogging();
   applyAppearance();
   // The accent engine stores the chosen palette; re-tint before first paint.
@@ -89,7 +100,7 @@ async function boot() {
   import.meta.hot?.dispose(() => reactRoot.unmount());
   reactRoot.render(
     <StrictMode>
-      <Root />
+      <Root login={login} />
     </StrictMode>,
   );
 }

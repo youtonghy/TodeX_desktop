@@ -26,7 +26,7 @@ import type { BackendConnectionProfile } from '../backendColors';
 import { copySshPasswords } from '../../lib/sshPasswordStore';
 import { configureKanbanSync } from '../kanbanTasks';
 import { removeSecret } from '../../lib/storage';
-import { isIpcServerUrl } from '@todex/protocol/ipcServerUrl';
+import { ipcFetchImplFor, isIpcServerUrl } from '@todex/protocol/ipcServerUrl';
 import { toast } from '../../components/ui/toast-store';
 import type { SessionCore } from '../useSessionCore';
 import type { SessionPersistence } from '../persistence/useSessionPersistence';
@@ -662,7 +662,7 @@ export function useBackendTransport({ core, persistence, catalog, recovery }: Us
     });
 
     try {
-      const response = await fetch(buildHttpUrl(profile.serverUrl, '/health'), {
+      const response = await (ipcFetchImplFor(profile.serverUrl) ?? fetch)(buildHttpUrl(profile.serverUrl, '/health'), {
         cache: 'no-store',
         credentials: 'omit',
         redirect: 'error',

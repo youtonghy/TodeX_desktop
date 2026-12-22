@@ -30,7 +30,7 @@ import { HistoryCacheSettings } from '../components/settings/HistoryCacheSetting
 import { slots } from '../platform/slots';
 import { LOCALE_LABELS, SUPPORTED_LOCALES, getLocalePreference, isLocale, setLocalePreference, useT, type LocalePreference } from '../i18n';
 
-export type SettingsSection = 'general' | 'features' | 'appearance' | 'connection' | 'mesh' | 'local-backend' | 'container' | 'cli' | 'ssh' | 'notifications' | 'agent' | 'agent-calling' | 'agent-presets' | 'smart-work-mode' | 'voice-input' | 'about';
+export type SettingsSection = 'general' | 'features' | 'appearance' | 'connection' | 'mesh' | 'local-backend' | 'container' | 'web-access' | 'cli' | 'ssh' | 'notifications' | 'agent' | 'agent-calling' | 'agent-presets' | 'smart-work-mode' | 'voice-input' | 'about';
 /** Show a category on open or while open; `at` makes a repeat request distinct. */
 export type SettingsSectionRequest = { section: SettingsSection; at: number };
 
@@ -42,6 +42,10 @@ type Props = {
   repairPairing?: boolean;
   sectionRequest?: SettingsSectionRequest;
 };
+
+/** Pages this client may not show are left out and never mounted: a hidden
+ * one would still ask its backend for data. */
+const canShow = (area: SettingsSection | 'history-cleanup') => platform.settingsAccess?.(area) ?? true;
 
 /** Compact select trigger for the right side of a settings row. */
 const ROW_SELECT_TRIGGER = 'h-8 w-auto gap-1 rounded-lg px-2 py-1.5';
@@ -58,7 +62,8 @@ export function SettingsPanel({ session, historyRecoverySetup = false, repairPai
   const [cliPage, setCliPage] = useState<CliPage | null>(null);
   // TodeX's conversation history cleanup in place of the general page.
   const [historyPage, setHistoryPage] = useState(false);
-  const [section, setSection] = useState<SettingsSection>(sectionRequest?.section ?? 'general');
+  const [selected, setSection] = useState<SettingsSection>(sectionRequest?.section ?? 'general');
+  const section = canShow(selected) ? selected : 'general';
   useEffect(() => {
     if (sectionRequest) setSection(sectionRequest.section);
   }, [sectionRequest]);
@@ -109,7 +114,7 @@ export function SettingsPanel({ session, historyRecoverySetup = false, repairPai
     generalPanel.current?.scrollTo({ top: 0 });
   }, [historyPage]);
 
-  const groups: SettingsNavGroup<SettingsSection>[] = [
+  const allGroups: SettingsNavGroup<SettingsSection>[] = [
     { id: 'app', label: t('settings.groupApp'), items: [
       { id: 'general', label: t('settings.general'), icon: IconSettings3Line },
       { id: 'features', label: t('settings.features'), icon: IconApps2Line },
@@ -134,6 +139,9 @@ export function SettingsPanel({ session, historyRecoverySetup = false, repairPai
       { id: 'about', label: t('app.about'), icon: IconInformationLine },
     ] },
   ];
+  const groups = allGroups
+    .map((group) => ({ ...group, items: group.items.filter((item) => canShow(item.id)) }))
+    .filter((group) => group.items.length > 0);
   const titleOf = (id: SettingsSection) => groups.flatMap((group) => group.items).find((item) => item.id === id)?.label ?? '';
   const page = (id: SettingsSection) => ({ title: titleOf(id), isActive: id === section });
 
@@ -195,16 +203,18 @@ export function SettingsPanel({ session, historyRecoverySetup = false, repairPai
               </SettingsRow>
             </SettingsCard>
           </SettingsGroup>
-          <SettingsGroup label={t('settings.storage')}>
-            <SettingsCard className="overflow-hidden ps-0">
-              <SettingsEntry icon={IconHistoryLine} title={t('cleanup.todexTitle')} description={t('settings.todexHistoryEntry')} onPress={() => setHistoryPage(true)} />
-            </SettingsCard>
+          {canShow('history-cleanup') || historyTailCache ? <SettingsGroup label={t('settings.storage')}>
+            {canShow('history-cleanup') ? (
+              <SettingsCard className="overflow-hidden ps-0">
+                <SettingsEntry icon={IconHistoryLine} title={t('cleanup.todexTitle')} description={t('settings.todexHistoryEntry')} onPress={() => setHistoryPage(true)} />
+              </SettingsCard>
+            ) : null}
             {historyTailCache ? (
               <SettingsCard>
                 <HistoryCacheSettings cache={historyTailCache} />
               </SettingsCard>
             ) : null}
-          </SettingsGroup>
+          </SettingsGroup> : null}
           </>}
         </SettingsPage>
 
@@ -217,20 +227,22 @@ export function SettingsPanel({ session, historyRecoverySetup = false, repairPai
           <TerminalSettings />
         </SettingsPage>
 
-        <SettingsPage {...page('connection')} viewportRef={backendPanel}>
-          <BackendConnectionSettings
-            session={session}
-            page={backendPage}
-            onPageChange={setBackendPage}
-            deviceName={platform.productName}
-            pairingAutoStart={pairingAutoStart}
-            historyRecoverySetup={historyRecoverySetup}
-            managed={Boolean(platform.deployment)}
-            footer={platform.clearLocalData ? <ClearLocalData session={session} clear={platform.clearLocalData} /> : undefined}
-          />
-        </SettingsPage>
+        {canShow('connection') ? (
+          <SettingsPage {...page('connection')} viewportRef={backendPanel}>
+            <BackendConnectionSettings
+              session={session}
+              page={backendPage}
+              onPageChange={setBackendPage}
+              deviceName={platform.productName}
+              pairingAutoStart={pairingAutoStart}
+              historyRecoverySetup={historyRecoverySetup}
+              managed={Boolean(platform.deployment)}
+              footer={platform.clearLocalData ? <ClearLocalData session={session} clear={platform.clearLocalData} /> : undefined}
+            />
+          </SettingsPage>
+        ) : null}
 
-        {platform.deployment ? null : (
+        {platform.deployment || !canShow('mesh') ? null : (
           <SettingsPage {...page('mesh')}>
             <MeshGroupSettings session={session} />
           </SettingsPage>
@@ -242,13 +254,17 @@ export function SettingsPanel({ session, historyRecoverySetup = false, repairPai
           </SettingsPage>
         ) : null))}
 
-        <SettingsPage {...page('cli')} viewportRef={cliPanel}>
-          {cliVisited ? <CliManagerPanel session={session} page={cliPage} onPageChange={setCliPage} active={section === 'cli'} /> : null}
-        </SettingsPage>
+        {canShow('cli') ? (
+          <SettingsPage {...page('cli')} viewportRef={cliPanel}>
+            {cliVisited ? <CliManagerPanel session={session} page={cliPage} onPageChange={setCliPage} active={section === 'cli'} /> : null}
+          </SettingsPage>
+        ) : null}
 
-        <SettingsPage {...page('ssh')}>
-          <SshConnectionSettings session={session} />
-        </SettingsPage>
+        {canShow('ssh') ? (
+          <SettingsPage {...page('ssh')}>
+            <SshConnectionSettings session={session} />
+          </SettingsPage>
+        ) : null}
 
         <SettingsPage {...page('notifications')}>
           <SettingsCard>
@@ -272,25 +288,35 @@ export function SettingsPanel({ session, historyRecoverySetup = false, repairPai
           </SettingsCard>
         </SettingsPage>
 
-        <SettingsPage {...page('agent')} viewportRef={agentPanel}>
-          <AgentDesktopSettings session={session} page={agentPage} onPageChange={setAgentPage} />
-        </SettingsPage>
+        {canShow('agent') ? (
+          <SettingsPage {...page('agent')} viewportRef={agentPanel}>
+            <AgentDesktopSettings session={session} page={agentPage} onPageChange={setAgentPage} />
+          </SettingsPage>
+        ) : null}
 
-        <SettingsPage {...page('agent-calling')}>
-          <AgentCallingSettings session={session} />
-        </SettingsPage>
+        {canShow('agent-calling') ? (
+          <SettingsPage {...page('agent-calling')}>
+            <AgentCallingSettings session={session} />
+          </SettingsPage>
+        ) : null}
 
-        <SettingsPage {...page('agent-presets')}>
-          <AgentPresetsSettings session={session} onOpenAgentCalling={() => setSection('agent-calling')} />
-        </SettingsPage>
+        {canShow('agent-presets') ? (
+          <SettingsPage {...page('agent-presets')}>
+            <AgentPresetsSettings session={session} onOpenAgentCalling={() => setSection('agent-calling')} />
+          </SettingsPage>
+        ) : null}
 
-        <SettingsPage {...page('smart-work-mode')}>
-          <SmartWorkModeSettings session={session} />
-        </SettingsPage>
+        {canShow('smart-work-mode') ? (
+          <SettingsPage {...page('smart-work-mode')}>
+            <SmartWorkModeSettings session={session} />
+          </SettingsPage>
+        ) : null}
 
-        <SettingsPage {...page('voice-input')}>
-          {hostVisited.has('voice-input') ? <VoiceInputSettings session={session} /> : null}
-        </SettingsPage>
+        {canShow('voice-input') ? (
+          <SettingsPage {...page('voice-input')}>
+            {hostVisited.has('voice-input') ? <VoiceInputSettings session={session} /> : null}
+          </SettingsPage>
+        ) : null}
 
         <SettingsPage {...page('about')}>
           <AboutPanel session={session} />

@@ -3,11 +3,13 @@
 // demo installs its browser stand-in after the modules load.
 import { isContainerProfile, useContainerProfileIds } from '../session/containerProfileIds';
 import { createIndexedDbHistoryCacheStore } from '../lib/historyCacheIdb';
+import { isWebAccessPage, webAccessAllows, webAccessBackends, webAccessDeviceIds, webAccessProfiles } from '../lib/webAccess';
 import type { Platform } from './types';
 
 export type * from './types';
 
 const bridge = () => window.todexDesktop;
+const NO_CONTAINERS: ReadonlySet<string> = new Set();
 
 function hostOs(): Platform['os'] {
   // Optional: shortcuts read it while modules load, before the demo bridge exists.
@@ -15,7 +17,7 @@ function hostOs(): Platform['os'] {
   return os === 'darwin' || os === 'win32' || os === 'linux' ? os : 'other';
 }
 
-export const platform: Platform = {
+const desktopPlatform: Platform = {
   kind: 'desktop',
   productName: 'TodeX Desktop',
   storagePrefix: 'todex.desktop',
@@ -57,3 +59,36 @@ export const platform: Platform = {
     isContainerProfile,
   },
 };
+
+/** The same renderer in a browser on the LAN (lib/webAccess.ts): the serving
+ * desktop pins the backends, and nothing here reaches this computer. */
+const webAccessPlatform: Platform = {
+  kind: 'web',
+  productName: desktopPlatform.productName,
+  storagePrefix: desktopPlatform.storagePrefix,
+  os: navigator.userAgent.includes('Mac') ? 'darwin' : navigator.userAgent.includes('Win') ? 'win32' : 'other',
+  windowChrome: 'native',
+  // Browsers reserve Cmd+N and Cmd+Shift+T.
+  reservedNewShortcuts: true,
+  store: desktopPlatform.store,
+  app: {
+    focus: desktopPlatform.app.focus,
+    paste: desktopPlatform.app.paste,
+    // An unhandled Cmd+W is the browser's own.
+    onCloseShortcut: (handler) => bridge().app.onCloseRequest(() => { handler(); }),
+  },
+  theme: desktopPlatform.theme,
+  backendUrlProblem: () => null,
+  deployment: {
+    get backends() { return webAccessBackends(); },
+    profiles: webAccessProfiles,
+  },
+  settingsAccess: webAccessAllows,
+  deviceIds: webAccessDeviceIds,
+  containers: {
+    useProfileIds: () => NO_CONTAINERS,
+    isContainerProfile: () => false,
+  },
+};
+
+export const platform: Platform = isWebAccessPage ? webAccessPlatform : desktopPlatform;

@@ -50,6 +50,10 @@ const zhCN = {
   'preview.backendOutdated': '当前后端不支持网页转发，请更新后端后重试。',
   'preview.forwardFailed': '无法通过后端加载 {target}：{reason}',
   'main.updateUnverified': '下载的更新未通过签名校验，已丢弃：{reason}',
+  'webAccess.portInUse': '该端口已被其他程序占用（{port}），请换一个端口。',
+  'webAccess.portInvalid': '端口需为 1024 到 65535 之间的整数。',
+  'webAccess.requestTitle': '有浏览器请求访问 TodeX',
+  'webAccess.requestBody': '打开 TodeX，核对匹配码后选择允许或拒绝。',
 };
 
 const messages: MainMessages = {
@@ -67,6 +71,10 @@ const messages: MainMessages = {
     'preview.backendOutdated': 'This backend does not support page forwarding. Update the backend and try again.',
     'preview.forwardFailed': 'Could not load {target} through the backend: {reason}',
     'main.updateUnverified': 'The downloaded update failed signature verification and was discarded: {reason}',
+    'webAccess.portInUse': 'Port {port} is in use by another program. Choose a different port.',
+    'webAccess.portInvalid': 'The port must be a whole number from 1024 to 65535.',
+    'webAccess.requestTitle': 'A browser wants to access TodeX',
+    'webAccess.requestBody': 'Open TodeX, compare the match code, then allow or deny it.',
   },
   ja: {
     'main.updateMenu': 'アップデート',
@@ -81,6 +89,10 @@ const messages: MainMessages = {
     'preview.backendOutdated': 'このバックエンドはページ転送に対応していません。バックエンドを更新してから再試行してください。',
     'preview.forwardFailed': 'バックエンド経由で {target} を読み込めませんでした：{reason}',
     'main.updateUnverified': 'ダウンロードしたアップデートは署名の検証に失敗したため破棄しました：{reason}',
+    'webAccess.portInUse': 'ポート {port} は別のプログラムが使用しています。別のポートを選んでください。',
+    'webAccess.portInvalid': 'ポートは 1024 から 65535 までの整数で指定してください。',
+    'webAccess.requestTitle': 'ブラウザが TodeX へのアクセスを求めています',
+    'webAccess.requestBody': 'TodeX を開き、照合コードを確認してから許可または拒否してください。',
   },
   ko: {
     'main.updateMenu': '업데이트',
@@ -95,6 +107,10 @@ const messages: MainMessages = {
     'preview.backendOutdated': '이 백엔드는 페이지 전달을 지원하지 않습니다. 백엔드를 업데이트한 후 다시 시도하세요.',
     'preview.forwardFailed': '백엔드를 통해 {target}을(를) 불러오지 못했습니다: {reason}',
     'main.updateUnverified': '다운로드한 업데이트가 서명 검증에 실패하여 폐기했습니다: {reason}',
+    'webAccess.portInUse': '포트 {port}은(는) 다른 프로그램이 사용 중입니다. 다른 포트를 선택하세요.',
+    'webAccess.portInvalid': '포트는 1024에서 65535 사이의 정수여야 합니다.',
+    'webAccess.requestTitle': '브라우저가 TodeX 접근을 요청합니다',
+    'webAccess.requestBody': 'TodeX를 열어 일치 코드를 확인한 뒤 허용하거나 거부하세요.',
   },
 };
 

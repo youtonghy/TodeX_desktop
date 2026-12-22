@@ -129,6 +129,9 @@ function AsideSheet({ isOpen, onOpenChange, label, children }: {
   );
 }
 
+/** Recovery keys and pairing live on the connection settings page. */
+const canRepairConnection = platform.settingsAccess?.('connection') ?? true;
+
 // Names kept from before the shared platform interface, so layouts survive.
 const LAYOUT_AUTO_SAVE_ID = platform.kind === 'desktop' ? 'todex-desktop-app-layout' : 'todex.web.appLayout.v1';
 const LAYOUT_OPEN_STORAGE_KEY = `${platform.storagePrefix}.layoutOpen.v3`;
@@ -603,7 +606,7 @@ export function App() {
           onOpenBrowser={slots.BrowserPane ? openBrowserTab : undefined}
         />
       </PanelBoundary>
-    ) : session.historyEncryption.recoveryNoticeVisible ? (
+    ) : session.historyEncryption.recoveryNoticeVisible && canRepairConnection ? (
       <div className="flex h-full min-h-0 w-full min-w-0 flex-col">
         <div className="shrink-0 px-5 pt-3">
           <HistoryRecoveryNotice
@@ -753,7 +756,7 @@ export function App() {
       <ToastViewport />
       <SessionNoticeToasts lastError={session.lastError} health={session.connectionHealth}
         scope={`${session.activeBackendConnectionId}:${session.settings.serverUrl}`}
-        onRepair={() => { setRepairPairing(true); setPanel('settings'); }} />
+        onRepair={canRepairConnection ? () => { setRepairPairing(true); setPanel('settings'); } : undefined} />
       <DesktopAlertHost />
       {session.hydrated ? <SshLoginPrompter session={session} /> : null}
       {AppOverlays ? <AppOverlays session={session} /> : null}
