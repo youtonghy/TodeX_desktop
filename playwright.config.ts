@@ -41,6 +41,18 @@ export default defineConfig({
       },
     },
     {
+      // `pnpm bench:terminal` only; never run by CI.
+      name: 'bench',
+      testDir: './tests/bench',
+      testMatch: '*.bench.ts',
+      use: {
+        browserName: 'chromium',
+        viewport: { width: 1440, height: 900 },
+        // Headless WebGL is software-rendered; `TODEX_BENCH_GPU=0` measures the DOM renderer.
+        launchOptions: { args: process.env.TODEX_BENCH_GPU === '0' ? ['--disable-3d-apis'] : [] },
+      },
+    },
+    {
       name: 'electron',
       testDir: './tests/electron',
       // One app instance at a time keeps window focus and the dev server calm.

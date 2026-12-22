@@ -48,6 +48,7 @@ const DESKTOP_ONLY_FILES = new Set([
   'components/workspace/useContainerWorkspaceFlow.tsx',
   'demo/container.ts',
   'demo/localBackend.ts',
+  'demo/terminalBench.ts',
   'demo/webAccess.ts',
   'index.html',
   'lib/browserDesktop.ts',

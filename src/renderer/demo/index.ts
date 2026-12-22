@@ -146,6 +146,10 @@ export function installDemoMode(): boolean {
   overrideBackendTransport((serverUrl) => (serverUrl === DEMO_SECOND_SERVER_URL ? demoSecondTransport
     : serverUrl === DEMO_OFFLINE_SERVER_URL ? demoOfflineTransport : demoTransport));
   installDemoFetch();
+  // `pnpm bench:terminal` runs the terminal benchmark in this page.
+  (window as Window & { __todexTerminalBench?: unknown }).__todexTerminalBench = async (options?: Parameters<typeof import('./terminalBench').runTerminalBench>[0]) => (
+    (await import('./terminalBench')).runTerminalBench(options)
+  );
   document.title = 'TodeX · 演示预览';
   return true;
 }
