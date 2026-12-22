@@ -45,6 +45,8 @@ export type ServerVersion = {
   terminalReplay?: number;
   /** `1` when an attach that cannot continue sends a screen snapshot. */
   terminalSnapshot?: number;
+  /** `1` when the backend takes `terminal.pause` and the `flow` field. */
+  terminalFlow?: number;
   /** `1` when the backend can join device groups (docs/mesh-v1.md). */
   mesh?: number;
   /** `true` when, in a group, the backend can be a hub (docs/mesh-v1.md "Hub"). */

@@ -87,6 +87,16 @@ export function terminalStatusLabel(status: TerminalLifecycleState): string {
   }
 }
 
+/** Equal apart from `updatedAt`: storing the update would only re-render. */
+export function sameTerminalState(a: TerminalClientState, b: TerminalClientState): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)] as Array<keyof TerminalClientState>);
+  for (const key of keys) {
+    if (key === 'updatedAt') continue;
+    if (key === 'ssh' ? a.ssh?.host !== b.ssh?.host : a[key] !== b[key]) return false;
+  }
+  return true;
+}
+
 /** LRU-evicts terminal records past TERMINAL_MAX_CACHED_TERMINALS, skipping any
  * PTY that may still be alive so its state stays queryable. Returns the input
  * unchanged when nothing needs to go. */

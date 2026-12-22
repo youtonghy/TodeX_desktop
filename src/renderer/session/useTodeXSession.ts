@@ -83,6 +83,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     recoveringConversations,
     refreshProviderCommands,
     reportClaudeQuotaError,
+    pauseTerminalOutput,
     requestTerminalSnapshot,
     requestTerminalStatus,
     resizeTerminalSession,
@@ -443,6 +444,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     clearTerminalOutput,
     terminalStreams,
     requestTerminalSnapshot,
+    pauseTerminalOutput,
     autoConnectEnabled,
     openPanel,
   };

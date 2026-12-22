@@ -263,6 +263,7 @@ export function TerminalPane({ session, terminalId, isActive, shown, workspaceTa
     onResize: handleTerminalResize,
     onClear: () => session.clearTerminalOutput(terminalId),
     onRequestSnapshot: () => session.requestTerminalSnapshot(terminalId),
+    onSkipOutput: () => session.pauseTerminalOutput(terminalId),
     onPasteImages: async (files) => {
       const backendId = (isSsh ? sshBackendId : terminal?.backendConnectionId) || session.activeBackendConnectionId;
       const api = backendApi(session.settingsForBackend(backendId));

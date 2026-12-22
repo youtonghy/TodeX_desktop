@@ -13,6 +13,7 @@ import {
   DEFAULT_TERMINAL_ROWS,
   TERMINAL_ATTACH_TIMEOUT_MS,
   evictIdleTerminalStates,
+  sameTerminalState,
   terminalIdForConversation,
   type TerminalClientState,
   type TerminalLifecycleState,
@@ -71,6 +72,11 @@ export function useTerminalSessions(deps: UseTerminalSessionsDeps) {
   const terminalReplayRef = useRef(new Map<string, boolean>());
   /** Whether each backend answers a fresh attach with a screen snapshot. */
   const terminalSnapshotRef = useRef(new Map<string, boolean>());
+  /** Whether each backend takes `terminal.pause` and `flow: 1`. */
+  const terminalFlowRef = useRef(new Map<string, boolean>());
+  /** `flow: 1` declares this client follows flow control: the backend then
+   * skips `terminal.input.accepted`, which nothing here reads. */
+  const flowFields = (backendId: string) => (terminalFlowRef.current.get(backendId) ? { flow: 1 } : {});
   /** Terminal opens waiting for their backend's version. */
   const pendingTerminalOpensRef = useRef(new Map<string, () => void>());
   /** Starts to send when `terminal.attached` reports no running terminal. */
@@ -208,8 +214,7 @@ export function useTerminalSessions(deps: UseTerminalSessionsDeps) {
           const statusTerminalId = typeof record.terminalId === 'string' ? record.terminalId : '';
           const existing = statusTerminalId ? current[statusTerminalId] : null;
           if (!statusTerminalId || !existing) return;
-          if (next === current) next = { ...current };
-          next[statusTerminalId] = {
+          const updated: TerminalClientState = {
             ...existing,
             status: 'running',
             cwd: typeof record.cwd === 'string' ? record.cwd : existing.cwd,
@@ -221,6 +226,9 @@ export function useTerminalSessions(deps: UseTerminalSessionsDeps) {
             stopRequested: false,
             updatedAt: Date.now(),
           };
+          if (sameTerminalState(existing, updated)) return;
+          if (next === current) next = { ...current };
+          next[statusTerminalId] = updated;
         });
         return evictIdleTerminalStates(next);
       });
@@ -299,11 +307,9 @@ export function useTerminalSessions(deps: UseTerminalSessionsDeps) {
         error = typeof data.error === 'string' ? data.error : 'terminal error';
       }
 
-      return evictIdleTerminalStates({
-        ...current,
-        [terminalId]: {
-          ...base,
-          ...(sshHost ? { ssh: { host: sshHost } } : {}),
+      const updated: TerminalClientState = {
+        ...base,
+        ...(sshHost ? { ssh: { host: sshHost } } : {}),
           workspaceId: workspaceId || base.workspaceId,
           conversationId: base.conversationId || conversationId,
           tenantId: tenantId || base.tenantId,
@@ -311,14 +317,16 @@ export function useTerminalSessions(deps: UseTerminalSessionsDeps) {
           shell: shell || base.shell,
           rows: typeof data.rows === 'number' ? data.rows : base.rows,
           cols: typeof data.cols === 'number' ? data.cols : base.cols,
-          pid: typeof data.pid === 'number' ? data.pid : base.pid,
-          exitCode,
-          status,
-          error,
-          stopRequested,
-          updatedAt: Date.now(),
-        },
-      });
+        pid: typeof data.pid === 'number' ? data.pid : base.pid,
+        exitCode,
+        status,
+        error,
+        stopRequested,
+        updatedAt: Date.now(),
+      };
+      // Attaches and resizes mostly confirm what is known already.
+      if (existing && sameTerminalState(existing, updated)) return current;
+      return evictIdleTerminalStates({ ...current, [terminalId]: updated });
     });
 
     if (event.type === 'terminal.error') {
@@ -366,7 +374,9 @@ export function useTerminalSessions(deps: UseTerminalSessionsDeps) {
     { cwd, shell, rows, cols }: { cwd: string; shell: string; rows: number; cols: number },
     password?: string,
   ) => {
+    const backendId = terminalBackendId(target);
     const sent = sendProtocolMessageRef.current('terminal.start', target.kind === 'ssh' ? {
+      ...flowFields(backendId),
       terminalId,
       tenantId: terminalTenantId(target),
       cwd: '',
@@ -375,6 +385,7 @@ export function useTerminalSessions(deps: UseTerminalSessionsDeps) {
       cols,
       ...(isLocalTerminalHost(target.host) ? { shellIntegration: getTerminalPreferences().shellIntegration } : {}),
     } : {
+      ...flowFields(backendId),
       terminalId,
       tenantId: target.workspace.tenantId || settings.tenantId,
       workspaceId: target.workspace.id,
@@ -383,7 +394,7 @@ export function useTerminalSessions(deps: UseTerminalSessionsDeps) {
       rows,
       cols,
       shellIntegration: getTerminalPreferences().shellIntegration,
-    }, createRequestId('terminal-start'), undefined, terminalBackendId(target));
+    }, createRequestId('terminal-start'), undefined, backendId);
     if (!sent) {
       setTerminalById((current) => {
         const existing = current[terminalId];
@@ -481,7 +492,7 @@ export function useTerminalSessions(deps: UseTerminalSessionsDeps) {
     const nextCols = Number.isFinite(cols) ? Math.round(cols) : DEFAULT_TERMINAL_COLS;
     setTerminalById((current) => {
       const existing = current[terminalId];
-      if (!existing) return current;
+      if (!existing || (existing.rows === nextRows && existing.cols === nextCols)) return current;
       return {
         ...current,
         [terminalId]: {
@@ -527,6 +538,7 @@ export function useTerminalSessions(deps: UseTerminalSessionsDeps) {
     attachSentAtRef.current.set(terminalId, Date.now());
     const stream = terminalStreamsRef.current.get(terminalId);
     return sendProtocolMessageRef.current('terminal.attach', {
+      ...flowFields(backendId),
       terminalId,
       tenantId: terminal.tenantId,
       ...(stream.seq > 0 && !fresh ? { since: stream.seq } : {}),
@@ -543,6 +555,17 @@ export function useTerminalSessions(deps: UseTerminalSessionsDeps) {
     if (!terminalSnapshotRef.current.get(backendId)) return false;
     return attachTerminal(terminalId, true);
   }, [activeBackendConnectionIdRef, attachTerminal]);
+
+  /** The view skipped output and will ask for a snapshot once it caught up:
+   * meanwhile this connection need not receive the terminal's output. Its
+   * next `terminal.attach` resumes it. */
+  const pauseTerminalOutput = useCallback((terminalId: string) => {
+    const terminal = terminalByIdRef.current[terminalId];
+    if (!terminal || terminal.status !== 'running') return;
+    const backendId = terminal.backendConnectionId || activeBackendConnectionIdRef.current;
+    if (!terminalFlowRef.current.get(backendId) || !terminalSnapshotRef.current.get(backendId)) return;
+    sendProtocolMessageRef.current('terminal.pause', { terminalId, tenantId: terminal.tenantId }, createRequestId('terminal-pause'), undefined, backendId);
+  }, [activeBackendConnectionIdRef, sendProtocolMessageRef]);
 
   const reattachTerminals = useCallback((backendId?: string) => {
     for (const terminal of Object.values(terminalByIdRef.current)) {
@@ -584,6 +607,7 @@ export function useTerminalSessions(deps: UseTerminalSessionsDeps) {
     startOnMissingRef.current.set(terminalId, start);
     const stream = terminalStreamsRef.current.get(terminalId);
     const sent = sendProtocolMessageRef.current('terminal.attach', {
+      ...flowFields(backendId),
       terminalId,
       tenantId: terminalTenantId(target),
       ...(stream.seq > 0 ? { since: stream.seq } : {}),
@@ -608,8 +632,9 @@ export function useTerminalSessions(deps: UseTerminalSessionsDeps) {
     }
   }, [activeBackendConnectionIdRef]);
 
-  const noteTerminalSnapshot = useCallback((backendId: string, supported: boolean) => {
-    terminalSnapshotRef.current.set(backendId, supported);
+  const noteTerminalFeatures = useCallback((backendId: string, { snapshot, flow }: { snapshot: boolean; flow: boolean }) => {
+    terminalSnapshotRef.current.set(backendId, snapshot);
+    terminalFlowRef.current.set(backendId, flow);
   }, []);
 
   const clearTerminalOutput = useCallback((terminalId: string) => {
@@ -648,10 +673,11 @@ export function useTerminalSessions(deps: UseTerminalSessionsDeps) {
     requestTerminalStatus,
     attachTerminal,
     requestTerminalSnapshot,
+    pauseTerminalOutput,
     reattachTerminals,
     openTerminalSession,
     noteTerminalReplay,
-    noteTerminalSnapshot,
+    noteTerminalFeatures,
     clearTerminalOutput,
     stopTerminalsWhere,
   };

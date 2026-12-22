@@ -73,7 +73,7 @@ export function useBackendTransport({ core, persistence, catalog, recovery }: Us
     manifestRunModes,
     meshGroupsRef,
     noteTerminalReplayRef,
-    noteTerminalSnapshotRef,
+    noteTerminalFeaturesRef,
     openPanel,
     patchLinkStatus,
     pendingServerEventFrameRef,
@@ -297,11 +297,17 @@ export function useBackendTransport({ core, persistence, catalog, recovery }: Us
         else history.receiveSocketEvent(backendId, rawConversationId, raw, parsed.frames, parsed.delivery === 'replay' ? 'summary' : 'full', deliver, setLastError, text.length);
         return;
       }
+      // Terminal output skips the event queue when nothing waits there (order
+      // is kept): an echo reaches the terminal within the same task.
+      if (messageType === 'terminal.output' && pendingServerEventsRef.current.length === 0) {
+        projectServerEvent(parsed as unknown as ServerEvent);
+        return;
+      }
       enqueueServerEvent(parsed as unknown as ServerEvent);
     } catch (error) {
       setLastError(error instanceof Error ? error.message : 'failed to parse websocket message');
     }
-  }, [enqueueServerEvent, scheduleConversationListRefresh]);
+  }, [enqueueServerEvent, projectServerEvent, scheduleConversationListRefresh]);
   const scheduleSocketFrameDrain = useCallback(() => {
     if (pendingSocketFrameDrainRef.current !== null) {
       return;
@@ -632,11 +638,14 @@ export function useBackendTransport({ core, persistence, catalog, recovery }: Us
       setReadSyncBackends((current) => (Boolean(current[backendId]) === readSync ? current : { ...current, [backendId]: readSync }));
       const checkpoints = json.checkpoints === 1;
       setCheckpointBackends((current) => (Boolean(current[backendId]) === checkpoints ? current : { ...current, [backendId]: checkpoints }));
-      noteTerminalSnapshotRef.current(backendId, (json.terminalSnapshot ?? 0) >= 1);
+      noteTerminalFeaturesRef.current(backendId, {
+        snapshot: (json.terminalSnapshot ?? 0) >= 1,
+        flow: (json.terminalFlow ?? 0) >= 1,
+      });
       noteTerminalReplayRef.current(backendId, (json.terminalReplay ?? 0) >= 1);
     } catch (error) {
       patchLinkStatus(backendId, { serverVersion: null });
-      noteTerminalSnapshotRef.current(backendId, false);
+      noteTerminalFeaturesRef.current(backendId, { snapshot: false, flow: false });
       noteTerminalReplayRef.current(backendId, false);
       reportLinkError(backendId, error instanceof Error ? error.message : 'failed to fetch /v2/version');
     }

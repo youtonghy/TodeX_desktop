@@ -136,7 +136,7 @@ export function useSessionCore(openPanel: OpenPanelFn) {
   const sendProtocolMessageRef = useRef<SendProtocolMessageFn>(() => false);
   const terminalByIdRef = useRef<Record<string, TerminalClientState>>({});
   const noteTerminalReplayRef = useRef<(backendId: string, replay: boolean) => void>(() => {});
-  const noteTerminalSnapshotRef = useRef<(backendId: string, supported: boolean) => void>(() => {});
+  const noteTerminalFeaturesRef = useRef<(backendId: string, features: { snapshot: boolean; flow: boolean }) => void>(() => {});
   const providerModelPreferencesRef = useRef<ProviderModelPreferences>({});
   const providerModelsByBackendRef = useRef<Record<string, ProviderModelCatalog>>({});
   const pendingV2ConversationCreatesRef = useRef(new Map<string, Promise<ConversationRecord | null>>());
@@ -458,15 +458,16 @@ export function useSessionCore(openPanel: OpenPanelFn) {
     resizeTerminalSession,
     requestTerminalStatus,
     requestTerminalSnapshot,
+    pauseTerminalOutput,
     openTerminalSession,
     noteTerminalReplay,
-    noteTerminalSnapshot,
+    noteTerminalFeatures,
     clearTerminalOutput,
     stopTerminalsWhere,
   } = terminalSessions;
   terminalByIdRef.current = terminalById;
   noteTerminalReplayRef.current = noteTerminalReplay;
-  noteTerminalSnapshotRef.current = noteTerminalSnapshot;
+  noteTerminalFeaturesRef.current = noteTerminalFeatures;
   // Agent, model and command catalogs are per backend: every workspace reads
   // the catalog of its own backend, and switching back does not refetch blind.
   const [v2ProvidersByBackend, setV2ProvidersByBackend] = useState<Record<string, ProviderDescriptor[]>>({});
@@ -1257,7 +1258,7 @@ export function useSessionCore(openPanel: OpenPanelFn) {
     noWorkspaceBackendId,
     noWorkspaceBackendIdRef,
     noteTerminalReplayRef,
-    noteTerminalSnapshotRef,
+    noteTerminalFeaturesRef,
     notifyTurnCompletedRef,
     openPanel,
     openStatusByConversation,
@@ -1302,6 +1303,7 @@ export function useSessionCore(openPanel: OpenPanelFn) {
     rememberProviderModelSelection,
     rememberProviderRunModes,
     reportClaudeQuotaError,
+    pauseTerminalOutput,
     requestTerminalSnapshot,
     requestTerminalStatus,
     resizeTerminalSession,
