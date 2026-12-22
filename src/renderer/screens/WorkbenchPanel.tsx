@@ -16,6 +16,7 @@ import { rememberSessionSshExecTabs, sessionSshExecTabsFor, useSshExecClear, vis
 import { createSideChat, MAX_SIDE_CHATS, SideChatPane } from './SideChatPane';
 import { toast } from '@/components/ui/toast-store';
 import { forgetTerminalActivity, terminalActivity, useTerminalActivity } from '../session/terminalActivity';
+import { terminalViews } from '../session/terminal/terminalViewPool';
 import { type ShortcutId, useAppShortcuts, workbenchTabShortcut } from '../lib/shortcuts';
 import { cx } from '@/utils/cx';
 import { Tooltip, TooltipTrigger } from '@/components/base/tooltip/tooltip';
@@ -329,7 +330,10 @@ export function WorkbenchPanel({ session, tab, target, onTabChange, scopeKey = s
       setConfirmCloseId(id);
       return;
     }
-    if (item?.type === 'terminal') forgetTerminalActivity(terminalIdForConversation(scopeKey, id));
+    if (item?.type === 'terminal') {
+      forgetTerminalActivity(terminalIdForConversation(scopeKey, id));
+      terminalViews.close(session.terminalStreams.get(terminalIdForConversation(scopeKey, id)));
+    }
     const terminal = item?.type === 'terminal' ? session.terminalById[terminalIdForConversation(scopeKey, id)] : undefined;
     if (item && terminal && (terminal.status === 'running' || terminal.status === 'starting' || terminal.status === 'stopping')) {
       session.stopTerminalSession(terminalIdForConversation(scopeKey, id), item.ssh ? sshSettings.tenantId : session.activeWorkspace?.tenantId || session.settings.tenantId);

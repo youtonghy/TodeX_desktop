@@ -7,6 +7,7 @@ import { ownerBackendId } from '../backendRouting';
 import type { ConversationStores } from '../conversationStore';
 import { getTerminalPreferences } from '../terminalPreferences';
 import { TerminalStreamStore } from '@todex/protocol/terminalStream';
+import { terminalViews } from './terminalViewPool';
 import {
   DEFAULT_TERMINAL_COLS,
   DEFAULT_TERMINAL_ROWS,
@@ -84,7 +85,11 @@ export function useTerminalSessions(deps: UseTerminalSessionsDeps) {
 
   useEffect(() => {
     terminalByIdRef.current = terminalById;
-    terminalStreamsRef.current.retain(Object.keys(terminalById));
+    const streams = terminalStreamsRef.current;
+    const ids = Object.keys(terminalById);
+    // Views first: a parked view still follows (and so holds) its stream.
+    terminalViews.retain(new Set(ids.flatMap((id) => streams.peek(id) ?? [])));
+    streams.retain(ids);
   }, [terminalById]);
 
   const terminalBackendId = useCallback((target: TerminalTarget) => (

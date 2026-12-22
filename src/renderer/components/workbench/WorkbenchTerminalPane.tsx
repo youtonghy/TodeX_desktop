@@ -2,7 +2,7 @@ import type { TodeXSession } from '../../session/useTodeXSession';
 import { backendApi, DEFAULT_TERMINAL_COLS, DEFAULT_TERMINAL_ROWS, latencyLabelOf, terminalStatusLabel, type TerminalTarget } from '../../session/helpers';
 import { useT } from '../../i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { patchTerminalActivity } from '../../session/terminalActivity';
+import { patchTerminalActivity, terminalActivity } from '../../session/terminalActivity';
 import { toast } from '@/components/ui/toast-store';
 import { postCompletionNotification } from '../../session/completionNotifications';
 import { XtermTerminal, type XtermTerminalHandlers } from '../XtermTerminal';
@@ -70,7 +70,8 @@ export function TerminalPane({ session, terminalId, isActive, shown, workspaceTa
     autoStartAttempts.current.clear();
     manualStopRef.current = false;
     reconnectAttemptRef.current = 0;
-    liveCwdRef.current = '';
+    // A terminal left running reported its directory before this mount.
+    liveCwdRef.current = terminalActivity(terminalId).cwd;
     if (reconnectTimerRef.current !== null) {
       window.clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = null;
@@ -225,8 +226,8 @@ export function TerminalPane({ session, terminalId, isActive, shown, workspaceTa
   const editingCwdRef = useRef(false);
 
   useEffect(() => {
-    setCwdDraft(workspace?.path || '');
-  }, [workspace?.path]);
+    setCwdDraft(liveCwdRef.current || workspace?.path || '');
+  }, [terminalId, workspace?.path]);
 
   const handleCwdSubmit = (targetPath: string) => {
     const trimmed = targetPath.trim();
@@ -238,10 +239,16 @@ export function TerminalPane({ session, terminalId, isActive, shown, workspaceTa
   const visibleRef = useRef(false);
   visibleRef.current = isActive && shown;
   useEffect(() => {
+    visibleRef.current = isActive && shown;
     if (isActive && shown) patchTerminalActivity(terminalId, { attention: false });
+    // The view keeps reporting after this pane is gone.
+    return () => { visibleRef.current = false; };
   }, [isActive, shown, terminalId]);
   const printingTimerRef = useRef(0);
-  useEffect(() => () => window.clearTimeout(printingTimerRef.current), []);
+  useEffect(() => () => {
+    window.clearTimeout(printingTimerRef.current);
+    patchTerminalActivity(terminalId, { printing: false });
+  }, [terminalId]);
   const lastProgramNoticeRef = useRef(0);
   const notify = useCallback((title: string, body: string) => {
     if (document.hasFocus()) {
@@ -394,7 +401,7 @@ export function TerminalPane({ session, terminalId, isActive, shown, workspaceTa
       <div className="min-h-0 flex-1 overflow-hidden rounded-2xl bg-background-secondary-default">
         <XtermTerminal
           stream={stream}
-          isActive={isActive}
+          isActive={isActive && shown}
           isDisabled={!target || terminal?.status !== 'running'}
           {...terminalHandlers}
         />

@@ -815,6 +815,37 @@ for (const [tab, slug] of Object.entries(SETTINGS_TABS)) {
   });
 }
 
+// Leaving a terminal parks its view instead of destroying it: coming back
+// shows the same instance, which kept its size and took the output meanwhile.
+test('terminal keeps running while another page is shown', async ({ page, openDemo }) => {
+  await openDemo('light');
+  await page.getByRole('button', { name: '打开右侧面板' }).click();
+  await page.getByRole('button', { name: '新建工作台标签' }).click();
+  await page.getByRole('menuitem', { name: '终端' }).click();
+  await expect(page.getByRole('button', { name: '停止终端' })).toBeEnabled();
+  const terminal = page.getByRole('application').locator('.xterm');
+  await expect(terminal).toBeVisible();
+  await settle(page);
+  await terminal.evaluate((element) => { element.dataset.kept = 'yes'; });
+  const before = await page.locator('.xterm-screen').boundingBox();
+
+  const rows = page.getByRole('grid', { name: '对话' }).getByRole('row');
+  await rows.filter({ hasNotText: '重构结账页表单校验' }).first().click();
+  await expect(page.locator('.xterm[data-kept]')).toHaveCount(0);
+  await settle(page);
+  await rows.filter({ hasText: '重构结账页表单校验' }).click();
+  await expect(page.locator('.xterm[data-kept]')).toBeVisible();
+  await settle(page);
+  expect(await page.locator('.xterm-screen').boundingBox()).toEqual(before);
+
+  // Closing the panel must not squeeze the terminal to the closing widths.
+  await page.getByRole('button', { name: '关闭右侧面板' }).click();
+  await page.waitForTimeout(300);
+  await page.getByRole('button', { name: '打开右侧面板' }).click();
+  await settle(page);
+  expect(await page.locator('.xterm-screen').boundingBox()).toEqual(before);
+});
+
 // The terminal font picker lists the installed fixed-pitch families; the
 // Local Font Access API is stubbed so the list does not depend on the host.
 // The tour's later steps, its last card, and the replay from Settings.
