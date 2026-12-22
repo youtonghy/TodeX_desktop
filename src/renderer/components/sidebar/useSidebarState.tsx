@@ -21,7 +21,7 @@ import { awaitedBackgroundTasks, type ConversationRuntime } from '@todex/protoco
 import { nestSideChats } from '../../session/sidebarSideChats';
 import { searchConversations } from '../../session/conversationSearch';
 import { toast } from '@/components/ui/toast-store';
-import { sidebarAgentCalls } from '../../session/sidebarAgentCalls';
+import { hasActiveAgentCalls, sidebarAgentCalls } from '../../session/sidebarAgentCalls';
 import type { Props } from '../AppSidebar';
 
 export function useSidebarState(props: Props) {
@@ -305,12 +305,26 @@ export function useSidebarState(props: Props) {
     return map;
   }, sameRecordValues);
   // Conversations whose turn ended while the agent still waits on background
-  // tasks: they keep reading as working until it reports back.
-  const backgroundWaits = useRuntimeSelector(session.stores, (runtimes) => {
+  // tasks or active child agent calls: they keep reading as working until
+  // those finish and report back.
+  const runtimeBackgroundWaits = useRuntimeSelector(session.stores, (runtimes) => {
     const map: Record<string, boolean> = {};
     for (const [id, runtime] of Object.entries(runtimes)) if (awaitedBackgroundTasks(runtime.backgroundTasks).length > 0) map[id] = true;
     return map;
   }, sameRecordValues);
+  const backgroundWaits = useMemo(() => {
+    const map: Record<string, boolean> = { ...runtimeBackgroundWaits };
+    for (const conversation of session.conversations) {
+      if (map[conversation.id]) continue;
+      if (hasActiveAgentCalls({
+        live: session.agentCallsByConversation[conversation.id],
+        children: conversation.v2ConversationId ? session.agentCallChildren.get(conversation.v2ConversationId) : undefined,
+      })) {
+        map[conversation.id] = true;
+      }
+    }
+    return map;
+  }, [runtimeBackgroundWaits, session.conversations, session.agentCallsByConversation, session.agentCallChildren]);
   const statusSession = useMemo(
     () => ({ activeConversationId: session.activeConversationId, turnIds: session.turnIds, backgroundWaits, readSyncBackends: session.readSyncBackends }),
     [session.activeConversationId, session.turnIds, backgroundWaits, session.readSyncBackends],

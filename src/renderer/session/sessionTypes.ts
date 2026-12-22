@@ -232,6 +232,8 @@ export type ArrangePanelSession = ArrangeDetailSession & PanelBackendSession & P
 export type HomePanelSession = Pick<
   TodeXSession,
   | 'activeConversationId'
+  | 'agentCallChildren'
+  | 'agentCallsByConversation'
   | 'conversations'
   | 'pendingRequests'
   | 'readSyncBackends'

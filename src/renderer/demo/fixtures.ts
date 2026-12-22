@@ -476,6 +476,45 @@ if (typeof location !== 'undefined' && new URLSearchParams(location.search).get(
   }));
 }
 
+// `?agent-calls=waiting`: a parent conversation whose turn handed off work to
+// a background child agent (`agent_run` with `background: true`); while the
+// child still runs, the parent stays visibly working and waiting on its reply.
+if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('agent-calls') === 'waiting') {
+  const parentId = '9f8e7d6c-5b4a-4321-9876-543210fedcba';
+  const childId = '1a2b3c4d-5e6f-4789-abcd-ef0123456789';
+  const childTurnId = `${childId}-turn-1`;
+  const task = '检查 src/checkout 下的表单校验并补齐遗漏的边界回归测试。';
+  demoJournals.push(journal(parentId, lumenWeb, 'claude-code', '后台委派子 Agent 检查', NOW - 2 * MINUTE, (j) => {
+    j.user('先把主流程接线改好，再让代码审查在后台把结账页校验查一遍。')
+      .tool('Edit', { file_path: 'src/checkout/state.ts' }, 'The file src/checkout/state.ts has been updated.')
+      .tool('mcp__todex_agents__agent_run', { preset: '代码审查', agent: 'codex', text: task, background: true },
+        JSON.stringify({ conversationId: childId, turnId: childTurnId, status: 'running', output: '', error: null, background: true }))
+      .event('agent.call.started', {
+        childConversationId: childId,
+        childTurnId,
+        agent: 'codex',
+        model: 'gpt-5.5-codex',
+        reasoningEffort: 'high',
+        text: task,
+        title: 'Agent call · Codex',
+        presetId: 'ap-reviewer',
+        presetName: '代码审查',
+        background: true,
+        status: 'running',
+        startedAt: iso(NOW - 45 * 1000),
+      })
+      .answer('主流程接线已更新完成。已将结账页表单校验与边界回归自检交由 `@agent:代码审查` 在后台执行，完成后会自动通知并继续联调。', { model: 'sonnet', input: 24_000, output: 1_800, cacheRead: 42_000, cacheWrite: 3_200 });
+  }));
+  const childJournal = journal(childId, lumenWeb, 'codex', 'Agent call · Codex', NOW - 45 * 1000, (j) => {
+    j.user(task)
+      .tool('shell', { command: 'rg -n "validate" src/checkout' }, 'src/checkout/schema.ts:12: validate(email)');
+  });
+  childJournal.manifest.parentConversationId = parentId;
+  childJournal.manifest.agentPreset = { id: 'ap-reviewer', name: '代码审查' };
+  childJournal.manifest.status = 'running';
+  demoJournals.push(childJournal);
+}
+
 /** Two turns of end-to-end encrypted history appended to `target`: one this
  * device holds no key for, and one whose content failed its integrity check
  * (the envelopes the decryptor leaves, `detailLocked` / `detailCorrupt`). */

@@ -10,7 +10,8 @@ import { piExtensionPlainText } from '../../components/piExtensionPresentation';
 import { toast } from '../../components/ui/toast-store';
 import { canApplyPluginDraft } from '../piExtensionEffects';
 import { canonicalConversationEventType, type ConversationEvent, type ConversationTurnsPage } from '@todex/protocol/v2';
-import { type ConversationRuntime, parseFollowUpQueue } from '@todex/protocol/conversationRuntime';
+import { awaitedBackgroundTasks, type ConversationRuntime, parseFollowUpQueue } from '@todex/protocol/conversationRuntime';
+import { isActiveAgentCallStatus } from '@todex/protocol/agentCalling';
 import { claudeRegionError } from '../claudeRegion';
 import { type EarlierHistoryResult, isConversationRuntimeBusy } from '../conversationRecovery';
 import { mergeTurnOutline, newestLabeledTurn, newestUnlabeledTurn, type TurnOutline } from '@todex/protocol/turnOutline';
@@ -382,7 +383,9 @@ export function useConversationRecoveryCoordinator({ core, persistence, catalog 
           settledV2TurnsRef.current.set(settledKey, regionBlock ? 'turn.failed.region' : type);
           if (settledV2TurnsRef.current.size > 2000) settledV2TurnsRef.current.delete(settledV2TurnsRef.current.keys().next().value!);
         }
-        if (type === 'turn.completed' && firstSettle && !replayed) {
+        const waitingForBackgroundWork = awaitedBackgroundTasks(state.backgroundTasks).length > 0
+          || state.agentCalls.some((call) => isActiveAgentCallStatus(call.status));
+        if (type === 'turn.completed' && firstSettle && !replayed && !waitingForBackgroundWork) {
           notifyTurnCompletedRef.current(localId, state, turnId);
         }
         // A daemon that holds the queue handles rate limits itself — for every

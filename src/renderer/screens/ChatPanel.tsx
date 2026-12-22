@@ -1,4 +1,4 @@
-import { AttachmentDropOverlay, BackgroundTasksStatus, chatRenderItemKey, ChatTimelineItem, clipboardFiles, ContextUsageIndicator, formatScheduleChip, isImeCompositionKey, NO_AGENT_CALLS, NO_SUBAGENT_RUNS, OPTION_ICON, permissionModeIcon, permissionModeLabel, type Props, RowRenderError } from '../components/chat/ChatTimelineParts';
+import { AttachmentDropOverlay, BackgroundTasksStatus, chatRenderItemKey, ChatTimelineItem, clipboardFiles, ContextUsageIndicator, formatScheduleChip, isImeCompositionKey, NO_AGENT_CALLS, NO_SUBAGENT_RUNS, OPTION_ICON, permissionModeIcon, permissionModeLabel, type Props, RowRenderError, WaitingAgentCallsStatus } from '../components/chat/ChatTimelineParts';
 import { EmptyState } from '@/components/ui/empty-state';
 import { IconArrowDownDoubleLine, IconArrowUpLine, IconAttachment2, IconChat3Line, IconCloseLine, IconCodeSSlashLine, IconListCheck2, IconRouteLine, IconShieldLine, IconSparkling2Line, IconSpyLine, IconStopFill, IconTimerLine } from '@/components/foundations/icons/icons';
 import { AgentModelNameContext, ReferenceComposer } from '../components/ReferenceComposer';
@@ -22,6 +22,7 @@ import { ConversationGoalBar } from '../components/ConversationGoal';
 import { ConversationPlanBar } from '../components/ConversationPlan';
 import { ConversationScheduleBar } from '../components/ConversationSchedule';
 import { NoticeToast } from '../components/NoticeToast';
+import { toast } from '@/components/ui/toast-store';
 import { ConversationControls } from '../components/ConversationControls';
 import { ComposerLoader } from '@/components/application/composer-loader/composer-loader';
 import { Tooltip, TooltipTrigger } from '@/components/base/tooltip/tooltip';
@@ -91,6 +92,8 @@ export function ChatPanel(props: Props) {
     setSendWheel,
     side,
     sideQuoteTarget,
+    stoppingWaitingSubagents,
+    setStoppingWaitingSubagents,
     subagentRowKeys,
     subagentRuns,
     t,
@@ -126,6 +129,7 @@ export function ChatPanel(props: Props) {
     canOpenSendWheel,
     canSend,
     canStopBackgroundTasks,
+    canStopWaitingSubagents,
     canSwitchAgent,
     commandCatalog,
     compaction,
@@ -177,7 +181,25 @@ export function ChatPanel(props: Props) {
     supportedReasoningEfforts,
     thinking,
     tokenStates,
+    waitingAgentCalls,
+    waitingReplyId,
   } = buildChatComposerProps(props, { ...state, conversation, workspace });
+
+  const stopWaitingWork = async () => {
+    setStoppingWaitingSubagents(true);
+    try {
+      const ops: Promise<unknown>[] = waitingAgentCalls.map((call) =>
+        session.stopAgentCall(conversation.id, call.childConversationId, call.childTurnId)
+          .catch((error: unknown) => {
+            toast.danger(t('agentCalls.stopFailed'), { description: error instanceof Error ? error.message : undefined });
+          }),
+      );
+      if (canStopBackgroundTasks) ops.push(session.stopBackgroundTasks(conversation.id));
+      await Promise.all(ops);
+    } finally {
+      setStoppingWaitingSubagents(false);
+    }
+  };
 
   return (
     <AgentModelNameContext value={agentModelName}>
@@ -279,6 +301,7 @@ export function ChatPanel(props: Props) {
               isLatestReply={item.type === 'entry' && item.entry.id === latestReplyId}
               checkpointed={item.type === 'entry' && Boolean(item.entry.turnId) && checkpointTurnIds.has(item.entry.turnId!)}
               isPendingReply={item.type === 'entry' && item.entry.id === pendingReplyId}
+              hideReplyActions={item.type === 'entry' && item.entry.id === waitingReplyId}
               markdownComponents={markdownComponents}
               onHydrateGroup={session.hydrateProcessGroup}
               onApprove={session.sendApprovalResponse}
@@ -292,7 +315,14 @@ export function ChatPanel(props: Props) {
             </ErrorBoundary>
           ))}
           {showTrailingStatus ? (
-            backgroundTaskCount > 0 ? <BackgroundTasksStatus tasks={backgroundTasks} items={items} /> : (
+            backgroundTaskCount > 0 || waitingAgentCalls.length > 0 ? (
+              <>
+                {waitingAgentCalls.length > 0 ? (
+                  <WaitingAgentCallsStatus calls={waitingAgentCalls} conversationId={conversation.id} session={session} />
+                ) : null}
+                {backgroundTaskCount > 0 ? <BackgroundTasksStatus tasks={backgroundTasks} items={items} /> : null}
+              </>
+            ) : (
               <AgentThinking variant="wave" showTimer={false} label={t('chat.working')} className="min-h-7 py-1" />
             )
           ) : null}
@@ -485,8 +515,8 @@ export function ChatPanel(props: Props) {
             onStop={() => session.stopThinking(conversation.id)}
           >
             {/* Lit while the agent still works, including after its turn ended
-                while it only waits on background tasks to report back. */}
-            <ComposerLoader active={(thinking || backgroundTaskCount > 0) && !readOnly} radius={24}>
+                while it waits on background tasks or child agents to report back. */}
+            <ComposerLoader active={(thinking || backgroundTaskCount > 0 || waitingAgentCalls.length > 0) && !readOnly} radius={24}>
               <div
                 data-dragging={isDraggingAttachment || undefined}
                 onDragStart={() => { internalDragRef.current = true; }}
@@ -719,16 +749,21 @@ export function ChatPanel(props: Props) {
                         </Focusable>
                         <Tooltip placement="top">{t('chat.stop')}</Tooltip>
                       </TooltipTrigger>
-                    ) : canStopBackgroundTasks ? (
+                    ) : canStopWaitingSubagents || canStopBackgroundTasks ? (
                       <TooltipTrigger delay={200}>
                         <Focusable>
-                          <ComposerRoundButton aria-label={t('chat.stopBackground')}
-                            disabled={session.stoppingBackgroundTasks[conversation.id] === true}
-                            onClick={() => { void session.stopBackgroundTasks(conversation.id); }}>
+                          <ComposerRoundButton
+                            aria-label={t(canStopWaitingSubagents ? 'chat.stopWaitingSubagents' : 'chat.stopBackground')}
+                            disabled={stoppingWaitingSubagents || session.stoppingBackgroundTasks[conversation.id] === true}
+                            onClick={() => {
+                              if (canStopWaitingSubagents) void stopWaitingWork();
+                              else void session.stopBackgroundTasks(conversation.id);
+                            }}
+                          >
                             <IconStopFill aria-hidden className="size-4" />
                           </ComposerRoundButton>
                         </Focusable>
-                        <Tooltip placement="top">{t('chat.stopBackground')}</Tooltip>
+                        <Tooltip placement="top">{t(canStopWaitingSubagents ? 'chat.stopWaitingSubagents' : 'chat.stopBackground')}</Tooltip>
                       </TooltipTrigger>
                     ) : null}
                     {sendMode ? (

@@ -241,9 +241,9 @@ export function useConversationActions({ core, recovery, transport }: UseConvers
    * that child turn on the parent's backend without opening the child's
    * chat. The parent agent learns from its call result that the user stopped
    * it. Resolves `false` when the turn had already ended. */
-  const stopAgentCall = useCallback(async (parentConversationId: string, childConversationId: string, childTurnId: string) => {
+  const stopAgentCall = useCallback(async (parentConversationId: string, childConversationId: string, childTurnId?: string) => {
     const result = await sendProtocolCommand(
-      buildConversationCancelMessage(childConversationId, childTurnId),
+      buildConversationCancelMessage(childConversationId, childTurnId || undefined),
       undefined,
       backendIdForConversation(parentConversationId),
     );

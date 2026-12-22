@@ -1457,24 +1457,55 @@ test('agent calls: a row opens the child in a side chat', async ({ page, openDem
 });
 
 // A background call (`background: true`) returns at once and the turn ends;
-// when the called agent is done, TodeX's notice wakes the agent, shown as
-// one quiet line whose name opens the called conversation, not as a user
-// message.
+// while the called agent runs, the parent stays visibly working and waiting on
+// its reply; when it finishes, TodeX's notice wakes the agent.
 test('agent calls: a background call wakes the agent', async ({ page, openDemo }) => {
   await openDemo('light');
   await page.getByRole('textbox', { name: '消息输入' }).fill('调用 Codex 在后台检查结账表单');
   await page.keyboard.press('Enter');
   await expect(page.getByText('已让 Codex 在后台检查表单校验', { exact: false })).toBeVisible({ timeout: 15_000 });
+  // During the handoff window, the parent shows it is waiting on Codex.
+  await expect(page.getByRole('button', { name: /正在等待 Codex.*回应/ })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('button', { name: '停止等待中的子 Agent' })).toBeVisible();
   const notice = page.getByRole('note').filter({ hasText: '后台 Agent 调用已完成' });
   await expect(notice).toBeVisible({ timeout: 15_000 });
   await expect(notice.getByRole('button', { name: 'Agent call · Codex' })).toBeVisible();
   await expect(page.getByText('Codex 的后台检查已完成：', { exact: false })).toBeVisible({ timeout: 15_000 });
+  // Once settled, the waiting status and stop button clear.
+  await expect(page.getByRole('button', { name: /正在等待 Codex.*回应/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '停止等待中的子 Agent' })).toHaveCount(0);
   // The notice text is for the agent, never shown as the user's message.
   await expect(page.getByText('[TodeX] A background agent call', { exact: false })).toHaveCount(0);
   await page.mouse.move(0, 0);
   await settle(page);
   await expect(page).toHaveScreenshot('agent-calls-background-wake-light.png', { mask: volatile(page) });
 });
+
+for (const theme of ['light', 'dark'] as Theme[]) {
+  test(`agent calls: waiting on a background subagent (${theme})`, async ({ page, openDemo }) => {
+    await openDemo(theme, 'agent-calls=waiting');
+    // Even before opening the parent conversation, the sidebar marks it working.
+    const parentRow = page.getByRole('row', { name: /后台委派子 Agent 检查/ });
+    await expect(parentRow.getByLabel('正在工作')).toBeVisible();
+    await parentRow.click();
+    const waiting = page.getByRole('button', { name: /正在等待 代码审查 回应/ });
+    await expect(waiting).toBeVisible();
+    await expect(page.getByRole('button', { name: '停止等待中的子 Agent' })).toBeVisible();
+    // Finished-reply actions stay hidden on the handoff message while waiting.
+    await expect(page.getByRole('button', { name: '复制回复' })).toHaveCount(0);
+    // The composer glow stays lit while waiting on the child agent.
+    await expect.poll(() => page.locator('.bui-composer-loader-rect').first()
+      .evaluate(rect => getComputedStyle(rect.closest('svg')!.parentElement!).opacity)).toBe('1');
+    // Expanding reveals the waiting child agent, task summary and controls.
+    await waiting.click();
+    await expect(page.getByRole('button', { name: '查看子对话' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '停止这个 Agent' })).toBeVisible();
+    await page.mouse.move(0, 0);
+    await settle(page);
+    const elapsed = waiting.locator('.tabular-nums');
+    await expect(page).toHaveScreenshot(`agent-calls-waiting-${theme}.png`, { mask: [...volatile(page), elapsed] });
+  });
+}
 
 // A running call can be stopped on its own, from its tool row in the chat
 // or its row in the Agent calls tab, without stopping the calling agent:
@@ -1484,7 +1515,7 @@ test('agent calls: the user stops one running call', async ({ page, openDemo }) 
   await page.getByRole('textbox', { name: '消息输入' }).fill('调用代码审查预设检查结账表单');
   await page.keyboard.press('Enter');
   // Unfold the turn's steps to show the call's tool row.
-  await page.getByRole('button', { name: /委派代理|运行 1 个代理/ }).click();
+  await page.getByRole('button', { name: /委派代理|正在等待|运行 1 个代理/ }).click();
   const stop = page.getByRole('button', { name: '停止这个 Agent' });
   // One on the tool row, one in the Agent calls tab.
   await expect(stop).toHaveCount(2);

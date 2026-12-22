@@ -20,6 +20,7 @@ import { sameRecordValues, useConversationSummariesSelector, useRuntimeSelector 
 import { readCachedProviderQuotas, writeCachedProviderQuotas } from '../session/providerQuotaCache';
 import { backendApi, getConversationStatus, isListedConversation, isPrivateConversation, workspaceDisplayName, type ConversationRecord, type TimelineEntry, type UsageRecord } from '../session/helpers';
 import { HOME_COLUMNS, HOME_MIN_HEIGHT, isHomeWidgetId, resetHomeLayout, setHomeLayout, useHomeLayout, type HomeWidgetId, type HomeWidgetLayout } from '../session/homeLayout';
+import { hasActiveAgentCalls } from '../session/sidebarAgentCalls';
 import { quotaLimits } from '../session/quota';
 import type { HomePanelSession } from '../session/sessionTypes';
 import { getLocale, useT } from '../i18n';
@@ -199,11 +200,24 @@ export function HomePanel({ session, onOpenConversation }: Props) {
     return map;
   }, (left, right) => sameRecordValues(left, right, (a, b) => a.latestIncomingAt === b.latestIncomingAt
     && a.latest?.id === b.latest?.id && a.latest?.at === b.latest?.at && a.latest?.marker === b.latest?.marker && a.latest?.title === b.latest?.title));
-  const backgroundWaits = useRuntimeSelector(session.stores, (runtimes) => {
+  const runtimeBackgroundWaits = useRuntimeSelector(session.stores, (runtimes) => {
     const map: Record<string, boolean> = {};
     for (const [id, runtime] of Object.entries(runtimes)) if (awaitedBackgroundTasks(runtime.backgroundTasks).length > 0) map[id] = true;
     return map;
   }, sameRecordValues);
+  const backgroundWaits = useMemo(() => {
+    const map: Record<string, boolean> = { ...runtimeBackgroundWaits };
+    for (const conversation of session.conversations) {
+      if (map[conversation.id]) continue;
+      if (hasActiveAgentCalls({
+        live: session.agentCallsByConversation[conversation.id],
+        children: conversation.v2ConversationId ? session.agentCallChildren.get(conversation.v2ConversationId) : undefined,
+      })) {
+        map[conversation.id] = true;
+      }
+    }
+    return map;
+  }, [runtimeBackgroundWaits, session.conversations, session.agentCallsByConversation, session.agentCallChildren]);
 
   const conversations = useMemo(
     () => session.conversations.filter((conversation) => !conversation.archived && isListedConversation(conversation) && !isPrivateConversation(conversation)),

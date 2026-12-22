@@ -28,7 +28,10 @@ import { RollbackDialog } from './RollbackDialog';
 import { ConversationPermissionActions, TurnUsageSummary } from '../ConversationRunStatus';
 import { motion, useReducedMotion } from 'motion/react';
 import { Markdown, type MarkdownComponents } from '@/components/ui/markdown';
-import { AGENT_CALL_STATUS_LABELS } from '../../screens/agentCallStatus';
+import { AGENT_CALL_DOT_CLASS, AGENT_CALL_STATUS_LABELS } from '../../screens/agentCallStatus';
+import { AgentAvatar } from '@/components/application/agent-avatar/agent-avatar';
+import { presetAvatar } from '../../session/agentPresetAvatar';
+import type { WaitingAgentCall } from '../../session/sidebarAgentCalls';
 import { LinkButton } from '@/components/base/buttons/link-button';
 import { IconAction } from '@/components/ui/icon-action';
 import { isThinkingProgressEntry } from '@todex/protocol/mobileParity';
@@ -478,8 +481,13 @@ export function BackgroundTasksStatus({ tasks, items }: { tasks: readonly Backgr
     }
     return found;
   }, [tasks, items]);
+  const allSubagents = tasks.length > 0 && tasks.every((task) => task.taskType?.includes('agent'));
   return (
-    <ProcessDisclosure running icon={IconTimerLine} title={t('chat.waitingBackground', { count: tasks.length })}>
+    <ProcessDisclosure
+      running
+      icon={allSubagents ? AgentThinkingIndicator : IconTimerLine}
+      title={t(allSubagents ? 'chat.waitingBackgroundSubagents' : 'chat.waitingBackground', { count: tasks.length })}
+    >
       <ProcessSteps>
         {tasks.map((task, index) => {
           const launcher = task.toolUseId ? launchers.get(task.toolUseId) : undefined;
@@ -514,6 +522,120 @@ export function BackgroundTasksStatus({ tasks, items }: { tasks: readonly Backgr
   );
 }
 
+function waitingAgentCallName(
+  call: Pick<WaitingAgentCall, 'presetName' | 'agent' | 'title'>,
+  providers: TodeXSession['v2Providers'],
+): string {
+  if (call.presetName) return call.presetName;
+  if (call.agent) {
+    const descriptor = providers.find((item) => item.id === call.agent);
+    return descriptor?.displayName || providerDisplayName(call.agent as ProviderKind, call.agent);
+  }
+  return call.title || t('agentCalls.unknownAgent');
+}
+
+function WaitingAgentCallStopButton({ session, conversationId, call }: {
+  session: TodeXSession;
+  conversationId: string;
+  call: WaitingAgentCall;
+}) {
+  const t = useT();
+  const [stopping, setStopping] = useState(false);
+  return (
+    <IconAction
+      icon={IconStopCircleLine}
+      size="xs"
+      aria-label={t('agentCalls.stop')}
+      tooltip
+      tooltipPlacement="top"
+      disabled={stopping}
+      onClick={() => {
+        setStopping(true);
+        session.stopAgentCall(conversationId, call.childConversationId, call.childTurnId).catch((error: unknown) => {
+          setStopping(false);
+          toast.danger(t('agentCalls.stopFailed'), { description: error instanceof Error ? error.message : undefined });
+        });
+      }}
+    />
+  );
+}
+
+/** Trailing working status while the parent conversation waits on one or more
+ * active child agent calls after its own turn handed off to them. */
+export function WaitingAgentCallsStatus({ calls, conversationId, session }: {
+  calls: readonly WaitingAgentCall[];
+  conversationId: string;
+  session: TodeXSession;
+}) {
+  const t = useT();
+  const conversation = session.conversations.find((item) => item.id === conversationId);
+  const providers = session.v2ProvidersByBackend[conversation?.backendConnectionId ?? session.activeBackendConnectionId] ?? session.v2Providers;
+  const single = calls.length === 1 ? calls[0] : undefined;
+  const singleName = single ? waitingAgentCallName(single, providers) : '';
+  const singleStartedMs = single?.startedAt ? Date.parse(single.startedAt) : NaN;
+  const title = single
+    ? t(single.status === 'waiting_permission' ? 'chat.waitingSubagentApproval' : 'chat.waitingSubagent', { name: singleName })
+    : t('chat.waitingSubagents', { count: calls.length });
+  const open = (call: WaitingAgentCall) => {
+    session.openAgentCallConversation(conversationId, call.childConversationId, call.title)
+      .catch((error: unknown) => toast.danger(t('agentCalls.openFailed'), { description: error instanceof Error ? error.message : undefined }));
+  };
+  return (
+    <ProcessDisclosure
+      running
+      icon={AgentThinkingIndicator}
+      title={title}
+      meta={Number.isFinite(singleStartedMs) ? <ToolElapsed startedAt={singleStartedMs} endedAt={undefined} running /> : undefined}
+    >
+      <ProcessSteps>
+        {calls.map((call, index) => {
+          const name = waitingAgentCallName(call, providers);
+          const preset = call.presetId ? session.agentPresetsById[call.presetId] : undefined;
+          const startedAt = call.startedAt ? new Date(call.startedAt) : null;
+          const startedLabel = startedAt && !Number.isNaN(startedAt.getTime())
+            ? t('chat.backgroundTaskStartedAt', { time: startedAt.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit' }) })
+            : '';
+          const dot = AGENT_CALL_DOT_CLASS[call.status];
+          return (
+            <ProcessStep key={call.childConversationId} last={index === calls.length - 1}>
+              <div className="flex min-w-0 items-start gap-2 py-1">
+                <span className="relative mt-0.5 flex size-5 shrink-0 items-center justify-center">
+                  {preset ? (
+                    <AgentAvatar config={presetAvatar(preset)} size={20} paused={false} label={name} />
+                  ) : call.agent ? (
+                    <ProviderIcon provider={call.agent} className="size-4 text-foreground-icon-secondary" colored />
+                  ) : (
+                    <IconRobot2Line aria-hidden className="size-4 text-foreground-icon-secondary" />
+                  )}
+                  {dot ? <span className={cx('absolute -end-0.5 -bottom-0.5 size-1.5 rounded-full', dot)} /> : null}
+                </span>
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="truncate text-body-medium text-text-primary">{name}</span>
+                    <span className={cx('shrink-0 text-caption-1-regular', call.status === 'waiting_permission' ? 'text-status-yellow-text' : 'text-text-tertiary')}>
+                      {t(AGENT_CALL_STATUS_LABELS[call.status])}
+                    </span>
+                    {startedLabel ? <span className="shrink-0 text-caption-1-regular text-text-tertiary">{startedLabel}</span> : null}
+                  </div>
+                  {call.task ? (
+                    <p className="line-clamp-2 text-caption-1-regular text-text-tertiary wrap-anywhere">{call.task}</p>
+                  ) : null}
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <LinkButton size="xs" variant="secondary" onClick={() => open(call)}>
+                    {t('chat.openSubagentConversation')}
+                  </LinkButton>
+                  <WaitingAgentCallStopButton session={session} conversationId={conversationId} call={call} />
+                </div>
+              </div>
+            </ProcessStep>
+          );
+        })}
+      </ProcessSteps>
+    </ProcessDisclosure>
+  );
+}
+
 export function permissionModeLabel(mode: PermissionMode): string {
   switch (mode) {
     case 'ask': return t('chat.permissionAsk');
@@ -538,7 +660,12 @@ export function permissionModeIcon(mode: PermissionMode): ReactNode {
 
 // Localized progressGroupLabel from @todex/protocol/mobileParity, naming the
 // running call and, once done, what the run did.
-function progressGroupLabel(entries: readonly TimelineEntry[], active: boolean, pendingCount = 0): string {
+function progressGroupLabel(
+  entries: readonly TimelineEntry[],
+  active: boolean,
+  pendingCount = 0,
+  agentCalls: readonly AgentCallSession[] = NO_AGENT_CALLS,
+): string {
   if (pendingCount > 0) return t('chat.pendingApproval');
   if (!active) return finishedGroupLabel(entries);
   const latest = entries[entries.length - 1];
@@ -546,7 +673,20 @@ function progressGroupLabel(entries: readonly TimelineEntry[], active: boolean, 
   if (latest?.subagentId) return t(ACTION_RUNNING_KEYS.agent);
   if (latest?.category === 'reasoning') return t('chat.thinking');
   if (latest && isChatToolEntry(latest) && !latest.detailStub) {
-    return runningActionLabel(toolCardPresentation(latest, true)) ?? t('chat.executing');
+    const tool = toolCardPresentation(latest, true);
+    if (tool.action === 'agent') {
+      const match = agentCallForTool(tool.name, tool.argsText, agentCalls);
+      const targetName = match
+        ? match.call.presetName
+          || (match.call.agent ? providerDisplayName(match.call.agent as ProviderKind, match.call.agent) : '')
+          || match.call.title
+          || ''
+        : agentCallingToolPreset(tool.argsText);
+      if (targetName) {
+        return t(match?.turn.status === 'waiting_permission' ? 'chat.waitingSubagentApproval' : 'chat.waitingSubagent', { name: targetName });
+      }
+    }
+    return runningActionLabel(tool) ?? t('chat.executing');
   }
   if (latest?.category === 'tool' || latest?.category === 'approval') return t('chat.executing');
   return t('chat.working');
@@ -820,6 +960,8 @@ type ChatTimelineItemProps = {
   /** The row is the conversation's latest reply. */
   isLatestReply: boolean;
   isPendingReply: boolean;
+  /** Hides finished-reply actions while the parent waits on background subagents. */
+  hideReplyActions?: boolean;
   markdownComponents: MarkdownComponents;
   onHydrateGroup: TodeXSession['hydrateProcessGroup'];
   onApprove: TodeXSession['sendApprovalResponse'];
@@ -988,6 +1130,7 @@ export const ChatTimelineItem = memo(function ChatTimelineItem({
   isActionable,
   isLatestReply,
   isPendingReply,
+  hideReplyActions = false,
   markdownComponents,
   onHydrateGroup,
   onApprove,
@@ -1062,7 +1205,11 @@ export const ChatTimelineItem = memo(function ChatTimelineItem({
           </div>
         );
       }
-      const tool = toolCardPresentation(entry, isStreamingGroup, launchesBackgroundTask(entry, backgroundToolIds));
+      const baseTool = toolCardPresentation(entry, isStreamingGroup, launchesBackgroundTask(entry, backgroundToolIds));
+      const callMatch = agentCalls.length ? agentCallForTool(baseTool.name, baseTool.argsText, agentCalls) : null;
+      const tool = callMatch && isActiveAgentCallStatus(callMatch.turn.status) && baseTool.state !== 'failed'
+        ? { ...baseTool, state: 'running' as const }
+        : baseTool;
       const step = toolStepTitle(tool);
       const callParts = agentCallRowParts(tool, agentCalls, conversationId, session, t('agentCalls.stoppedByUser'));
       return (
@@ -1084,7 +1231,7 @@ export const ChatTimelineItem = memo(function ChatTimelineItem({
           // The agent at work animates the header; a finished run, or one
           // waiting on the user's approval, rests on the list glyph.
           icon={isStreamingGroup && groupPendingCount === 0 ? AgentThinkingIndicator : IconListCheck3}
-          title={progressGroupLabel(item.entries, isStreamingGroup, groupPendingCount)}
+          title={progressGroupLabel(item.entries, isStreamingGroup, groupPendingCount, agentCalls)}
           running={isStreamingGroup}
           meta={foldedElapsed}
           expanded={groupExpanded}
@@ -1193,7 +1340,11 @@ export const ChatTimelineItem = memo(function ChatTimelineItem({
     );
   }
   if (isChatToolEntry(entry)) {
-    const tool = toolCardPresentation(entry, thinking, launchesBackgroundTask(entry, backgroundToolIds));
+    const baseTool = toolCardPresentation(entry, thinking, launchesBackgroundTask(entry, backgroundToolIds));
+    const callMatch = agentCalls.length ? agentCallForTool(baseTool.name, baseTool.argsText, agentCalls) : null;
+    const tool = callMatch && isActiveAgentCallStatus(callMatch.turn.status) && baseTool.state !== 'failed'
+      ? { ...baseTool, state: 'running' as const }
+      : baseTool;
     const step = toolStepTitle(tool);
     const callParts = agentCallRowParts(tool, agentCalls, conversationId, session, t('agentCalls.stoppedByUser'));
     return (
@@ -1241,7 +1392,7 @@ export const ChatTimelineItem = memo(function ChatTimelineItem({
           {entry.subtitle}
         </Markdown>
       )}
-      {entry.kind === 'incoming' && isActionable && !isPendingReply
+      {entry.kind === 'incoming' && isActionable && !isPendingReply && !hideReplyActions
         ? <AgentMessageActions conversationId={conversationId} entry={entry} latest={isLatestReply} checkpointed={checkpointed} session={session} />
         : null}
       {request ? (
@@ -1267,6 +1418,7 @@ export const ChatTimelineItem = memo(function ChatTimelineItem({
   && prev.isActionable === next.isActionable
   && prev.isLatestReply === next.isLatestReply
   && prev.isPendingReply === next.isPendingReply
+  && prev.hideReplyActions === next.hideReplyActions
   && prev.markdownComponents === next.markdownComponents
   && prev.onHydrateGroup === next.onHydrateGroup
   && prev.onApprove === next.onApprove

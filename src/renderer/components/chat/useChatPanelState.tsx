@@ -19,6 +19,7 @@ import { buildChatRenderItems, isChatTimelineEntry, latestIncomingEntryIds, sort
 import type { ChatTurn } from './TurnNavigator';
 import { outlineTurns } from '@todex/protocol/turnOutline';
 import { awaitedBackgroundTasks } from '@todex/protocol/conversationRuntime';
+import { activeAgentCallsForConversation } from '../../session/sidebarAgentCalls';
 import { selectionInside } from '../../lib/selection';
 import { type ChatQuote, focusSideChat, useFocusedSideChat } from '../../screens/focusedSideChat';
 import { externalHref, type MarkdownComponents } from '@/components/ui/markdown';
@@ -281,8 +282,20 @@ export function useChatPanelState(props: Props) {
   // Background tasks the agent still waits on; the calls that launched them
   // read as running.
   const runtimeBackgroundTasks = conversationRuntime?.backgroundTasks;
-  // Agent calls give their tool rows a stop button.
+  // Agent calls give their tool rows a stop button, and active ones keep the
+  // parent conversation visibly waiting after its turn hands off to them.
   const agentCalls = conversationRuntime?.agentCalls ?? NO_AGENT_CALLS;
+  const agentCallChildren = conversation?.v2ConversationId
+    ? session.agentCallChildren.get(conversation.v2ConversationId)
+    : undefined;
+  const activeAgentCalls = useMemo(
+    () => activeAgentCallsForConversation({ live: agentCalls, children: agentCallChildren }),
+    [agentCalls, agentCallChildren],
+  );
+  const [stoppingWaitingSubagents, setStoppingWaitingSubagents] = useState(false);
+  useEffect(() => {
+    setStoppingWaitingSubagents(false);
+  }, [conversation?.id, activeAgentCalls.length]);
   // Subagent runs name the subagent rows folded into a trace.
   const subagentRuns = conversationRuntime?.subagents ?? NO_SUBAGENT_RUNS;
   const backgroundTasks = useMemo(() => awaitedBackgroundTasks(runtimeBackgroundTasks ?? []), [runtimeBackgroundTasks]);
@@ -546,6 +559,7 @@ export function useChatPanelState(props: Props) {
 
   return {
     actionableIncoming,
+    activeAgentCalls,
     activeTurnId,
     addQuoteRef,
     agentCallRowKeys,
@@ -618,6 +632,8 @@ export function useChatPanelState(props: Props) {
     side,
     sideQuoteTarget,
     sshHosts,
+    stoppingWaitingSubagents,
+    setStoppingWaitingSubagents,
     subagentRowKeys,
     subagentRuns,
     t,

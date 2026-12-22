@@ -31,6 +31,7 @@ export function buildChatComposerProps(
 ) {
   const { session } = props;
   const {
+    activeAgentCalls,
     addQuoteRef,
     agentPresets,
     backgroundTasks,
@@ -230,28 +231,39 @@ export function buildChatComposerProps(
   const compaction = session.compactionByConversation[conversation.id];
   const latestProcessGroupId = activeChatProcessId(items, runtime?.activeTurnId || session.turnIds[conversation.id]);
   // The agent has stopped answering and only waits on provider background
-  // tasks (e.g. a CI watcher), within its turn or after it completed.
+  // tasks (e.g. a CI watcher) or background child agents, within its turn or
+  // after it completed.
   const backgroundTaskCount = backgroundTasks.length;
+  // Active child calls while the parent's own turn is not running: the parent
+  // handed off work and waits for their response. (During an active turn, the
+  // running process group already shows the live call.)
+  const waitingAgentCalls = !thinking ? activeAgentCalls : [];
+  const waitingOnSubagents = waitingAgentCalls.length > 0;
   // Once the agent has replied after its last steps, the live status moves
   // below that reply instead of staying on the finished group above it.
   const lastItem = items[items.length - 1];
-  const showTrailingStatus = (backgroundTaskCount > 0 || (thinking && !latestProcessGroupId)) && items.length > 0
+  const showTrailingStatus = (backgroundTaskCount > 0 || waitingOnSubagents || (thinking && !latestProcessGroupId)) && items.length > 0
     && !(lastItem?.type === 'entry' && lastItem.entry.subtitle === STREAMING_REPLY_PLACEHOLDER);
   // A trailing reply whose turn is still running is unfinished: hide its
   // copy/fork/usage actions until the turn settles. A newer outgoing entry
   // means the last reply already belongs to a completed turn.
   const runActive = thinking || executionUnknown || submissionStatus === 'sending' || compaction?.status === 'running';
-  let pendingReplyId: string | undefined;
-  if (runActive) {
+  let latestTrailingIncomingId: string | undefined;
+  if (runActive || waitingOnSubagents) {
     for (let index = chatEntries.length - 1; index >= 0; index -= 1) {
       const candidate = chatEntries[index];
       if (candidate.kind === 'incoming') {
-        pendingReplyId = candidate.id;
+        latestTrailingIncomingId = candidate.id;
         break;
       }
       if (candidate.kind === 'outgoing') break;
     }
   }
+  const pendingReplyId = runActive ? latestTrailingIncomingId : undefined;
+  // While waiting on background subagents, the handoff reply is already final
+  // text (not streaming Markdown), but its finished-turn action bar stays
+  // hidden so the conversation does not look finished.
+  const waitingReplyId = !runActive && waitingOnSubagents ? latestTrailingIncomingId : undefined;
   const canSwitchAgent = canSwitchConversationAgent(conversation, {
     timeline: conversationTimeline,
     thinking,
@@ -264,9 +276,10 @@ export function buildChatComposerProps(
   const availableProviders = session.v2Providers.filter((item) => item.available || installableProviders.includes(item.id));
   const preparing = session.preparingByConversation[conversation.id];
   const providerDescriptor = session.v2Providers.find((item) => item.id === currentProvider);
-  // Once the turn ended, only background tasks keep the agent working.
+  // Once the turn ended, only background tasks or child agents keep the agent working.
   const canStopBackgroundTasks = !thinking && !readOnly && backgroundTaskCount > 0
     && providerDescriptor?.capabilities.backgroundTaskStop === true;
+  const canStopWaitingSubagents = !thinking && !readOnly && waitingOnSubagents;
   const liveProviderModels = session.providerModels[currentProvider as ProviderKind];
   const providerModels = liveProviderModels?.length ? liveProviderModels : providerDescriptor?.models ?? [];
   const permissionConfig = conversationPermissionCapabilities(conversation, session.v2Providers);
@@ -728,6 +741,7 @@ export function buildChatComposerProps(
     canOpenSendWheel,
     canSend,
     canStopBackgroundTasks,
+    canStopWaitingSubagents,
     canSwitchAgent,
     commandCatalog,
     compaction,
@@ -779,5 +793,7 @@ export function buildChatComposerProps(
     supportedReasoningEfforts,
     thinking,
     tokenStates,
+    waitingAgentCalls,
+    waitingReplyId,
   };
 }

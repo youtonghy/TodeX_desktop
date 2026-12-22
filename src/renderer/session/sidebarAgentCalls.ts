@@ -17,7 +17,24 @@ export type SidebarAgentCall = {
   active: boolean;
 };
 
-function isActive(status: AgentCallStatus): boolean {
+/** An active (running or waiting for permission) agent call the parent waits on. */
+export type WaitingAgentCall = {
+  childConversationId: string;
+  /** Latest child turn id when known from the parent's journal. */
+  childTurnId?: string;
+  /** Provider id; '' when not known yet. */
+  agent: string;
+  title?: string;
+  presetId?: string;
+  presetName?: string;
+  status: 'running' | 'waiting_permission';
+  /** Task text of the active child turn, when loaded. */
+  task?: string;
+  /** ISO 8601 timestamp when the active child turn started (or last updated). */
+  startedAt?: string;
+};
+
+function isActive(status: AgentCallStatus): status is 'running' | 'waiting_permission' {
   return status === 'running' || status === 'waiting_permission';
 }
 
@@ -26,6 +43,67 @@ function manifestStatus(status: string): AgentCallStatus {
   if (status === 'running') return 'running';
   if (status === 'waitingPermission') return 'waiting_permission';
   return status === 'failed' ? 'failed' : 'completed';
+}
+
+/**
+ * Active child agent calls (`running` or `waiting_permission`) for one parent
+ * conversation, newest first. `live` (the parent's own journal) always
+ * overrides `children` (the polled backend conversation list) for any child
+ * it knows, so a settled call never lingers as waiting.
+ */
+export function activeAgentCallsForConversation(input: {
+  live?: readonly AgentCallSession[];
+  children?: readonly ConversationManifest[];
+}): WaitingAgentCall[] {
+  type Candidate = Omit<WaitingAgentCall, 'status'> & {
+    status: AgentCallStatus;
+    active: boolean;
+    order: number;
+  };
+  const calls = new Map<string, Candidate>();
+  for (const child of input.children ?? []) {
+    const status = manifestStatus(child.status);
+    calls.set(child.id, {
+      childConversationId: child.id,
+      agent: child.provider,
+      ...(child.title?.trim() ? { title: child.title.trim() } : {}),
+      ...(child.agentPreset ? { presetId: child.agentPreset.id, presetName: child.agentPreset.name } : {}),
+      status,
+      active: isActive(status),
+      ...(child.updatedAt ? { startedAt: child.updatedAt } : {}),
+      order: Date.parse(child.updatedAt) || 0,
+    });
+  }
+  for (const call of input.live ?? []) {
+    const listed = calls.get(call.childConversationId);
+    const latest = call.turns[call.turns.length - 1];
+    const startedAt = latest?.startedAt || listed?.startedAt;
+    calls.set(call.childConversationId, {
+      childConversationId: call.childConversationId,
+      ...(latest?.childTurnId ? { childTurnId: latest.childTurnId } : {}),
+      agent: call.agent || listed?.agent || '',
+      ...(call.title?.trim() || listed?.title ? { title: call.title?.trim() || listed?.title } : {}),
+      ...(call.presetId ?? listed?.presetId ? { presetId: call.presetId ?? listed?.presetId } : {}),
+      ...(call.presetName ?? listed?.presetName ? { presetName: call.presetName ?? listed?.presetName } : {}),
+      status: call.status,
+      active: isActive(call.status),
+      ...(latest?.text?.trim() ? { task: latest.text.trim() } : {}),
+      ...(startedAt ? { startedAt } : {}),
+      order: Math.max(listed?.order ?? 0, Date.parse(latest?.startedAt ?? '') || 0),
+    });
+  }
+  return [...calls.values()]
+    .filter((call): call is WaitingAgentCall & { active: true; order: number } => call.active && isActive(call.status))
+    .sort((left, right) => right.order - left.order)
+    .map(({ active: _active, order: _order, ...call }) => call);
+}
+
+/** Whether a parent conversation currently has any running or waiting-permission child agent call. */
+export function hasActiveAgentCalls(input: {
+  live?: readonly AgentCallSession[];
+  children?: readonly ConversationManifest[];
+}): boolean {
+  return activeAgentCallsForConversation(input).length > 0;
 }
 
 /**
