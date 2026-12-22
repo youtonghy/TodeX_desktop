@@ -8,6 +8,7 @@ export function demoKindlePanel(): TodeXDesktopApi['kindlePanel'] {
     running: true,
     error: null,
     port: 8765,
+    refreshIntervalSec: 10,
     urls: ['http://192.168.1.20:8765'],
     previewUrl: 'http://127.0.0.1:8765/preview',
   };
@@ -31,6 +32,7 @@ export function demoKindlePanel(): TodeXDesktopApi['kindlePanel'] {
       urls: state.enabled ? [`http://192.168.1.20:${port}`] : [],
       previewUrl: state.enabled ? `http://127.0.0.1:${port}/preview` : null,
     }),
+    setRefreshInterval: (refreshIntervalSec) => patch({ refreshIntervalSec }),
     onState: (listener) => {
       listeners.add(listener);
       return () => { listeners.delete(listener); };

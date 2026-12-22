@@ -91,6 +91,7 @@ test('KindlePanelServer serves /ping, /preview, /frame ETag 304, and /tap intera
     now: () => now,
   });
   let renderCalls = 0;
+  let intervalSec = 30;
   const fakePng = Buffer.from('\x89PNG\r\n\x1a\nfake-png-payload');
   const server = createKindlePanelServer({
     dataSource: ds,
@@ -98,6 +99,8 @@ test('KindlePanelServer serves /ping, /preview, /frame ETag 304, and /tap intera
       renderCalls += 1;
       return fakePng;
     },
+    getRefreshIntervalSec: () => intervalSec,
+    onSetRefreshIntervalSec: (seconds) => { intervalSec = seconds; },
     log: () => undefined,
   });
   await server.listen(0);
@@ -111,18 +114,29 @@ test('KindlePanelServer serves /ping, /preview, /frame ETag 304, and /tap intera
     const preview = await fetchLocal(port, '/preview');
     assert.equal(preview.status, 200);
     assert.match(preview.body.toString('utf8'), /TodeX Kindle/);
+    assert.match(preview.body.toString('utf8'), /30000/);
 
     const f1 = await fetchLocal(port, '/frame?bat=88&chg=1');
     assert.equal(f1.status, 200);
     const etag = String(f1.headers['x-etag'] ?? '');
     assert.ok(etag.length > 0);
     assert.equal(f1.headers['x-full-refresh'], '1');
+    assert.equal(f1.headers['x-poll-interval'], '30');
     assert.equal(renderCalls, 1);
 
-    // Same ETag returns 304 without calling renderPng again.
+    // Same ETag returns 304 without calling renderPng again, still carrying X-Poll-Interval.
     const f2 = await fetchLocal(port, `/frame?etag=${etag}&bat=88&chg=1`);
     assert.equal(f2.status, 304);
+    assert.equal(f2.headers['x-poll-interval'], '30');
     assert.equal(renderCalls, 1);
+
+    // Switch to Tasks tab and tap the 120s refresh interval pill on the Kindle screen.
+    const tasksTab = await fetchLocal(port, '/tap?x=340&y=770');
+    assert.equal(tasksTab.status, 200);
+    const pick120 = await fetchLocal(port, '/tap?x=475&y=175');
+    assert.equal(pick120.status, 200);
+    assert.equal(intervalSec, 120);
+    assert.equal(pick120.headers['x-poll-interval'], '120');
 
     // Tap top-left "[T] TodeX" logo returns X-Action: config to edit server address on Kindle.
     const cfgRes = await fetchLocal(port, '/tap?x=30&y=26');

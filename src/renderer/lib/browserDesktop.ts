@@ -216,6 +216,7 @@ export function installBrowserDesktopBridge(): void {
         getState: unavailable,
         setEnabled: unavailable,
         setPort: unavailable,
+        setRefreshInterval: unavailable,
         onState: () => () => undefined,
       };
     })(),

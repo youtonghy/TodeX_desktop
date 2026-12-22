@@ -3,7 +3,7 @@ import type { LocalDockerContainer, LocalSocketEvent, PairingEncryption, LocalAd
 import type { ContainerInfo, ContainerMountResult, ContainerPrefs, ContainerProgress, ContainerSetupDone, ContainerSetupOutput, DockerEnvironment } from './containerTypes';
 
 import type { WebAccessGrant, WebAccessState } from './webAccessTypes';
-import type { KindlePanelState } from './kindlePanelTypes';
+import type { KindlePanelState, KindleRefreshInterval } from './kindlePanelTypes';
 
 export type * from './webAccessTypes';
 export type * from './kindlePanelTypes';
@@ -187,6 +187,7 @@ export type TodeXDesktopApi = {
     setEnabled: (enabled: boolean) => Promise<KindlePanelState>;
     /** Rejects for an invalid port; one in use is reported in the state. */
     setPort: (port: number) => Promise<KindlePanelState>;
+    setRefreshInterval: (seconds: KindleRefreshInterval) => Promise<KindlePanelState>;
     onState: (listener: (state: KindlePanelState) => void) => () => void;
   };
   /** Release auto-updates (GitHub Releases), driven by the main process. */

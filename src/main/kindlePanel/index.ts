@@ -1,4 +1,4 @@
-import type { KindlePanelState } from '../../preload/kindlePanelTypes';
+import { KINDLE_REFRESH_INTERVALS, type KindlePanelState, type KindleRefreshInterval } from '../../preload/kindlePanelTypes';
 import { mainT } from '../i18n';
 import { lanAddresses } from '../webAccess/network.ts';
 import { createHtmlPngCapture, type HtmlPngCapture } from './capture.ts';
@@ -8,9 +8,10 @@ import { createKindlePanelServer, type KindlePanelServer } from './server.ts';
 /** Main-owned: the renderer changes it only through `kindlePanel:*`. */
 export const KINDLE_PANEL_STORE_KEY = 'todex.desktop.kindlePanel.v1';
 const DEFAULT_PORT = 8765;
+const DEFAULT_REFRESH_INTERVAL: KindleRefreshInterval = 5;
 const SETTINGS_KEY = 'todex.desktop.settings.v1';
 
-type Config = { enabled: boolean; port: number };
+type Config = { enabled: boolean; port: number; refreshIntervalSec: KindleRefreshInterval };
 type Handle = (channel: string, handler: (event: Electron.IpcMainInvokeEvent, ...args: any[]) => unknown) => void;
 
 export type KindlePanelHost = {
@@ -23,6 +24,9 @@ export type KindlePanelHost = {
 
 const validPort = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= 1024 && value <= 65_535;
+
+const validInterval = (value: unknown): value is KindleRefreshInterval =>
+  typeof value === 'number' && (KINDLE_REFRESH_INTERVALS as readonly number[]).includes(value);
 
 export class KindlePanelManager {
   private readonly host: KindlePanelHost;
@@ -39,6 +43,7 @@ export class KindlePanelManager {
     handle('kindlePanel:getState', () => this.state());
     handle('kindlePanel:setEnabled', (_event, enabled: unknown) => this.setEnabled(enabled === true));
     handle('kindlePanel:setPort', (_event, port: unknown) => this.setPort(port));
+    handle('kindlePanel:setRefreshInterval', (_event, seconds: unknown) => this.setRefreshInterval(seconds));
   }
 
   get running(): boolean {
@@ -71,6 +76,12 @@ export class KindlePanelManager {
     if (!validPort(port)) throw new Error(mainT('webAccess.portInvalid'));
     this.patch({ port });
     return this.apply();
+  }
+
+  private setRefreshInterval(seconds: unknown): KindlePanelState {
+    if (!validInterval(seconds)) throw new Error(`Invalid refresh interval: ${String(seconds)}`);
+    this.patch({ refreshIntervalSec: seconds });
+    return this.publish();
   }
 
   private resolveHealthUrl(): string {
@@ -116,6 +127,13 @@ export class KindlePanelManager {
         const server = createKindlePanelServer({
           dataSource,
           renderPng: (html) => capture.render(html),
+          getRefreshIntervalSec: () => this.config().refreshIntervalSec,
+          onSetRefreshIntervalSec: (seconds) => {
+            if (validInterval(seconds)) {
+              this.patch({ refreshIntervalSec: seconds });
+              this.publish();
+            }
+          },
           log: this.host.log,
         });
         try {
@@ -147,6 +165,7 @@ export class KindlePanelManager {
       running: isRunning,
       error: this.error,
       port: config.port,
+      refreshIntervalSec: config.refreshIntervalSec,
       urls: isRunning ? names.map((name) => `http://${name}:${config.port}`) : [],
       previewUrl: isRunning ? `http://127.0.0.1:${config.port}/preview` : null,
     };
@@ -164,6 +183,7 @@ export class KindlePanelManager {
     return {
       enabled: obj.enabled === true,
       port: validPort(obj.port) ? obj.port : DEFAULT_PORT,
+      refreshIntervalSec: validInterval(obj.refreshIntervalSec) ? obj.refreshIntervalSec : DEFAULT_REFRESH_INTERVAL,
     };
   }
 

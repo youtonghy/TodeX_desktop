@@ -239,12 +239,16 @@ test('serves the Kindle e-ink panel only while enabled and captures 600x800 PNG 
   await expect(client.get('/ping')).rejects.toThrow('ECONNREFUSED');
 
   const started = await page.evaluate(() => window.todexDesktop.kindlePanel.setEnabled(true));
-  expect(started).toMatchObject({ enabled: true, running: true, port, previewUrl: `http://127.0.0.1:${port}/preview` });
+  expect(started).toMatchObject({ enabled: true, running: true, port, refreshIntervalSec: 5, previewUrl: `http://127.0.0.1:${port}/preview` });
   expect(await (await client.get('/ping')).text()).toBe('ok\n');
+
+  const updatedInterval = await page.evaluate(() => window.todexDesktop.kindlePanel.setRefreshInterval(60));
+  expect(updatedInterval.refreshIntervalSec).toBe(60);
 
   const frame = await client.get('/frame?bat=85&chg=1');
   expect(frame.status()).toBe(200);
   expect(frame.headers()['content-type']).toBe('image/png');
+  expect(frame.headers()['x-poll-interval']).toBe('60');
   const etag = frame.headers()['x-etag'];
   expect(etag).toBeTruthy();
   const png = await frame.body();

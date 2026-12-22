@@ -14,7 +14,7 @@ import type {
 import type { ContainerInfo, ContainerMountResult, ContainerProgress, ContainerSetupDone, ContainerSetupOutput, DockerEnvironment } from './containerTypes';
 
 import type { WebAccessGrant, WebAccessState } from './webAccessTypes';
-import type { KindlePanelState } from './kindlePanelTypes';
+import type { KindlePanelState, KindleRefreshInterval } from './kindlePanelTypes';
 
 export type * from './webAccessTypes';
 export type * from './kindlePanelTypes';
@@ -316,6 +316,7 @@ const api = {
     getState: () => invoke('kindlePanel:getState') as Promise<KindlePanelState>,
     setEnabled: (enabled: boolean) => invoke('kindlePanel:setEnabled', enabled) as Promise<KindlePanelState>,
     setPort: (port: number) => invoke('kindlePanel:setPort', port) as Promise<KindlePanelState>,
+    setRefreshInterval: (seconds: KindleRefreshInterval) => invoke('kindlePanel:setRefreshInterval', seconds) as Promise<KindlePanelState>,
     onState: (listener: (state: KindlePanelState) => void) => {
       const handler = (_event: Electron.IpcRendererEvent, state: KindlePanelState) => listener(state);
       ipcRenderer.on('kindlePanel:state', handler);

@@ -2,12 +2,16 @@ import { useEffect, useState } from 'react';
 import { IconExternalLinkLine, IconFileCopyLine } from '@/components/foundations/icons/icons';
 import { Button } from '@/components/base/buttons/button';
 import { Input } from '@/components/base/input/input';
+import { Select, SelectItem } from '@/components/base/select/select';
 import { Switch } from '@/components/base/switch/switch';
+import { KINDLE_REFRESH_INTERVALS, type KindleRefreshInterval } from '../../../preload/kindlePanelTypes';
 import { useT } from '../../i18n';
 import { SettingsCard, SettingsGroup, SettingsNote, SettingsRow } from '../settings/SettingsRows';
 import { IconAction } from '../ui/icon-action';
 import { toast } from '../ui/toast-store';
 import { useKindlePanelState } from './useKindlePanelState';
+
+const ROW_SELECT_TRIGGER = 'h-8 w-auto gap-1 rounded-lg px-2 py-1.5';
 
 /** Settings → Kindle panel on the desktop: toggle the local e-ink dashboard
  * HTTP server, configure its port and copy LAN connection details. */
@@ -61,6 +65,25 @@ export function KindlePanelSettings() {
             <Input aria-label={t('kindlePanel.port')} size="small" className="w-24" inputMode="numeric" value={port} onChange={setPort} />
             <Button type="submit" size="small" variant="secondary" disabled={busy || port === String(state.port)}>{t('common.apply')}</Button>
           </form>
+        </SettingsRow>
+        <SettingsRow label={t('kindlePanel.refreshInterval')} description={t('kindlePanel.refreshIntervalHint')}>
+          <Select
+            aria-label={t('kindlePanel.refreshInterval')}
+            triggerClassName={ROW_SELECT_TRIGGER}
+            isDisabled={busy}
+            selectedKey={String(state.refreshIntervalSec)}
+            onSelectionChange={(key) => {
+              if (key === null) return;
+              const seconds = Number(key) as KindleRefreshInterval;
+              if (seconds !== state.refreshIntervalSec) void run(() => kindlePanel.setRefreshInterval(seconds));
+            }}
+          >
+            {KINDLE_REFRESH_INTERVALS.map((seconds) => (
+              <SelectItem key={seconds} id={String(seconds)} textValue={t('kindlePanel.refreshSeconds', { count: seconds })}>
+                {t('kindlePanel.refreshSeconds', { count: seconds })}
+              </SelectItem>
+            ))}
+          </Select>
         </SettingsRow>
         {state.enabled && state.error ? <SettingsNote tone="danger" role="alert">{state.error}</SettingsNote> : null}
       </SettingsCard>

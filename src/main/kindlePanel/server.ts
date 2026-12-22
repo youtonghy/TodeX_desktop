@@ -7,6 +7,8 @@ import { KindleDashboardModel } from './layout.ts';
 export type KindlePanelServerOptions = {
   dataSource: KindleDataSource;
   renderPng: (html: string) => Promise<Buffer>;
+  getRefreshIntervalSec?: () => number;
+  onSetRefreshIntervalSec?: (seconds: number) => void;
   log: (level: 'info' | 'warn' | 'error', event: string, data?: Record<string, unknown>) => void;
 };
 
@@ -16,7 +18,8 @@ export type KindlePanelServer = {
   port: () => number;
 };
 
-const PREVIEW_HTML = `<!doctype html>
+function previewHtml(intervalSec: number): string {
+  return `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
@@ -30,7 +33,7 @@ const PREVIEW_HTML = `<!doctype html>
 </head>
 <body>
   <div class="bezel"><img id="screen" src="/frame" width="600" height="800" /></div>
-  <div class="hint">点击画面可直接模拟 Kindle 触摸交互（每 3 秒自动同步）</div>
+  <div class="hint">点击画面可直接模拟 Kindle 触摸交互（当前刷新间隔 ${intervalSec} 秒）</div>
   <script>
     const img = document.getElementById('screen');
     img.addEventListener('click', (e) => {
@@ -39,10 +42,11 @@ const PREVIEW_HTML = `<!doctype html>
       const y = Math.round((e.clientY - r.top) * 800 / r.height);
       img.src = '/tap?x=' + x + '&y=' + y + '&t=' + Date.now();
     });
-    setInterval(() => { img.src = '/frame?t=' + Date.now(); }, 3000);
+    setInterval(() => { img.src = '/frame?t=' + Date.now(); }, ${intervalSec * 1000});
   </script>
 </body>
 </html>`;
+}
 
 function sendBytes(res: ServerResponse, status: number, body: Buffer | string, headers: Record<string, string> = {}): void {
   const buf = typeof body === 'string' ? Buffer.from(body, 'utf8') : body;
@@ -57,19 +61,22 @@ export function createKindlePanelServer(options: KindlePanelServerOptions): Kind
   let lastPng: Buffer | null = null;
   let lastPngEtag = '';
 
-  const renderCached = async (clientEtag: string): Promise<{ status: number; png?: Buffer; etag: string; fullRefresh: boolean }> => {
+  const currentIntervalSec = () => options.getRefreshIntervalSec?.() ?? 5;
+
+  const renderCached = async (clientEtag: string): Promise<{ status: number; png?: Buffer; etag: string; fullRefresh: boolean; intervalSec: number }> => {
+    const intervalSec = currentIntervalSec();
     const snap = await options.dataSource.snapshot(model.dayOffset);
-    const doc = model.build(snap);
+    const doc = model.build(snap, intervalSec);
     if (clientEtag && clientEtag === doc.etag && !doc.fullRefresh) {
-      return { status: 304, etag: doc.etag, fullRefresh: false };
+      return { status: 304, etag: doc.etag, fullRefresh: false, intervalSec };
     }
     if (lastPng && lastPngEtag === doc.etag) {
-      return { status: 200, png: lastPng, etag: doc.etag, fullRefresh: doc.fullRefresh };
+      return { status: 200, png: lastPng, etag: doc.etag, fullRefresh: doc.fullRefresh, intervalSec };
     }
     const png = await options.renderPng(doc.html);
     lastPng = png;
     lastPngEtag = doc.etag;
-    return { status: 200, png, etag: doc.etag, fullRefresh: doc.fullRefresh };
+    return { status: 200, png, etag: doc.etag, fullRefresh: doc.fullRefresh, intervalSec };
   };
 
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
@@ -96,7 +103,7 @@ export function createKindlePanelServer(options: KindlePanelServerOptions): Kind
     }
 
     if (url.pathname === '/' || url.pathname === '/preview') {
-      sendBytes(res, 200, PREVIEW_HTML, { 'content-type': 'text/html; charset=utf-8' });
+      sendBytes(res, 200, previewHtml(currentIntervalSec()), { 'content-type': 'text/html; charset=utf-8' });
       return;
     }
 
@@ -104,7 +111,11 @@ export function createKindlePanelServer(options: KindlePanelServerOptions): Kind
       const clientEtag = url.searchParams.get('etag') ?? '';
       const result = await renderCached(clientEtag);
       if (result.status === 304) {
-        res.writeHead(304, { 'x-etag': result.etag, 'cache-control': 'no-store' });
+        res.writeHead(304, {
+          'x-etag': result.etag,
+          'x-poll-interval': String(result.intervalSec),
+          'cache-control': 'no-store',
+        });
         res.end();
         return;
       }
@@ -112,6 +123,7 @@ export function createKindlePanelServer(options: KindlePanelServerOptions): Kind
         'content-type': 'image/png',
         'x-etag': result.etag,
         'x-full-refresh': result.fullRefresh ? '1' : '0',
+        'x-poll-interval': String(result.intervalSec),
       });
       return;
     }
@@ -128,11 +140,15 @@ export function createKindlePanelServer(options: KindlePanelServerOptions): Kind
         sendBytes(res, 200, Buffer.alloc(0), { 'x-action': 'config' });
         return;
       }
+      if (typeof action === 'object' && action.type === 'interval') {
+        options.onSetRefreshIntervalSec?.(action.seconds);
+      }
       const result = await renderCached('');
       sendBytes(res, 200, result.png!, {
         'content-type': 'image/png',
         'x-etag': result.etag,
         'x-full-refresh': result.fullRefresh ? '1' : '0',
+        'x-poll-interval': String(result.intervalSec),
       });
       return;
     }

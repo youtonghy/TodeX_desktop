@@ -10,6 +10,10 @@ export type Hitbox = {
   payload?: string;
 };
 
+export const REFRESH_INTERVAL_OPTIONS = [5, 10, 30, 60, 120, 180] as const;
+
+export type TapResult = 'ok' | 'exit' | 'config' | { type: 'interval'; seconds: number };
+
 export type DashboardTab = 'home' | 'convs' | 'usage' | 'tasks';
 
 export type RenderedDocument = {
@@ -62,7 +66,7 @@ export class KindleDashboardModel {
     };
   }
 
-  applyTap(rawX: number, rawY: number): 'ok' | 'exit' | 'config' {
+  applyTap(rawX: number, rawY: number): TapResult {
     const { x, y } = this.mapTouch(rawX, rawY);
     const hit = this.hitboxes.find((box) => x >= box.x1 && x <= box.x2 && y >= box.y1 && y <= box.y2);
     if (!hit) return 'ok';
@@ -70,6 +74,13 @@ export class KindleDashboardModel {
     const { action, payload } = hit;
     if (action === 'nav:exit') return 'exit';
     if (action === 'edit_server') return 'config';
+    if (action.startsWith('interval:')) {
+      const seconds = Number(action.slice(9));
+      if ((REFRESH_INTERVAL_OPTIONS as readonly number[]).includes(seconds)) {
+        return { type: 'interval', seconds };
+      }
+      return 'ok';
+    }
     if (action === 'nav:refresh') {
       this.forceFullNext = true;
     } else if (action.startsWith('nav:')) {
@@ -102,7 +113,7 @@ export class KindleDashboardModel {
     return 'ok';
   }
 
-  build(snap: KindleSnapshot): RenderedDocument {
+  build(snap: KindleSnapshot, refreshIntervalSec = 5): RenderedDocument {
     const W = this.landscape ? 800 : 600;
     const H = this.landscape ? 600 : 800;
     const hits: Hitbox[] = [];
@@ -179,7 +190,7 @@ export class KindleDashboardModel {
     } else if (this.tab === 'usage') {
       bodyHtml = this.renderUsage(W, bodyTop, bodyBot, snap, addHit);
     } else {
-      bodyHtml = this.renderTasks(W, bodyTop, bodyBot, snap);
+      bodyHtml = this.renderTasks(W, bodyTop, bodyBot, snap, refreshIntervalSec, addHit);
     }
 
     const canvasStyle = this.landscape
@@ -485,12 +496,35 @@ export class KindleDashboardModel {
       <div class="pill-btn ${this.shareMode === 'model' ? 'active' : ''}" style="left:${pad + 112}px;top:${y2 + 12}px;width:78px;height:28px;font-size:13px;">按模型</div>`;
   }
 
-  private renderTasks(W: number, yTop: number, yBot: number, snap: KindleSnapshot): string {
+  private renderTasks(
+    W: number,
+    yTop: number,
+    yBot: number,
+    snap: KindleSnapshot,
+    refreshIntervalSec: number,
+    addHit: (x1: number, y1: number, x2: number, y2: number, action: string, payload?: string) => void,
+  ): string {
     const pad = 12;
     const y0 = yTop + 10;
-    const sysH = 84;
+    const sysH = 140;
     const cardW = W - pad * 2;
     const procNames = snap.procs.map((p) => p.program || '?').join(', ') || '无常驻进程';
+
+    // Refresh interval selector row inside status card (5s / 10s / 30s / 60s / 120s / 180s)
+    const pillTop = y0 + 96;
+    const pillH = 30;
+    const labelW = 76;
+    const pillGap = 6;
+    const pillsStartX = pad + 16 + labelW;
+    const pillAreaW = W - pad - 16 - pillsStartX;
+    const pillW = Math.floor((pillAreaW - pillGap * (REFRESH_INTERVAL_OPTIONS.length - 1)) / REFRESH_INTERVAL_OPTIONS.length);
+    const pillsHtml = REFRESH_INTERVAL_OPTIONS.map((sec, idx) => {
+      const px = pillsStartX + idx * (pillW + pillGap);
+      addHit(px, pillTop, px + pillW, pillTop + pillH, `interval:${sec}`);
+      const active = refreshIntervalSec === sec;
+      return `<div class="pill-btn ${active ? 'active' : ''}" style="left:${px}px;top:${pillTop}px;width:${pillW}px;height:${pillH}px;font-size:12px;">${sec}s</div>`;
+    }).join('');
+
     const remY = y0 + sysH + 12;
     const remH = yBot - remY - 10;
     const maxRows = Math.max(1, Math.floor((remH - 50) / 48));
@@ -515,7 +549,9 @@ export class KindleDashboardModel {
         <div style="font-size:13px;color:#555;margin-top:4px;">
           宿主机负载: ${snap.load1.toFixed(2)} · 已完成任务: ${snap.doneTasksCount} · 活跃对话总数: ${snap.allRows.length}
         </div>
+        <div style="font-size:13px;font-weight:700;color:#222;margin-top:15px;">刷新间隔</div>
       </div>
+      ${pillsHtml}
       <div class="card" style="left:${pad}px;top:${remY}px;width:${cardW}px;height:${remH}px;">
         <div class="sec-head">
           <span class="sec-title">看板待办</span>
