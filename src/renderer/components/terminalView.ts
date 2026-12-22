@@ -376,8 +376,11 @@ export function createTerminalView(stream: TerminalStream, container: HTMLElemen
           const addon = new WebglAddon();
           addon.onContextLoss(() => {
             webglFailed = true;
+            if (webgl === addon) {
+              dropWebgl(webglHolder);
+              webgl = null;
+            }
             addon.dispose();
-            if (webgl === addon) releaseWebgl();
           });
           terminal.loadAddon(addon);
           webgl = addon;
