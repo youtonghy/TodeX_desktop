@@ -13,6 +13,7 @@ import { normalizeReasoningEffort } from '@todex/protocol/todex';
 import type { ChatQuote } from '../../screens/focusedSideChat';
 import { toast } from '@/components/ui/toast-store';
 import { isPromptUploadUnsupported, pastedTextDisposition, PROMPT_UPLOAD_MAX_BYTES } from '@todex/protocol/promptUploads';
+import { CHAT_REFERENCE_MAX_BYTES } from '@todex/protocol/conversationExport';
 import { ConnectionError } from '@todex/protocol/connectionError';
 import type { TokenTrigger } from '@/components/base/token-input/token-input';
 import type { RadialMenuItem } from '@/components/ui/radial-menu';
@@ -21,6 +22,35 @@ import { EFFORT_TEXT } from '../modelReasoning';
 import { cx } from '@/utils/cx';
 import { COMPOSER_CONTROL_ICON } from './ComposerControls';
 import type { ChatPanelState } from './useChatPanelState';
+
+/** Builds the composer file attachment and Markdown blob for a `@chat:`
+ * reference. Uploaded via `/v2/uploads` like dropped files and long pasted text
+ * so full transcripts travel by path rather than inline in `conversation.prompt`;
+ * `textContent` stays on the draft only up to `MAX_COMPOSER_TEXT_BYTES` for
+ * local preview and editing. */
+export function buildConversationMentionAttachment(
+  title: string,
+  markdown: string,
+  existingAttachments: readonly ComposerAttachmentDraft[],
+  draft: string,
+): { attachment: ComposerAttachmentDraft; blob: Blob } {
+  const blob = new Blob([markdown], { type: 'text/markdown' });
+  const name = uniqueAttachmentName(`${tokenSafeName(title).trim() || 'conversation'}.md`, existingAttachments, draft);
+  return {
+    blob,
+    attachment: {
+      id: attachmentId(),
+      kind: 'file',
+      name,
+      mimeType: 'text/markdown',
+      sizeBytes: blob.size,
+      dataUrl: '',
+      textContent: blob.size <= MAX_COMPOSER_TEXT_BYTES ? markdown : undefined,
+      source: 'file',
+      uploadState: 'uploading',
+    },
+  };
+}
 
 export function buildChatComposerProps(
   props: Props,
@@ -374,7 +404,7 @@ export function buildChatComposerProps(
     // A finished pick ends in a space; anything else keeps the menu going.
     return action.text.endsWith(' ') ? referenceChip(action.text) : action.text;
   };
-  /** `@chat:` exports the picked conversation as Markdown and attaches it as
+  /** `@chat:` exports the picked conversation as Markdown and uploads it as
    * a file capsule in place of the trigger text. */
   const attachConversationMention = async (referencedId: string, title: string) => {
     const conversationId = conversation.id;
@@ -384,27 +414,28 @@ export function buildChatComposerProps(
     }
     let markdown: string;
     try {
-      markdown = await session.exportConversationMarkdown(referencedId, MAX_COMPOSER_TEXT_BYTES);
+      markdown = await session.exportConversationMarkdown(referencedId, CHAT_REFERENCE_MAX_BYTES);
     } catch (error) {
       toast.danger(t('chat.chatMentionFailed'), { description: error instanceof Error ? error.message : String(error) });
       return;
     }
     const stillActive = conversationIdRef.current === conversationId;
+    const currentAttachments = session.composerAttachments[conversationId] ?? [];
+    if (currentAttachments.length >= MAX_COMPOSER_ATTACHMENTS) {
+      toast.danger(t('chat.maxAttachments', { max: MAX_COMPOSER_ATTACHMENTS }));
+      return;
+    }
     const currentDraft = stillActive ? draftRef.current : (session.chatDrafts[conversationId] ?? '');
-    const attachment: ComposerAttachmentDraft = {
-      id: attachmentId(),
-      kind: 'file',
-      // Every attachment is a token in the draft, so the live draft catches name clashes.
-      name: uniqueAttachmentName(`${tokenSafeName(title).trim() || 'conversation'}.md`, session.composerAttachments[conversationId] ?? [], currentDraft),
-      mimeType: 'text/markdown',
-      sizeBytes: new TextEncoder().encode(markdown).length,
-      dataUrl: '',
-      textContent: markdown,
-      source: 'file',
-    };
+    // Every attachment is a token in the draft, so the live draft catches name clashes.
+    const { attachment, blob } = buildConversationMentionAttachment(title, markdown, currentAttachments, currentDraft);
+    if (blob.size > PROMPT_UPLOAD_MAX_BYTES) {
+      toast.danger(t('chat.uploadTooLarge', { name: attachment.name }));
+      return;
+    }
     session.setConversationAttachments(conversationId, (current) => [...current, attachment]);
     if (stillActive) insertAttachmentTokens([attachmentToken(attachment)]);
     else session.setConversationChatDraft(conversationId, (current) => `${current}${current && !/\s$/.test(current) ? ' ' : ''}${attachmentToken(attachment)}`);
+    void uploadAttachment(conversationId, attachment, blob);
     toast.success(t('chat.chatMentionAdded'));
   };
   const patchAttachment = (conversationId: string, id: string, patch: Partial<ComposerAttachmentDraft>) => {
