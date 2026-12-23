@@ -300,6 +300,9 @@ test('keeps the on-device history cache across a restart', async () => {
 });
 
 test('exits on the first app.quit() both with stopOnQuit off and on', async () => {
+  // Flush any debounced startup store write before testing an idle quit;
+  // otherwise quitCoordinator legitimately defers before-quit to drain it.
+  await page.evaluate(() => window.todexDesktop.secureStore.set('e2e.quit-flush', null));
   const defaultLog = join(sandbox, 'quit-default.txt');
   const closedDefault = app.waitForEvent('close');
   await app.evaluate(({ app }, target) => {
