@@ -5,7 +5,7 @@ import { piCommandCompatibility, piTodexCommands } from '../../session/providerC
 import { capabilityChip, commandChip, referenceChip } from '../../session/composerTokens';
 import { buildCapabilitySuggestions, capabilityCatalogsPending, type CapabilitySuggestion } from '@todex/protocol/capabilityCatalog';
 import { buildAgentReferenceSuggestions, buildAppReferenceSuggestions, buildCapabilityReferenceSuggestions, buildChatReferenceSuggestions, buildReferenceTypeSuggestions, buildSshReferenceSuggestions, type ReferenceSuggestion } from '@todex/protocol/referenceMenu';
-import { attachmentName, type ComposerSuggestion, diskPath, droppedFiles, inlineAttachmentContent, isImeCompositionKey, isSupportedComposerImage, isTextFile, matchesAlready, MAX_COMPOSER_IMAGE_BYTES, MAX_COMPOSER_TEXT_BYTES, type Props, readFileAsDataUrl, REFERENCE_TYPE_KEYS } from './ChatTimelineParts';
+import { attachmentName, type ComposerSuggestion, createComposerImagePreview, diskPath, droppedFiles, inlineAttachmentContent, isImeCompositionKey, isSupportedComposerImage, isTextFile, matchesAlready, MAX_COMPOSER_IMAGE_BYTES, MAX_COMPOSER_TEXT_BYTES, type Props, readFileAsDataUrl, REFERENCE_TYPE_KEYS } from './ChatTimelineParts';
 import type { DragEvent, KeyboardEvent, MouseEvent as ReactMouseEvent } from 'react';
 import { activeChatProcessId } from '../conversationTimeline';
 import { resolveSmartStage, SMART_EXECUTE_PERMISSIONS, smartStages, smartWorkModeAvailable } from '../../session/smartWorkMode';
@@ -476,6 +476,8 @@ export function buildChatComposerProps(
         );
         const previewImage = isSupportedComposerImage(mimeType) && file.size <= MAX_COMPOSER_IMAGE_BYTES;
         const previewText = !image && isTextFile(file) && file.size <= MAX_COMPOSER_TEXT_BYTES;
+        const dataUrl = previewImage ? await readFileAsDataUrl(file) : '';
+        const previewUrl = image && !dataUrl ? await createComposerImagePreview(file) : undefined;
         nextAttachments.push({
           file,
           attachment: {
@@ -484,7 +486,8 @@ export function buildChatComposerProps(
             name,
             mimeType,
             sizeBytes: file.size,
-            dataUrl: previewImage ? await readFileAsDataUrl(file) : '',
+            dataUrl,
+            ...(previewUrl ? { previewUrl } : {}),
             textContent: previewText ? await file.text() : undefined,
             source,
             uploadState: 'uploading',

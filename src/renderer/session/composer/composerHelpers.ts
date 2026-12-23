@@ -15,6 +15,10 @@ export type ComposerAttachmentDraft = {
   mimeType: string;
   sizeBytes: number | null;
   dataUrl: string;
+  /** Downscaled local image preview when `dataUrl` is omitted (e.g. images
+   * above `MAX_COMPOSER_IMAGE_BYTES` or formats outside the inline allowlist).
+   * Used only for UI previews and sent-message thumbnails, never sent inline. */
+  previewUrl?: string;
   textContent?: string;
   source: 'clipboard' | 'library' | 'file' | 'preview' | 'message';
   path?: string;
@@ -91,6 +95,12 @@ export function inferMimeType(name: string, fallback = 'application/octet-stream
       return 'image/gif';
     case 'webp':
       return 'image/webp';
+    case 'avif':
+      return 'image/avif';
+    case 'bmp':
+      return 'image/bmp';
+    case 'ico':
+      return 'image/x-icon';
     case 'svg':
       return 'image/svg+xml';
     case 'txt':

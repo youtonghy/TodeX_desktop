@@ -168,9 +168,15 @@ function providerNoticeText(notice: NonNullable<TimelineEntry['providerNotice']>
   }
 }
 
-/** Images up to this size also keep a local copy for the preview and the
- * sent-message thumbnail; every file is uploaded regardless. */
+/** Images up to this size keep an inline base64 copy (for legacy backends
+ * without `/v2/uploads` and lossless/animated small previews); larger or other
+ * images generate a downscaled local `previewUrl` instead. Every file is
+ * uploaded regardless. */
 export const MAX_COMPOSER_IMAGE_BYTES = 2_500_000;
+
+const MAX_COMPOSER_PREVIEW_LENGTH = 512 * 1024;
+const COMPOSER_PREVIEW_EDGES = [1600, 1200, 800, 480, 320] as const;
+const IMAGE_PREVIEW_TIMEOUT_MS = 10_000;
 
 /** Text files up to this size keep their text for the preview, and travel
  * inline when the backend predates uploads. */
@@ -203,6 +209,51 @@ export function readFileAsDataUrl(file: Blob): Promise<string> {
     reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
     reader.readAsDataURL(file);
   });
+}
+
+/** Downscales an image blob to a bounded WebP/PNG data URL for local preview
+ * and sent-message thumbnails, avoiding holding a full base64 copy of large
+ * files in memory. */
+export async function createComposerImagePreview(blob: Blob): Promise<string | undefined> {
+  if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function'
+    || typeof Image === 'undefined' || typeof document === 'undefined') {
+    return undefined;
+  }
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const image = new Image();
+    const loaded = new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        image.onload = null;
+        image.onerror = null;
+        reject(new Error('Image decoding timed out'));
+      }, IMAGE_PREVIEW_TIMEOUT_MS);
+      image.onload = () => { clearTimeout(timeout); resolve(); };
+      image.onerror = () => { clearTimeout(timeout); reject(new Error('Image could not be decoded')); };
+    });
+    image.src = objectUrl;
+    await loaded;
+    if (!image.naturalWidth || !image.naturalHeight) return undefined;
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+    if (!context) return undefined;
+    for (const longestEdge of COMPOSER_PREVIEW_EDGES) {
+      const scale = Math.min(1, longestEdge / Math.max(image.naturalWidth, image.naturalHeight));
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const preview = canvas.toDataURL('image/webp', 0.85);
+      if (/^data:image\/(webp|png);base64,/.test(preview) && preview.length <= MAX_COMPOSER_PREVIEW_LENGTH) {
+        return preview;
+      }
+    }
+  } catch {
+    // Undecodable or unsupported formats fall back cleanly to no preview.
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+  return undefined;
 }
 
 /** Dropped files, and how many dropped folders were left out. */

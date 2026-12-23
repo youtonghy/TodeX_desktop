@@ -53,6 +53,7 @@ const journals = new Map<string, Journal>(
 );
 let workspaces = [...fixtures.demoWorkspaces];
 let kanbanTasks = [...fixtures.demoKanbanTasks];
+let demoUploadSeq = 0;
 let cleanupPolicy = { enabled: false, maxAgeDays: null as number | null, maxTotalBytes: null as number | null };
 
 /** Stable fake size per conversation: events plus an id-derived base. */
@@ -1266,7 +1267,7 @@ function route(request: SecureRequest): SecureResponse {
   // Prompt attachments: the demo keeps no bytes, only reports a stored path.
   if (path === '/v2/uploads' && method === 'PUT') {
     const bytes = request.body instanceof Uint8Array ? request.body.length : String(request.body ?? '').length;
-    const uploadId = query.get('uploadId') || crypto.randomUUID().replace(/-/g, '');
+    const uploadId = query.get('uploadId') || `demo-upload-${++demoUploadSeq}`;
     const name = (query.get('name') ?? '').split(/[\\/]/).pop()?.trim() || 'file';
     return json({ uploadId, path: `/tmp/todex/file/${uploadId}/${name}`, name, mimeType: /\.md$/i.test(name) ? 'text/markdown' : 'application/octet-stream', sizeBytes: Number(query.get('offset') ?? 0) + bytes });
   }
@@ -1518,7 +1519,7 @@ class DemoSocket implements SecureSocket {
           return;
         }
       }
-      if (journal) result = { conversationId: journal.manifest.id, turnId: playCannedTurn(journal, String(payload.text ?? ''), smartRun(payload)) };
+      if (journal) result = { conversationId: journal.manifest.id, turnId: playCannedTurn(journal, String(payload.text ?? ''), smartRun(payload), typeof payload.clientRequestId === 'string' ? payload.clientRequestId : undefined) };
     } else if (message.type === 'conversation.permission.respond') {
       const answer = demoPermissions.get(String(payload.permissionId ?? ''));
       const decision = (payload.decision ?? {}) as { outcome?: unknown; data?: unknown };
@@ -1873,7 +1874,7 @@ function smartRun(payload: Record<string, unknown>): SmartRun {
   };
 }
 
-function playCannedTurn(journal: Journal, text: string, smart: SmartRun = {}): string {
+function playCannedTurn(journal: Journal, text: string, smart: SmartRun = {}, clientRequestId?: string): string {
   const turnId = `${journal.manifest.id}-live-${Date.now()}`;
   const scripted = turnScript?.(text, turnId);
   if (scripted) {
@@ -1898,7 +1899,7 @@ function playCannedTurn(journal: Journal, text: string, smart: SmartRun = {}): s
   }
   const toolCallId = `${turnId}-call`;
   scheduleDemoTurn(journal, turnId, [
-    [0, 'message.created', { role: 'user', content: text }],
+    [0, 'message.created', { role: 'user', content: text, ...(clientRequestId ? { clientRequestId } : {}) }],
     [150, 'turn.started', { status: 'running' }],
     [700, 'thought.delta', { thinking: '这是演示预览：后端是内存中的模拟数据，下面的步骤和回复都是预设的。' }],
     [1400, 'tool.started', { toolCallId, toolName: 'Read', arguments: { file_path: 'README.md' } }],

@@ -30,10 +30,15 @@ export function ComposerAttachmentPreview({ attachment, onOpenChange, onOpenSour
       : attachment.messageId ? t('chat.jumpToMessage') : null
     : null;
   const editable = Boolean(onSaveText && attachment && attachment.kind !== 'image' && attachment.textContent !== undefined);
+  const imageSrc = attachment?.kind === 'image' ? (attachment.dataUrl || attachment.previewUrl || '') : '';
+  const [imageFailed, setImageFailed] = useState(false);
   const [draftText, setDraftText] = useState('');
   useEffect(() => {
     setDraftText(attachment?.textContent ?? '');
   }, [attachment]);
+  useEffect(() => {
+    setImageFailed(false);
+  }, [attachment?.id, imageSrc]);
   return (
     <Modal
       isOpen={attachment != null}
@@ -67,8 +72,8 @@ export function ComposerAttachmentPreview({ attachment, onOpenChange, onOpenSour
       )}
     >
       {attachment?.kind === 'image' ? (
-        attachment.dataUrl
-          ? <img src={attachment.dataUrl} alt={attachment.name} className="mx-auto max-h-[60dvh] rounded-xl object-contain" />
+        imageSrc && !imageFailed
+          ? <img src={imageSrc} alt={attachment.name} onError={() => setImageFailed(true)} className="mx-auto max-h-[60dvh] rounded-xl object-contain" />
           : <p className="text-body-regular text-text-secondary">{t('chat.noPreviewContent')}</p>
       ) : editable ? (
         <TextField aria-label={attachment?.name} value={draftText} onChange={setDraftText}>

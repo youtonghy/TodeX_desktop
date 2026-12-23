@@ -359,7 +359,7 @@ export function ChatPanel(props: Props) {
         </div>
       ) : null}
       <ComposerAttachmentPreview
-        attachment={previewAttachment}
+        attachment={previewAttachment ? (attachments.find((item) => item.id === previewAttachment.id) ?? previewAttachment) : null}
         onOpenChange={(open) => { if (!open) setPreviewAttachment(null); }}
         onOpenSource={openAttachmentSource}
         onSaveText={(item, text) => {

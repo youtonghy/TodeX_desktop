@@ -679,6 +679,87 @@ for (const theme of ['light', 'dark'] as Theme[]) {
       await expect(composer).toContainText('第二行：重试三次后告警');
     });
 
+    // Images larger than the inline limit (2.5 MB) still render a local
+    // preview in the composer modal and a thumbnail once sent.
+    test('large image attachment preview', async ({ page, openDemo }) => {
+      await openDemo(theme);
+      const composer = page.getByRole('textbox', { name: '消息输入' });
+      await expect(composer).toBeVisible();
+      await composer.evaluate(async (element) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 320;
+        canvas.height = 200;
+        const ctx = canvas.getContext('2d')!;
+        const gradient = ctx.createLinearGradient(0, 0, 320, 200);
+        gradient.addColorStop(0, '#1d4ed8');
+        gradient.addColorStop(1, '#0f766e');
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, 320, 200);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(28, 28, 120, 72);
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath();
+        ctx.arc(230, 120, 44, 0, Math.PI * 2);
+        ctx.fill();
+        const blob = await new Promise<Blob>((resolve) => canvas.toBlob((out) => resolve(out!), 'image/png'));
+        const base = new Uint8Array(await blob.arrayBuffer());
+        // Insert a valid ancillary tEXt chunk before IEND (last 12 bytes) so
+        // the PNG is > 2.5 MB while decoding instantaneously.
+        const payload = new Uint8Array(2_700_000);
+        payload.set([0x6e, 0x6f, 0x74, 0x65, 0x00]); // "note\0"
+        payload.fill(0x61, 5);
+        const type = new Uint8Array([0x74, 0x45, 0x58, 0x74]); // "tEXt"
+        const crcTable = new Uint32Array(256);
+        for (let n = 0; n < 256; n += 1) {
+          let c = n;
+          for (let k = 0; k < 8; k += 1) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+          crcTable[n] = c >>> 0;
+        }
+        let crc = 0xffffffff;
+        for (const byte of type) crc = crcTable[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+        for (const byte of payload) crc = crcTable[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+        crc = (crc ^ 0xffffffff) >>> 0;
+        const chunk = new Uint8Array(12 + payload.length);
+        const view = new DataView(chunk.buffer);
+        view.setUint32(0, payload.length);
+        chunk.set(type, 4);
+        chunk.set(payload, 8);
+        view.setUint32(8 + payload.length, crc);
+        const oversized = new Uint8Array(base.length + chunk.length);
+        oversized.set(base.subarray(0, base.length - 12), 0);
+        oversized.set(chunk, base.length - 12);
+        oversized.set(base.subarray(base.length - 12), base.length - 12 + chunk.length);
+        const file = new File([oversized], 'large-diagram.png', { type: 'image/png' });
+        const data = new DataTransfer();
+        data.items.add(file);
+        element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+      });
+      const capsule = composer.locator('.composer-ref');
+      await expect(capsule).toHaveCount(1);
+      await capsule.click();
+      const dialog = page.getByRole('dialog');
+      await expect(dialog.getByText('/tmp/todex/file/demo-upload-1/large-diagram.png')).toBeVisible();
+      await expect(dialog.getByText('没有可预览的内容')).toHaveCount(0);
+      const previewImg = dialog.locator('img');
+      await expect(previewImg).toBeVisible();
+      await expect.poll(() => previewImg.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
+      await settle(page);
+      await expect(page).toHaveScreenshot(`large-image-preview-${theme}.png`, { mask: volatile(page) });
+      await dialog.getByRole('button', { name: '关闭' }).last().click();
+      await expect(dialog).toBeHidden();
+      await page.getByRole('button', { name: /^发送/ }).click();
+      const sentList = page.getByRole('list', { name: '已发送的附件' });
+      const sentTileImg = sentList.locator('img');
+      await expect(sentTileImg).toBeVisible();
+      await expect.poll(() => sentTileImg.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
+      await sentList.getByRole('button', { name: 'large-diagram.png' }).click();
+      const sentDialog = page.getByRole('dialog');
+      await expect(sentDialog.getByText('没有可预览的内容')).toHaveCount(0);
+      const sentPreviewImg = sentDialog.locator('img');
+      await expect(sentPreviewImg).toBeVisible();
+      await expect.poll(() => sentPreviewImg.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
+    });
+
     test('private conversation', async ({ page, openDemo }) => {
       await openDemo(theme);
       await page.getByText('infra-scripts', { exact: true }).click();
