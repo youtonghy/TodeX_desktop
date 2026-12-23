@@ -299,7 +299,6 @@ const api = {
     setEnabled: (enabled: boolean) => invoke('webAccess:setEnabled', enabled) as Promise<WebAccessState>,
     setPort: (port: number) => invoke('webAccess:setPort', port) as Promise<WebAccessState>,
     setGrants: (grants: WebAccessGrant[]) => invoke('webAccess:setGrants', grants) as Promise<WebAccessState>,
-    regenerateCode: () => invoke('webAccess:regenerateCode') as Promise<WebAccessState>,
     removeBrowser: (id: string) => invoke('webAccess:removeBrowser', id) as Promise<WebAccessState>,
     decide: (requestId: string, approved: boolean) => invoke('webAccess:decide', requestId, approved) as Promise<WebAccessState>,
     onState: (listener: (state: WebAccessState) => void) => {

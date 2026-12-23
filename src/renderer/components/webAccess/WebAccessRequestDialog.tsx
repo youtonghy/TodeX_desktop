@@ -2,7 +2,7 @@ import { ConfirmDialog } from '../ui/modal';
 import { useT } from '../../i18n';
 import { useWebAccessState } from './useWebAccessState';
 
-/** Asks whether a browser that entered the access code may come in. Closing
+/** Asks whether a browser requesting access may come in. Closing
  * the dialog is a no; no button is focused, so a stray key answers nothing. */
 export function WebAccessRequestDialog() {
   const t = useT();

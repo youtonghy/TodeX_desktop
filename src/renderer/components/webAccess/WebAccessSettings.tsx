@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { IconFileCopyLine, IconRefreshLine } from '@/components/foundations/icons/icons';
+import { IconFileCopyLine } from '@/components/foundations/icons/icons';
 import { Button } from '@/components/base/buttons/button';
 import { Input } from '@/components/base/input/input';
 import { Switch } from '@/components/base/switch/switch';
 import type { WebAccessGrant } from '../../../preload/webAccessTypes';
 import { getLocale, useT, type MessageKey } from '../../i18n';
-import { SettingsCard, SettingsGroup, SettingsNote, SettingsRow, SettingsValueField } from '../settings/SettingsRows';
+import { SettingsCard, SettingsGroup, SettingsNote, SettingsRow } from '../settings/SettingsRows';
 import { Alert } from '../ui/alert';
 import { IconAction } from '../ui/icon-action';
 import { ConfirmDialog } from '../ui/modal';
@@ -29,7 +29,7 @@ export function WebAccessSettings() {
   const state = useWebAccessState();
   const [busy, setBusy] = useState(false);
   const [port, setPort] = useState('');
-  const [confirming, setConfirming] = useState<'code' | { id: string; name: string } | null>(null);
+  const [confirming, setConfirming] = useState<{ id: string; name: string } | null>(null);
   const savedPort = state?.port;
   useEffect(() => {
     if (savedPort) setPort(String(savedPort));
@@ -90,11 +90,6 @@ export function WebAccessSettings() {
                 <QrCode text={url} label={t('webAccess.scan')} className="size-32" />
               </SettingsRow>
             ) : null}
-            <SettingsRow label={t('webAccess.accessCode')} description={t('webAccess.accessCodeHint')}>
-              <SettingsValueField mono className="w-auto pe-2"><span dir="ltr">{state.accessCode}</span></SettingsValueField>
-              <IconAction icon={IconFileCopyLine} aria-label={t('common.copy')} tooltip onClick={() => copy(state.accessCode)} />
-              <IconAction icon={IconRefreshLine} aria-label={t('webAccess.regenerate')} tooltip onClick={() => setConfirming('code')} />
-            </SettingsRow>
             <SettingsNote>
               <p>{t('webAccess.certificate')}</p>
               {state.fingerprint ? <p dir="ltr" className="pt-1 font-mono break-all">SHA-256 {state.fingerprint}</p> : null}
@@ -126,7 +121,7 @@ export function WebAccessSettings() {
             <SettingsRow
               key={browser.id}
               label={<bdi>{browser.name}</bdi>}
-              description={t(browser.signedIn ? 'webAccess.browserSeen' : 'webAccess.browserSignedOut', {
+              description={t('webAccess.browserSeen', {
                 address: browser.address, time: new Date(browser.lastSeenAt).toLocaleString(getLocale()),
               })}
             >
@@ -139,15 +134,15 @@ export function WebAccessSettings() {
       <ConfirmDialog
         isOpen={confirming !== null}
         onOpenChange={(open) => { if (!open) setConfirming(null); }}
-        title={confirming === 'code' ? t('webAccess.regenerate') : t('webAccess.removeTitle')}
-        description={confirming === 'code' ? t('webAccess.regenerateConfirm') : t('webAccess.removeConfirm', { name: confirming?.name ?? '' })}
+        title={t('webAccess.removeTitle')}
+        description={t('webAccess.removeConfirm', { name: confirming?.name ?? '' })}
         cancelLabel={t('common.cancel')}
-        confirmLabel={confirming === 'code' ? t('webAccess.regenerate') : t('webAccess.remove')}
+        confirmLabel={t('webAccess.remove')}
         tone="danger"
         onConfirm={() => {
           const target = confirming;
           setConfirming(null);
-          if (target) void run(() => (target === 'code' ? webAccess.regenerateCode() : webAccess.removeBrowser(target.id)));
+          if (target) void run(() => webAccess.removeBrowser(target.id));
         }}
       />
     </>

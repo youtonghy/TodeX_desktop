@@ -25,14 +25,14 @@ type WebAccessSession = {
 };
 
 export type LoginAnswer =
-  | { status: 'ok' | 'denied' | 'busy' | 'unreachable' }
+  | { status: 'ok' | 'busy' | 'unreachable' }
   | { status: 'pending'; matchCode: string; expiresAt: number }
   | { status: 'limited'; retryAfterMs: number };
 export type PollAnswer = { status: 'ok' | 'pending' | 'rejected' | 'expired' | 'unreachable' };
 
 /** The sign-in calls, replaced by the demo preview. */
 export type WebAccessLoginApi = {
-  login: (code: string) => Promise<LoginAnswer>;
+  request: () => Promise<LoginAnswer>;
   poll: () => Promise<PollAnswer>;
   cancel: () => Promise<void>;
 };
@@ -48,9 +48,9 @@ function api(path: string, body?: unknown): Promise<Response> {
 }
 
 export const webAccessLogin: WebAccessLoginApi = {
-  login: async (code) => {
+  request: async () => {
     try {
-      return await (await api('/api/login', { code })).json() as LoginAnswer;
+      return await (await api('/api/login', {})).json() as LoginAnswer;
     } catch {
       return { status: 'unreachable' };
     }

@@ -950,15 +950,11 @@ for (const theme of ['light', 'dark'] as Theme[]) {
   test(`web access: signing in from a browser (${theme})`, async ({ page }) => {
     await open(page, 'login');
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-    const code = page.getByLabel('访问码');
-    await expect(code).toBeVisible();
+    const requestButton = page.getByRole('button', { name: '请求授权' });
+    await expect(requestButton).toBeVisible();
     await settle(page);
     await expect(page).toHaveScreenshot(`web-access-login-${theme}.png`);
-    await code.fill('wrong');
-    await page.getByRole('button', { name: '登录' }).click();
-    await expect(page.getByText('访问码不正确')).toBeVisible();
-    await code.fill('K7MPX-4RTQH');
-    await page.getByRole('button', { name: '登录' }).click();
+    await requestButton.click();
     await expect(page.getByText('482 913')).toBeVisible();
     await settle(page);
     await expect(page).toHaveScreenshot(`web-access-waiting-${theme}.png`);

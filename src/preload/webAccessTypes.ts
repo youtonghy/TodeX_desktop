@@ -7,11 +7,9 @@ export type WebAccessBrowser = {
   address: string;
   approvedAt: number;
   lastSeenAt: number;
-  /** Its sign-in is still valid; otherwise it needs the access code again. */
-  signedIn: boolean;
 };
 
-/** A browser that entered the access code and waits to be allowed. */
+/** A browser waiting to be allowed on this desktop. */
 export type WebAccessRequest = { id: string; matchCode: string; name: string; address: string; expiresAt: number };
 
 export type WebAccessState = {
@@ -21,7 +19,6 @@ export type WebAccessState = {
   /** Why it is not, although enabled. */
   error: string | null;
   port: number;
-  accessCode: string;
   /** Addresses to open, the likeliest first. */
   urls: string[];
   /** SHA-256 fingerprint of the certificate browsers ask about. */

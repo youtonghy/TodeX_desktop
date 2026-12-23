@@ -40,9 +40,8 @@ export type WebAccessServer = {
 };
 
 const SESSION_COOKIE = 'todex_web_session';
-const BROWSER_COOKIE = 'todex_web_browser';
+const LEGACY_BROWSER_COOKIE = 'todex_web_browser';
 const REQUEST_COOKIE = 'todex_web_request';
-const BROWSER_COOKIE_MS = 365 * 24 * 60 * 60 * 1000;
 const MAX_API_BODY = 4 * 1024;
 /** The backend's own request limit. */
 const MAX_REQUEST_BODY = 32 * 1024 * 1024;
@@ -96,7 +95,7 @@ function cookie(name: string, value: string, maxAgeMs: number): string {
 function signInCookies(signIn: SignIn): string[] {
   return [
     cookie(SESSION_COOKIE, signIn.sessionToken, SESSION_MS),
-    cookie(BROWSER_COOKIE, signIn.browserToken, BROWSER_COOKIE_MS),
+    cookie(LEGACY_BROWSER_COOKIE, '', 0),
     cookie(REQUEST_COOKIE, '', 0),
   ];
 }
@@ -211,26 +210,22 @@ export function createWebAccessServer(options: WebAccessServerOptions): WebAcces
     const route = `${request.method} ${url.pathname}`;
     const jar = cookies(request);
     if (route === 'POST /api/login') {
-      let code: unknown;
-      try {
-        code = (JSON.parse((await readBody(request, MAX_API_BODY)).toString('utf8')) as { code?: unknown }).code;
-      } catch (error) {
-        if (error instanceof HttpError) throw error;
+      await readBody(request, MAX_API_BODY);
+      if (signedIn(request)) {
+        json(response, 200, { status: 'ok' });
+        return;
       }
-      const result = auth.login({
-        code: typeof code === 'string' ? code : '',
-        browserToken: jar[BROWSER_COOKIE],
+      const result = auth.requestAccess({
         name: browserName(request.headers['user-agent']),
         address: (request.socket.remoteAddress ?? '').replace(/^::ffff:/i, ''),
       });
-      if (result.status === 'ok') json(response, 200, { status: 'ok' }, { 'set-cookie': signInCookies(result.signIn) });
-      else if (result.status === 'pending') {
+      if (result.status === 'pending') {
         json(response, 200, { status: 'pending', matchCode: result.matchCode, expiresAt: result.expiresAt }, {
           'set-cookie': [cookie(REQUEST_COOKIE, result.requestToken, REQUEST_MS)],
         });
       } else if (result.status === 'limited') {
         json(response, 429, { status: 'limited', retryAfterMs: result.retryAfterMs });
-      } else json(response, result.status === 'busy' ? 503 : 403, { status: result.status });
+      } else json(response, 503, { status: result.status });
       return;
     }
     if (route === 'POST /api/login/poll') {
@@ -258,7 +253,7 @@ export function createWebAccessServer(options: WebAccessServerOptions): WebAcces
     if (route === 'POST /api/logout') {
       auth.remove(browser.id);
       json(response, 200, { status: 'ok' }, {
-        'set-cookie': [cookie(SESSION_COOKIE, '', 0), cookie(BROWSER_COOKIE, '', 0)],
+        'set-cookie': [cookie(SESSION_COOKIE, '', 0), cookie(LEGACY_BROWSER_COOKIE, '', 0)],
       });
       return;
     }

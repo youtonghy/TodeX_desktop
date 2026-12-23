@@ -201,12 +201,11 @@ test('serves browsers only while web access is on and each one was allowed', asy
   const browser = await request.newContext({ baseURL: origin, ignoreHTTPSErrors: true, extraHTTPHeaders: { origin } });
   await expect(browser.get('/')).rejects.toThrow('ECONNREFUSED');
 
-  const { accessCode } = await page.evaluate(() => window.todexDesktop.webAccess.setEnabled(true));
+  await page.evaluate(() => window.todexDesktop.webAccess.setEnabled(true));
   expect(await (await browser.get('/')).text()).toContain('name="todex-web-access"');
   expect((await browser.get('/api/session')).status()).toBe(401);
-  expect((await browser.post('/api/login', { data: { code: 'AAAAA-AAAAA' } })).status()).toBe(403);
-  // The right code alone does not let a new browser in.
-  const login = await (await browser.post('/api/login', { data: { code: accessCode } })).json();
+  // Requesting access does not let a new browser in until allowed on the desktop.
+  const login = await (await browser.post('/api/login', { data: {} })).json();
   expect(login).toMatchObject({ status: 'pending' });
   expect((await browser.get('/api/session')).status()).toBe(401);
 

@@ -1,10 +1,10 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 
 /**
- * Who may use web access. A browser signs in with the access code; the first
- * time, the user also has to allow it on this desktop (both sides show the
- * same match code). An allowed browser keeps a token, so once its sign-in
- * expires it needs only the access code again, until it is removed.
+ * Who may use web access. A browser requests authorization from this desktop
+ * and waits for the user to allow it (both sides display the same passive
+ * match code). An approved browser receives a fixed 7-day session; once it
+ * expires or is removed, the browser has to request authorization again.
  */
 
 export const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
@@ -13,11 +13,10 @@ export const REQUEST_MS = 3 * 60 * 1000;
 const REQUEST_IDLE_MS = 20 * 1000;
 const MAX_REQUESTS = 5;
 const MAX_BROWSERS = 50;
-const FAILURE_WINDOW_MS = 10 * 60 * 1000;
-const MAX_FAILURES = 5;
+const RATE_WINDOW_MS = 10 * 60 * 1000;
+const MAX_DENIALS = 3;
+const MAX_REQUESTS_PER_IP = 5;
 const SEEN_INTERVAL_MS = 60 * 1000;
-/** No 0/O, 1/I/L: the code is read off one screen and typed on another. */
-const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 
 /** Persisted; tokens only as hashes. */
 export type BrowserRecord = {
@@ -26,7 +25,6 @@ export type BrowserRecord = {
   address: string;
   approvedAt: number;
   lastSeenAt: number;
-  tokenHash: string;
   sessionHash: string;
   sessionExpiresAt: number;
 };
@@ -34,17 +32,14 @@ export type BrowserRecord = {
 export type LoginRequest = { id: string; matchCode: string; name: string; address: string; expiresAt: number };
 type PendingRequest = LoginRequest & { secretHash: string; polledAt: number; state: 'pending' | 'approved' | 'rejected' };
 
-export type SignIn = { browserId: string; browserToken: string; sessionToken: string };
+export type SignIn = { browserId: string; sessionToken: string };
 export type LoginResult =
-  | { status: 'ok'; signIn: SignIn }
   | { status: 'pending'; requestToken: string; matchCode: string; expiresAt: number }
-  | { status: 'denied' }
   | { status: 'limited'; retryAfterMs: number }
   | { status: 'busy' };
 export type PollResult = { status: 'pending' } | { status: 'ok'; signIn: SignIn } | { status: 'rejected' } | { status: 'expired' };
 
 export type AuthOptions = {
-  code: () => string;
   load: () => BrowserRecord[];
   save: (browsers: BrowserRecord[]) => void;
   /** The waiting requests changed. */
@@ -61,12 +56,9 @@ function sameText(a: string, b: string): boolean {
   return timingSafeEqual(createHash('sha256').update(a).digest(), createHash('sha256').update(b).digest());
 }
 
-export function generateAccessCode(): string {
-  const chars = Array.from({ length: 10 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
-  return `${chars.slice(0, 5)}-${chars.slice(5)}`;
+function stripLegacy({ id, name, address, approvedAt, lastSeenAt, sessionHash, sessionExpiresAt }: BrowserRecord): BrowserRecord {
+  return { id, name, address, approvedAt, lastSeenAt, sessionHash, sessionExpiresAt };
 }
-
-const normalizeCode = (code: string) => code.toUpperCase().replace(/[^0-9A-Z]/g, '');
 
 /** `<id>.<secret>` as the cookies carry it. */
 function splitToken(value: string | undefined): [string, string] | null {
@@ -76,7 +68,8 @@ function splitToken(value: string | undefined): [string, string] | null {
 
 export class WebAccessAuth {
   private readonly requests = new Map<string, PendingRequest>();
-  private readonly failures = new Map<string, number[]>();
+  private readonly denials = new Map<string, number[]>();
+  private readonly attempts = new Map<string, number[]>();
   private readonly options: AuthOptions;
   private readonly now: () => number;
 
@@ -85,28 +78,20 @@ export class WebAccessAuth {
     this.now = options.now ?? Date.now;
   }
 
-  login(input: { code: string; browserToken?: string; name: string; address: string }): LoginResult {
+  requestAccess(input: { name: string; address: string }): LoginResult {
     this.sweep();
-    const recent = (this.failures.get(input.address) ?? []).filter((at) => this.now() - at < FAILURE_WINDOW_MS);
-    if (recent.length >= MAX_FAILURES) return { status: 'limited', retryAfterMs: recent[0] + FAILURE_WINDOW_MS - this.now() };
-    const expected = normalizeCode(this.options.code());
-    if (!expected || !sameText(normalizeCode(input.code), expected)) {
-      this.fail(input.address);
-      return { status: 'denied' };
+    const recentDenials = (this.denials.get(input.address) ?? []).filter((at) => this.now() - at < RATE_WINDOW_MS);
+    if (recentDenials.length >= MAX_DENIALS) {
+      return { status: 'limited', retryAfterMs: recentDenials[0] + RATE_WINDOW_MS - this.now() };
     }
-    const known = this.browserFor(input.browserToken);
-    if (known) {
-      this.failures.delete(input.address);
-      const sessionToken = token();
-      this.update(known.id, {
-        address: input.address, name: input.name, lastSeenAt: this.now(),
-        sessionHash: hash(sessionToken), sessionExpiresAt: this.now() + SESSION_MS,
-      });
-      return { status: 'ok', signIn: { browserId: known.id, browserToken: input.browserToken!, sessionToken: `${known.id}.${sessionToken}` } };
+    const recentAttempts = (this.attempts.get(input.address) ?? []).filter((at) => this.now() - at < RATE_WINDOW_MS);
+    if (recentAttempts.length >= MAX_REQUESTS_PER_IP) {
+      return { status: 'limited', retryAfterMs: recentAttempts[0] + RATE_WINDOW_MS - this.now() };
     }
     // Asking again from the same address replaces its earlier request.
     for (const [id, request] of this.requests) if (request.address === input.address) this.requests.delete(id);
     if (this.requests.size >= MAX_REQUESTS) return { status: 'busy' };
+    this.attempts.set(input.address, [...recentAttempts, this.now()].slice(-MAX_REQUESTS_PER_IP));
     const id = randomBytes(9).toString('base64url');
     const secret = token();
     const request: PendingRequest = {
@@ -134,9 +119,9 @@ export class WebAccessAuth {
     if (request.state === 'pending') return { status: 'pending' };
     this.requests.delete(request.id);
     if (request.state === 'rejected') return { status: 'rejected' };
-    this.failures.delete(request.address);
+    this.denials.delete(request.address);
+    this.attempts.delete(request.address);
     const browserId = randomBytes(9).toString('base64url');
-    const browserSecret = token();
     const sessionSecret = token();
     const record: BrowserRecord = {
       id: browserId,
@@ -144,14 +129,14 @@ export class WebAccessAuth {
       address: request.address,
       approvedAt: this.now(),
       lastSeenAt: this.now(),
-      tokenHash: hash(browserSecret),
       sessionHash: hash(sessionSecret),
       sessionExpiresAt: this.now() + SESSION_MS,
     };
-    const browsers = [...this.options.load(), record].sort((a, b) => b.lastSeenAt - a.lastSeenAt);
+    const active = this.options.load().filter((item) => this.isActive(item)).map(stripLegacy);
+    const browsers = [...active, record].sort((a, b) => b.lastSeenAt - a.lastSeenAt);
     for (const dropped of browsers.slice(MAX_BROWSERS)) this.options.onSignedOut(dropped.id);
     this.options.save(browsers.slice(0, MAX_BROWSERS));
-    return { status: 'ok', signIn: { browserId, browserToken: `${browserId}.${browserSecret}`, sessionToken: `${browserId}.${sessionSecret}` } };
+    return { status: 'ok', signIn: { browserId, sessionToken: `${browserId}.${sessionSecret}` } };
   }
 
   cancel(requestToken: string | undefined): void {
@@ -168,7 +153,12 @@ export class WebAccessAuth {
     const request = this.requests.get(requestId);
     if (!request || request.state !== 'pending') return false;
     request.state = approved ? 'approved' : 'rejected';
-    if (!approved) this.fail(request.address);
+    if (approved) {
+      this.denials.delete(request.address);
+      this.attempts.delete(request.address);
+    } else {
+      this.recordDenial(request.address);
+    }
     this.announce();
     return true;
   }
@@ -177,7 +167,7 @@ export class WebAccessAuth {
   session(sessionToken: string | undefined): BrowserRecord | null {
     const parts = splitToken(sessionToken);
     const record = parts ? this.options.load().find((item) => item.id === parts[0]) : undefined;
-    if (!parts || !record?.sessionHash || record.sessionExpiresAt <= this.now()) return null;
+    if (!parts || !record || !this.isActive(record)) return null;
     if (!sameText(hash(parts[1]), record.sessionHash)) return null;
     if (this.now() - record.lastSeenAt > SEEN_INTERVAL_MS) this.update(record.id, { lastSeenAt: this.now() });
     return record;
@@ -185,15 +175,8 @@ export class WebAccessAuth {
 
   /** Ends the sign-in and forgets the browser: it must be allowed again. */
   remove(browserId: string): void {
-    this.options.save(this.options.load().filter((item) => item.id !== browserId));
+    this.options.save(this.options.load().filter((item) => item.id !== browserId).map(stripLegacy));
     this.options.onSignedOut(browserId);
-  }
-
-  /** Ends every sign-in (the access code changed); browsers stay allowed. */
-  signOutAll(): void {
-    const browsers = this.options.load();
-    this.options.save(browsers.map((item) => ({ ...item, sessionHash: '', sessionExpiresAt: 0 })));
-    for (const item of browsers) this.options.onSignedOut(item.id);
   }
 
   pending(): LoginRequest[] {
@@ -208,7 +191,7 @@ export class WebAccessAuth {
     this.announce();
   }
 
-  /** Drops requests that expired or whose browser left. */
+  /** Drops requests that expired or whose browser left, stale rate-limit windows, and expired sessions. */
   sweep(announce = true): void {
     let dropped = false;
     for (const [id, request] of this.requests) {
@@ -216,24 +199,36 @@ export class WebAccessAuth {
       this.requests.delete(id);
       dropped = true;
     }
-    for (const [address, times] of this.failures) {
-      if (times.every((at) => this.now() - at >= FAILURE_WINDOW_MS)) this.failures.delete(address);
+    this.pruneMap(this.denials);
+    this.pruneMap(this.attempts);
+    const loaded = this.options.load();
+    const expired = loaded.filter((item) => !this.isActive(item));
+    if (expired.length) {
+      this.options.save(loaded.filter((item) => this.isActive(item)).map(stripLegacy));
+      for (const item of expired) this.options.onSignedOut(item.id);
     }
     if (dropped && announce) this.announce();
   }
 
-  private browserFor(browserToken: string | undefined): BrowserRecord | null {
-    const parts = splitToken(browserToken);
-    const record = parts ? this.options.load().find((item) => item.id === parts[0]) : undefined;
-    return parts && record && sameText(hash(parts[1]), record.tokenHash) ? record : null;
+  private isActive(record: BrowserRecord): boolean {
+    return Boolean(record.sessionHash) && record.sessionExpiresAt > this.now();
+  }
+
+  private pruneMap(map: Map<string, number[]>): void {
+    for (const [address, times] of map) {
+      const kept = times.filter((at) => this.now() - at < RATE_WINDOW_MS);
+      if (kept.length) map.set(address, kept);
+      else map.delete(address);
+    }
   }
 
   private update(id: string, patch: Partial<BrowserRecord>): void {
-    this.options.save(this.options.load().map((item) => (item.id === id ? { ...item, ...patch } : item)));
+    this.options.save(this.options.load().map((item) => stripLegacy(item.id === id ? { ...item, ...patch } : item)));
   }
 
-  private fail(address: string): void {
-    this.failures.set(address, [...(this.failures.get(address) ?? []), this.now()].slice(-MAX_FAILURES));
+  private recordDenial(address: string): void {
+    const recent = (this.denials.get(address) ?? []).filter((at) => this.now() - at < RATE_WINDOW_MS);
+    this.denials.set(address, [...recent, this.now()].slice(-MAX_DENIALS));
   }
 
   private announce(): void {

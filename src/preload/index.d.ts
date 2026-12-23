@@ -172,8 +172,6 @@ export type TodeXDesktopApi = {
     /** Rejects for an invalid port; one in use is reported in the state. */
     setPort: (port: number) => Promise<WebAccessState>;
     setGrants: (grants: WebAccessGrant[]) => Promise<WebAccessState>;
-    /** Makes a new access code and signs every browser out. */
-    regenerateCode: () => Promise<WebAccessState>;
     /** Signs the browser out; it has to be allowed again. */
     removeBrowser: (id: string) => Promise<WebAccessState>;
     decide: (requestId: string, approved: boolean) => Promise<WebAccessState>;

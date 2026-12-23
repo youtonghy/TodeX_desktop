@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import WebSocket from 'ws';
 import type { SecureTransport } from '@todex/protocol/secureTransport';
-import { REQUEST_MS, SESSION_MS, WebAccessAuth, generateAccessCode, type BrowserRecord, type LoginRequest, type LoginResult } from '../src/main/webAccess/auth.ts';
+import { REQUEST_MS, SESSION_MS, WebAccessAuth, type BrowserRecord, type LoginRequest, type LoginResult } from '../src/main/webAccess/auth.ts';
 import { createTlsIdentity, isUsableTlsIdentity } from '../src/main/webAccess/certificate.ts';
 import { isAllowedHost, isLocalNetworkAddress, lanAddresses } from '../src/main/webAccess/network.ts';
 import { allowsCommand, allowsRequest, normalizeGrants, type WebGrant } from '../src/main/webAccess/policy.ts';
@@ -71,27 +71,34 @@ test('physical interfaces are offered before virtual ones', () => {
 
 function authFixture() {
   let now = 1_000_000;
-  let code = generateAccessCode();
   let browsers: BrowserRecord[] = [];
   let requests: LoginRequest[] = [];
   const signedOut: string[] = [];
   const auth = new WebAccessAuth({
-    code: () => code,
     load: () => browsers,
     save: (next) => { browsers = next; },
     onRequests: (next) => { requests = next; },
     onSignedOut: (id) => signedOut.push(id),
     now: () => now,
   });
-  const login = (over: Partial<Parameters<WebAccessAuth['login']>[0]> = {}) => auth.login({ code, name: 'Safari · iPhone', address: '192.168.1.9', ...over });
-  return { auth, login, signedOut, requests: () => requests, browsers: () => browsers, advance: (ms: number) => { now += ms; }, setCode: (next: string) => { code = next; }, code: () => code };
+  const requestAccess = (over: Partial<Parameters<WebAccessAuth['requestAccess']>[0]> = {}) =>
+    auth.requestAccess({ name: 'Safari · iPhone', address: '192.168.1.9', ...over });
+  return {
+    auth,
+    requestAccess,
+    signedOut,
+    requests: () => requests,
+    browsers: () => browsers,
+    setBrowsers: (next: BrowserRecord[]) => { browsers = next; },
+    advance: (ms: number) => { now += ms; },
+  };
 }
 const pending = (result: LoginResult) => {
   assert.equal(result.status, 'pending');
   return result as Extract<LoginResult, { status: 'pending' }>;
 };
-function approve(fixture: ReturnType<typeof authFixture>) {
-  const { requestToken } = pending(fixture.login());
+function approve(fixture: ReturnType<typeof authFixture>, over: Partial<Parameters<WebAccessAuth['requestAccess']>[0]> = {}) {
+  const { requestToken } = pending(fixture.requestAccess(over));
   assert.equal(fixture.auth.decide(fixture.requests()[0].id, true), true);
   const result = fixture.auth.poll(requestToken);
   assert.equal(result.status, 'ok');
@@ -100,7 +107,7 @@ function approve(fixture: ReturnType<typeof authFixture>) {
 
 test('a new browser is let in only after the user allows it', () => {
   const fixture = authFixture();
-  const request = pending(fixture.login());
+  const request = pending(fixture.requestAccess());
   assert.equal(fixture.requests()[0].matchCode, request.matchCode);
   assert.equal(fixture.auth.poll(request.requestToken).status, 'pending');
   assert.equal(fixture.auth.poll(`${request.requestToken}x`).status, 'expired');
@@ -114,13 +121,13 @@ test('a new browser is let in only after the user allows it', () => {
 
 test('a denied, cancelled, expired or abandoned request lets nobody in', () => {
   const fixture = authFixture();
-  const denied = pending(fixture.login());
+  const denied = pending(fixture.requestAccess());
   fixture.auth.decide(fixture.requests()[0].id, false);
   assert.equal(fixture.auth.poll(denied.requestToken).status, 'rejected');
-  const cancelled = pending(fixture.login());
+  const cancelled = pending(fixture.requestAccess());
   fixture.auth.cancel(cancelled.requestToken);
   assert.equal(fixture.requests().length, 0);
-  const expired = pending(fixture.login());
+  const expired = pending(fixture.requestAccess());
   const { id } = fixture.requests()[0];
   for (let waited = 0; waited < REQUEST_MS; waited += 10_000) {
     fixture.auth.poll(expired.requestToken);
@@ -128,7 +135,7 @@ test('a denied, cancelled, expired or abandoned request lets nobody in', () => {
   }
   assert.equal(fixture.auth.decide(id, true), false);
   assert.equal(fixture.auth.poll(expired.requestToken).status, 'expired');
-  const abandoned = pending(fixture.login());
+  const abandoned = pending(fixture.requestAccess());
   fixture.advance(21_000);
   fixture.auth.sweep();
   assert.equal(fixture.requests().length, 0);
@@ -136,41 +143,87 @@ test('a denied, cancelled, expired or abandoned request lets nobody in', () => {
   assert.equal(fixture.browsers().length, 0);
 });
 
-test('an allowed browser needs only the code once its sign-in expires, until it is removed', () => {
+test('an approved browser expires after 7 fixed days, is pruned, and must request approval again', () => {
   const fixture = authFixture();
   const signIn = approve(fixture);
   assert.ok(fixture.auth.session(signIn.sessionToken));
-  fixture.advance(SESSION_MS + 1);
+  fixture.advance(SESSION_MS - 1_000);
+  assert.ok(fixture.auth.session(signIn.sessionToken));
+  fixture.advance(2_000);
   assert.equal(fixture.auth.session(signIn.sessionToken), null);
-  assert.equal(fixture.login({ code: 'WRONG', browserToken: signIn.browserToken }).status, 'denied');
-  const again = fixture.login({ browserToken: signIn.browserToken });
-  assert.equal(again.status, 'ok');
-  fixture.auth.remove(signIn.browserId);
+  fixture.auth.sweep();
+  assert.equal(fixture.browsers().length, 0);
   assert.deepEqual(fixture.signedOut, [signIn.browserId]);
-  assert.equal(fixture.auth.session((again as { signIn: { sessionToken: string } }).signIn.sessionToken), null);
-  assert.equal(fixture.login({ browserToken: signIn.browserToken }).status, 'pending');
+  assert.equal(fixture.requestAccess().status, 'pending');
+  const second = approve(fixture);
+  fixture.auth.remove(second.browserId);
+  assert.deepEqual(fixture.signedOut, [signIn.browserId, second.browserId]);
+  assert.equal(fixture.auth.session(second.sessionToken), null);
 });
 
-test('a changed code signs everyone out', () => {
+test('legacy tokenHash is stripped when saving browsers', () => {
   const fixture = authFixture();
-  const signIn = approve(fixture);
-  const old = fixture.code();
-  fixture.setCode(generateAccessCode());
-  fixture.auth.signOutAll();
-  assert.equal(fixture.auth.session(signIn.sessionToken), null);
-  assert.equal(fixture.login({ code: old, browserToken: signIn.browserToken }).status, 'denied');
-  assert.equal(fixture.login({ browserToken: signIn.browserToken }).status, 'ok');
+  const legacy = {
+    id: 'old',
+    name: 'Legacy',
+    address: '192.168.1.50',
+    approvedAt: 1_000_000,
+    lastSeenAt: 1_000_000,
+    tokenHash: 'legacy-hash',
+    sessionHash: 'session-hash',
+    sessionExpiresAt: 1_000_000 + SESSION_MS,
+  } as BrowserRecord & { tokenHash: string };
+  fixture.setBrowsers([legacy]);
+  approve(fixture);
+  assert.equal(fixture.browsers().length, 2);
+  assert.ok(!('tokenHash' in fixture.browsers().find((item) => item.id === 'old')!));
 });
 
-test('wrong codes are limited per address, and an empty code never matches', () => {
+test('denials and repeated requests are rate limited per address and cleared on approval', () => {
   const fixture = authFixture();
-  for (let attempt = 0; attempt < 5; attempt += 1) assert.equal(fixture.login({ code: 'NOPE' }).status, 'denied');
-  assert.equal(fixture.login().status, 'limited');
-  assert.equal(fixture.login({ address: '192.168.1.10' }).status, 'pending');
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const req = pending(fixture.requestAccess());
+    assert.equal(fixture.auth.decide(fixture.requests()[0].id, false), true);
+    assert.equal(fixture.auth.poll(req.requestToken).status, 'rejected');
+  }
+  assert.equal(fixture.requestAccess().status, 'limited');
+  assert.equal(fixture.requestAccess({ address: '192.168.1.10' }).status, 'pending');
   fixture.advance(10 * 60_000);
-  assert.equal(fixture.login().status, 'pending');
-  fixture.setCode('');
-  assert.equal(fixture.login({ code: '', address: '192.168.1.11' }).status, 'denied');
+  assert.equal(fixture.requestAccess().status, 'pending');
+  fixture.auth.clearRequests();
+
+  // Request + cancel spam is capped at 5 attempts per 10 minutes per IP.
+  const spammer = '192.168.1.20';
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const req = pending(fixture.requestAccess({ address: spammer }));
+    fixture.auth.cancel(req.requestToken);
+  }
+  assert.equal(fixture.requestAccess({ address: spammer }).status, 'limited');
+  fixture.advance(10 * 60_000);
+
+  // Two denials then an approval resets the counters for that address.
+  const forgiving = '192.168.1.21';
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const req = pending(fixture.requestAccess({ address: forgiving }));
+    fixture.auth.decide(fixture.requests()[0].id, false);
+    fixture.auth.poll(req.requestToken);
+  }
+  approve(fixture, { address: forgiving });
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const req = pending(fixture.requestAccess({ address: forgiving }));
+    fixture.auth.cancel(req.requestToken);
+  }
+  assert.equal(fixture.requestAccess({ address: forgiving }).status, 'limited');
+});
+
+test('global pending queue is capped at 5 concurrent requests', () => {
+  const fixture = authFixture();
+  for (let i = 0; i < 5; i += 1) {
+    assert.equal(fixture.requestAccess({ address: `192.168.1.${30 + i}` }).status, 'pending');
+  }
+  assert.equal(fixture.requestAccess({ address: '192.168.1.99' }).status, 'busy');
+  // Replacing an existing pending request from the same address still succeeds.
+  assert.equal(fixture.requestAccess({ address: '192.168.1.30' }).status, 'pending');
 });
 
 // ---- server ---------------------------------------------------------------
@@ -183,7 +236,6 @@ let browsers: BrowserRecord[] = [];
 let requests: LoginRequest[] = [];
 let server: WebAccessServer;
 let port = 0;
-const CODE = 'ABCDE-FGHJK';
 
 const transport = {
   fetchStream: async (request: { method: string; path: string; query?: string; headers: Record<string, string>; body: Uint8Array }) => {
@@ -204,7 +256,6 @@ const transport = {
 } as unknown as SecureTransport;
 
 const auth = new WebAccessAuth({
-  code: () => CODE,
   load: () => browsers,
   save: (next) => { browsers = next; },
   onRequests: (next) => { requests = next; },
@@ -262,12 +313,16 @@ function call(method: string, path: string, { body, cookie, headers = {} }: { bo
 }
 const jar = (answer: Answer) => (answer.headers['set-cookie'] as string[]).map((item) => item.split(';')[0]).filter((item) => !item.endsWith('=')).join('; ');
 async function signIn(): Promise<string> {
-  const waiting = await call('POST', '/api/login', { body: { code: CODE } });
+  const waiting = await call('POST', '/api/login', { body: {} });
   assert.equal(waiting.json.status, 'pending');
   auth.decide(requests[0].id, true);
   const done = await call('POST', '/api/login/poll', { body: {}, cookie: jar(waiting) });
   assert.equal(done.json.status, 'ok');
-  for (const item of done.headers['set-cookie'] as string[]) assert.match(item, /HttpOnly; Secure; SameSite=Strict/);
+  const setCookies = done.headers['set-cookie'] as string[];
+  for (const item of setCookies) assert.match(item, /HttpOnly; Secure; SameSite=Strict/);
+  assert.ok(setCookies.some((item) => item.startsWith('todex_web_session=') && !item.startsWith('todex_web_session=;')));
+  assert.ok(setCookies.some((item) => item.startsWith('todex_web_browser=;') && /Max-Age=0/.test(item)));
+  assert.ok(setCookies.some((item) => item.startsWith('todex_web_request=;') && /Max-Age=0/.test(item)));
   return jar(done);
 }
 
@@ -286,8 +341,18 @@ test('nothing but the sign-in answers without a session', async () => {
   for (const [method, path] of [['GET', '/api/session'], ['GET', '/api/history-key?backend=default-backend'], ['GET', '/backend/web-1/v2/version'], ['GET', '/backend/web-1/v2/transport-policy']]) {
     assert.equal((await call(method, path)).status, 401, path);
   }
-  assert.equal((await call('POST', '/api/login', { body: { code: CODE }, headers: { origin: 'https://127.0.0.1:1' } })).status, 403);
+  assert.equal((await call('POST', '/api/login', { body: {}, headers: { origin: 'https://127.0.0.1:1' } })).status, 403);
   assert.equal(seen.length, 0);
+});
+
+test('a signed-in browser requesting access again succeeds immediately without prompting', async () => {
+  const cookie = await signIn();
+  const before = requests.length;
+  const repeat = await call('POST', '/api/login', { body: {}, cookie });
+  assert.equal(repeat.status, 200);
+  assert.deepEqual(repeat.json, { status: 'ok' });
+  assert.equal(requests.length, before);
+  for (const browser of [...browsers]) auth.remove(browser.id);
 });
 
 test('a signed-in browser reaches what is allowed, stripped of its cookies', async () => {

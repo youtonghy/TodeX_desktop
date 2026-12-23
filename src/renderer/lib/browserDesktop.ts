@@ -201,7 +201,6 @@ export function installBrowserDesktopBridge(): void {
         setEnabled: unavailable,
         setPort: unavailable,
         setGrants: unavailable,
-        regenerateCode: unavailable,
         removeBrowser: unavailable,
         decide: unavailable,
         onState: () => () => undefined,

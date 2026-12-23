@@ -6,7 +6,7 @@ import { ipcServerInstance } from '@todex/protocol/ipcServerUrl';
 import { createSecureTransport, deviceRequestSigner, type SecureTransport, type SecureTransportProfile } from '@todex/protocol/secureTransport';
 import type { WebAccessState } from '../../preload/webAccessTypes';
 import { mainT } from '../i18n';
-import { WebAccessAuth, generateAccessCode, type BrowserRecord, type LoginRequest } from './auth.ts';
+import { WebAccessAuth, type BrowserRecord, type LoginRequest } from './auth.ts';
 import { certificateFingerprint, createTlsIdentity, isUsableTlsIdentity, type TlsIdentity } from './certificate.ts';
 import { lanAddresses } from './network.ts';
 import { normalizeGrants, type WebGrant } from './policy.ts';
@@ -25,7 +25,7 @@ const DEFAULT_PROFILE_ID = 'default-backend';
 /** Preferences browsers take over from this desktop. */
 const SHARED_PREFERENCE_KEYS = ['todex.desktop.smartWorkMode.v1', 'todex.desktop.providerModelPreferences.v1'];
 
-type Config = { enabled: boolean; port: number; code: string; grants: WebGrant[]; browsers: BrowserRecord[]; tls: TlsIdentity | null };
+type Config = { enabled: boolean; port: number; grants: WebGrant[]; browsers: BrowserRecord[]; tls: TlsIdentity | null };
 type Profile = SecureTransportProfile & { id: string; name: string; labelColor?: string; tenantId?: string };
 
 export type WebAccessHost = {
@@ -61,7 +61,6 @@ export class WebAccessManager {
 
   constructor(private readonly host: WebAccessHost) {
     this.auth = new WebAccessAuth({
-      code: () => this.config().code,
       load: () => this.config().browsers,
       save: (browsers) => {
         this.patch({ browsers });
@@ -83,12 +82,6 @@ export class WebAccessManager {
     handle('webAccess:setPort', (_event, port: unknown) => this.setPort(port));
     handle('webAccess:setGrants', (_event, grants: unknown) => {
       this.patch({ grants: normalizeGrants(grants) });
-      return this.publish();
-    });
-    handle('webAccess:regenerateCode', () => {
-      this.patch({ code: generateAccessCode() });
-      this.auth.clearRequests();
-      this.auth.signOutAll();
       return this.publish();
     });
     handle('webAccess:removeBrowser', (_event, id: unknown) => {
@@ -121,8 +114,7 @@ export class WebAccessManager {
   }
 
   private setEnabled(enabled: boolean): Promise<WebAccessState> {
-    const config = this.config();
-    this.patch({ enabled, ...(enabled && !config.code ? { code: generateAccessCode() } : {}) });
+    this.patch({ enabled });
     return this.apply();
   }
 
@@ -178,19 +170,19 @@ export class WebAccessManager {
 
   private state(): WebAccessState {
     const config = this.config();
+    const now = Date.now();
     const names = lanAddresses();
     return {
       enabled: config.enabled,
       running: this.server !== null,
       error: this.error,
       port: config.port,
-      accessCode: config.code,
       urls: names.map((name) => `https://${name}:${config.port}/`),
       fingerprint: config.tls ? certificateFingerprint(config.tls) : null,
       grants: config.grants,
-      browsers: config.browsers.map(({ id, name, address, approvedAt, lastSeenAt, sessionHash, sessionExpiresAt }) => ({
-        id, name, address, approvedAt, lastSeenAt, signedIn: Boolean(sessionHash) && sessionExpiresAt > Date.now(),
-      })),
+      browsers: config.browsers
+        .filter((item) => Boolean(item.sessionHash) && item.sessionExpiresAt > now)
+        .map(({ id, name, address, approvedAt, lastSeenAt }) => ({ id, name, address, approvedAt, lastSeenAt })),
       requests: this.requests,
     };
   }
@@ -203,12 +195,29 @@ export class WebAccessManager {
 
   private config(): Config {
     const raw = this.host.read(WEB_ACCESS_STORE_KEY) as Partial<Config> | null | undefined;
+    const browsers = Array.isArray(raw?.browsers)
+      ? raw.browsers.flatMap((entry): BrowserRecord[] => {
+        if (!entry || typeof entry !== 'object') return [];
+        const item = entry as Partial<BrowserRecord>;
+        if (typeof item.id !== 'string' || !item.id || typeof item.sessionHash !== 'string' || typeof item.sessionExpiresAt !== 'number') {
+          return [];
+        }
+        return [{
+          id: item.id,
+          name: typeof item.name === 'string' ? item.name : '',
+          address: typeof item.address === 'string' ? item.address : '',
+          approvedAt: typeof item.approvedAt === 'number' ? item.approvedAt : 0,
+          lastSeenAt: typeof item.lastSeenAt === 'number' ? item.lastSeenAt : 0,
+          sessionHash: item.sessionHash,
+          sessionExpiresAt: item.sessionExpiresAt,
+        }];
+      })
+      : [];
     return {
       enabled: raw?.enabled === true,
       port: validPort(raw?.port) ? raw.port : DEFAULT_PORT,
-      code: typeof raw?.code === 'string' ? raw.code : '',
       grants: normalizeGrants(raw?.grants),
-      browsers: Array.isArray(raw?.browsers) ? raw.browsers : [],
+      browsers,
       tls: raw?.tls ?? null,
     };
   }
