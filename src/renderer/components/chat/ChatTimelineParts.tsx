@@ -1242,6 +1242,16 @@ export const ChatTimelineItem = memo(function ChatTimelineItem({
       ? toolElapsed(lastEntry, true) : undefined;
     /** One step's content, on the group's guide or inside a subagent's row. */
     const renderStepBody = (entry: TimelineEntry): ReactNode => {
+      if (entry.providerNotice === 'auto_review') {
+        const label = t(AUTO_REVIEWS[entry.providerNoticeReviewStatus ?? 'approved'], { agent: agentName });
+        const body = entry.subtitle || entry.providerNoticeDetail;
+        return (
+          <div className="flex min-w-0 flex-col gap-0.5 py-1" title={entry.providerNoticeDetail || undefined}>
+            <span className="text-body-regular text-text-secondary">{label}</span>
+            {body ? <p className="max-w-full overflow-x-auto whitespace-pre-wrap wrap-anywhere text-caption-1-regular text-text-tertiary">{body}</p> : null}
+          </div>
+        );
+      }
       if (!isChatToolEntry(entry)) {
         // The protocol titles every reasoning row "思考中", even after
         // the turn ends; only the step still streaming is thinking.

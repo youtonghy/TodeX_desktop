@@ -79,9 +79,13 @@ export type ChatRenderItem =
  * as a standalone line, while still splitting adjacent tool runs. A summary
  * replay's progress stub has no text yet (often an empty provider envelope,
  * e.g. Pi's per-message start), so it folds with the steps around it and
- * hydrates with them; only real narration splits the trace once loaded. */
+ * hydrates with them; only real narration splits the trace once loaded.
+ * `auto_review` notices (Codex's automatic approval reviewer) fold into the
+ * working trace as well so per-action reviews do not split consecutive tool
+ * runs into separate collapsed groups. */
 function isFoldedStepEntry(entry: TimelineEntry): boolean {
-  return isStepProgressEntry(entry) && (entry.category !== 'assistant_progress' || entry.detailStub === true);
+  return (isStepProgressEntry(entry) && (entry.category !== 'assistant_progress' || entry.detailStub === true))
+    || entry.providerNotice === 'auto_review';
 }
 
 /** Consecutive steps fold into one trace; text between two runs starts a new

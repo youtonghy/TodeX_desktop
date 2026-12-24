@@ -598,16 +598,21 @@ for (const theme of ['light', 'dark'] as Theme[]) {
       await expect(steps).toBeHidden();
     });
 
-    // Codex's own warning and auto-review outcome: one quiet line each.
+    // Codex's own warning stays a quiet line; auto-review outcomes fold into
+    // the working process so per-action reviews do not split tool runs.
     test('Codex warning and auto-review notices', async ({ page, openDemo }) => {
       await openDemo(theme);
       await page.getByText('排查 Safari 下商品卡片抖动').first().click();
       await expect(page.getByRole('note').filter({ hasText: 'Codex CLI 配置警告' })).toBeVisible();
-      await expect(page.getByRole('note').filter({ hasText: 'Codex CLI 自动审查已批准：pnpm exec playwright' })).toBeVisible();
+      await expect(page.getByRole('note').filter({ hasText: 'Codex CLI 自动审查已批准' })).toHaveCount(0);
       // The conversation is still running: its folded steps show the running
       // tool's elapsed time, which ticks while the test runs.
       const elapsed = page.getByText(/^\d+m \d{2}s$/);
       await expect(elapsed).toBeVisible();
+      const processToggle = page.locator('main section > button[aria-expanded="false"]').first();
+      await processToggle.click();
+      await expect(page.getByText('Codex CLI 自动审查已批准')).toBeVisible();
+      await expect(page.getByText('pnpm exec playwright test --project=webkit catalog').first()).toBeVisible();
       await settle(page);
       await expect(page).toHaveScreenshot(`codex-notices-${theme}.png`, { mask: [...volatile(page), elapsed] });
     });
