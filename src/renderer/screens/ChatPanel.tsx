@@ -31,7 +31,7 @@ import { COMPOSER_CONTROL, COMPOSER_CONTROL_ICON, ComposerPopover, ComposerRound
 import { ProviderIcon } from '../components/ProviderIcon';
 import { type PermissionMode, providerDisplayName, type ProviderKind } from '@todex/protocol/v2';
 import { ModelReasoningCard } from '../components/ModelReasoningCard';
-import { VoiceInputButton } from '../components/chat/VoiceInputButton';
+import { VoiceCapturePopover, VoiceInputButton } from '../components/chat/VoiceInputButton';
 import { RadialMenu } from '@/components/ui/radial-menu';
 import { ScheduleConversationDialog } from '../components/ScheduleConversationDialog';
 import { CustomAgentDialog } from '../components/CustomAgentDialog';
@@ -499,7 +499,9 @@ export function ChatPanel(props: Props) {
               if (files.length > 0) void addBrowserFiles(files);
             }}
           />
-          <ConversationPromptInput
+          <div className="relative">
+            <VoiceCapturePopover voice={voice} />
+            <ConversationPromptInput
             submissionStatus={submissionStatus}
             value={draft}
             status={submissionStatus === 'sending' ? 'submitted' : thinking ? 'streaming' : 'ready'}
@@ -787,7 +789,7 @@ export function ChatPanel(props: Props) {
                     ) : null}
                     {/* A running recording keeps its controls if the service is turned off meanwhile. */}
                     {voiceServiceOn || voice.phase !== 'idle' ? (
-                      <VoiceInputButton voice={voice} isDisabled={readOnly || executionUnknown} />
+                      <VoiceInputButton voice={voice} isDisabled={readOnly || executionUnknown} inlineControls={false} />
                     ) : null}
                     <span ref={sendButtonRef} className="inline-flex">
                     <TooltipTrigger delay={400} isDisabled={sendWheel !== null}>
@@ -811,6 +813,7 @@ export function ChatPanel(props: Props) {
               </div>
             </ComposerLoader>
           </ConversationPromptInput>
+          </div>
           {currentProvider === 'pi' && runtime ? <PiExtensionPanel placement="belowEditor"
             extensionUi={runtime.extensionUi} /> : null}
           <RadialMenu

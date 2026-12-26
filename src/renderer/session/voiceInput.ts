@@ -95,10 +95,59 @@ function startFailure(error: unknown): string {
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : undefined);
 
+const LEVEL_BARS = 64;
+const LEVEL_INTERVAL_MS = 66;
+
+/** Samples live microphone loudness into a rolling 0..1 bar history for the
+ * waveform. Skips sampling under reduced motion so the panel stays static. */
+function startLevelMeter(stream: MediaStream, onLevels: (levels: readonly number[]) => void): () => void {
+  if (typeof AudioContext === 'undefined') return () => {};
+  if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    return () => {};
+  }
+  let context: AudioContext | null = null;
+  let source: MediaStreamAudioSourceNode | null = null;
+  let timer = 0;
+  try {
+    context = new AudioContext();
+    source = context.createMediaStreamSource(stream);
+    const analyser = context.createAnalyser();
+    analyser.fftSize = 256;
+    analyser.smoothingTimeConstant = 0.5;
+    source.connect(analyser);
+    const samples = new Uint8Array(analyser.fftSize);
+    const history = new Array<number>(LEVEL_BARS).fill(0);
+    timer = window.setInterval(() => {
+      analyser.getByteTimeDomainData(samples);
+      let sum = 0;
+      for (let i = 0; i < samples.length; i += 1) {
+        const delta = (samples[i] - 128) / 128;
+        sum += delta * delta;
+      }
+      const rms = Math.sqrt(sum / samples.length);
+      const level = Math.min(1, Math.max(0, (rms - 0.015) * 4.5));
+      history.shift();
+      history.push(level);
+      onLevels(history.slice());
+    }, LEVEL_INTERVAL_MS);
+  } catch {
+    source?.disconnect();
+    void context?.close().catch(() => {});
+    return () => {};
+  }
+  return () => {
+    window.clearInterval(timer);
+    source?.disconnect();
+    void context?.close().catch(() => {});
+  };
+}
+
 export type VoiceInput = {
   phase: VoicePhase;
   /** When the running recording started (`Date.now()`). */
   startedAt: number;
+  /** Live normalized microphone levels (`0..1`) while recording, when available. */
+  levels?: readonly number[];
   start: () => void;
   /** Ends the recording and transcribes it. */
   stop: () => void;
@@ -120,6 +169,7 @@ export function useVoiceInput({ target, backendId, api, onTranscript }: {
 }): VoiceInput {
   const [phase, setPhase] = useState<VoicePhase>('idle');
   const [startedAt, setStartedAt] = useState(0);
+  const [levels, setLevels] = useState<readonly number[] | undefined>(undefined);
   const recordingRef = useRef<Recording | null>(null);
   const callbacks = useRef({ api, onTranscript });
   callbacks.current = { api, onTranscript };
@@ -144,10 +194,13 @@ export function useVoiceInput({ target, backendId, api, onTranscript }: {
     const client = callbacks.current.api();
     let stream: MediaStream | null = null;
     let recorder: MediaRecorder | null = null;
+    let stopMeter = () => {};
     let limit = 0;
     let keepClip = true;
     const release = () => {
       window.clearTimeout(limit);
+      stopMeter();
+      stopMeter = () => {};
       stream?.getTracks().forEach((track) => track.stop());
     };
     const recording: Recording = {
@@ -166,6 +219,7 @@ export function useVoiceInput({ target, backendId, api, onTranscript }: {
       release();
       if (recordingRef.current === recording) {
         recordingRef.current = null;
+        setLevels(undefined);
         setPhase('idle');
       }
     };
@@ -211,6 +265,9 @@ export function useVoiceInput({ target, backendId, api, onTranscript }: {
           ).finally(finish);
         };
         recorder.start();
+        stopMeter = startLevelMeter(stream, (next) => {
+          if (recordingRef.current === recording) setLevels(next);
+        });
       } catch (error) {
         finish();
         toast.danger(startFailure(error), { description: messageOf(error) });
@@ -233,5 +290,5 @@ export function useVoiceInput({ target, backendId, api, onTranscript }: {
   useEffect(() => () => recordingRef.current?.end(false), []);
   useEffect(() => () => recordingRef.current?.end(true), [target]);
 
-  return { phase, startedAt, start, stop, cancel };
+  return { phase, startedAt, levels, start, stop, cancel };
 }

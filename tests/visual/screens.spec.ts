@@ -48,8 +48,11 @@ test('a voice recording joins the draft as text and is not sent', async ({ page,
   const composer = page.getByRole('textbox', { name: '消息输入' });
   await composer.fill('请');
   await page.getByRole('button', { name: '语音输入' }).click();
-  const stop = page.getByRole('button', { name: '停止并转写' });
-  await expect(stop).toContainText('0:01');
+  const capture = page.getByRole('region', { name: '语音输入' });
+  const stop = capture.getByRole('button', { name: /停止并转写/ });
+  await expect(stop).toBeVisible();
+  // Let the fake microphone buffer a brief clip before stopping.
+  await page.waitForTimeout(300);
   // The clip the backend gets is WAV whatever the browser recorded.
   await stop.click();
   await expect(composer).toHaveText('请把结账页的错误提示改成行内显示');
@@ -57,8 +60,16 @@ test('a voice recording joins the draft as text and is not sent', async ({ page,
 
   // A discarded recording leaves the draft alone.
   await page.getByRole('button', { name: '语音输入' }).click();
-  await page.getByRole('button', { name: '丢弃录音' }).click();
+  await capture.getByRole('button', { name: /丢弃录音/ }).click();
+  await expect(capture).toHaveCount(0);
   await expect(page.getByRole('button', { name: '语音输入' })).toBeEnabled();
+  await expect(composer).toHaveText('请把结账页的错误提示改成行内显示');
+
+  // Escape discards the recording too.
+  await page.getByRole('button', { name: '语音输入' }).click();
+  await expect(capture).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(capture).toHaveCount(0);
   await expect(composer).toHaveText('请把结账页的错误提示改成行内显示');
 });
 
@@ -66,10 +77,12 @@ test('a recording left behind in another conversation still reaches its own draf
   await openDemo();
   const composer = page.getByRole('textbox', { name: '消息输入' });
   await page.getByRole('button', { name: '语音输入' }).click();
-  await expect(page.getByRole('button', { name: '停止并转写' })).toContainText('0:01');
+  const capture = page.getByRole('region', { name: '语音输入' });
+  await expect(capture.getByRole('button', { name: /停止并转写/ })).toBeVisible();
+  await page.waitForTimeout(300);
   const conversations = page.getByRole('grid', { name: '对话' });
   await conversations.getByRole('row', { name: '为订单列表加分页' }).click();
-  await expect(page.getByRole('button', { name: '停止并转写' })).toHaveCount(0);
+  await expect(capture).toHaveCount(0);
   await expect(composer).toHaveText('');
   await conversations.getByRole('row', { name: '重构结账页表单校验' }).click();
   await expect(composer).toHaveText('把结账页的错误提示改成行内显示');
@@ -567,9 +580,10 @@ for (const theme of ['light', 'dark'] as Theme[]) {
     test('voice recording in the composer', async ({ page, openDemo }) => {
       await openDemo(theme);
       await page.getByRole('button', { name: '语音输入' }).click();
-      await expect(page.getByRole('button', { name: '停止并转写' })).toBeVisible();
+      await expect(page.getByRole('region', { name: '语音输入' })).toBeVisible();
       await page.mouse.move(0, 0);
-      await expect(page).toHaveScreenshot(`voice-recording-${theme}.png`, { mask: [...volatile(page), page.locator('[data-voice-elapsed]')] });
+      await settle(page);
+      await expect(page).toHaveScreenshot(`voice-recording-${theme}.png`, { mask: volatile(page) });
     });
 
     test('agent goal above the composer', async ({ page, openDemo }) => {
