@@ -265,6 +265,68 @@ test('serves the Kindle e-ink panel only while enabled and captures 600x800 PNG 
   await client.dispose();
 });
 
+test('reopens the main window from background even with Kindle capture active, and quits cleanly on non-macOS', async () => {
+  const probe = createServer();
+  await new Promise<void>((done) => { probe.listen(0, '0.0.0.0', done); });
+  const { port } = probe.address() as AddressInfo;
+  await new Promise((done) => { probe.close(done); });
+  await page.evaluate((value) => window.todexDesktop.kindlePanel.setPort(value), port);
+  await page.evaluate(() => window.todexDesktop.kindlePanel.setEnabled(true));
+
+  const client = await request.newContext({ baseURL: `http://127.0.0.1:${port}` });
+  expect((await client.get('/frame?bat=85&chg=1')).status()).toBe(200);
+  // Both the main window and the hidden offscreen Kindle capture window exist.
+  expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(2);
+
+  // Hiding the main window and firing second-instance reveals it without opening a duplicate.
+  await app.evaluate(({ BrowserWindow }) => {
+    const visible = BrowserWindow.getAllWindows().find((win) => win.isVisible());
+    visible?.hide();
+  });
+  await app.evaluate(({ app }) => {
+    app.emit('second-instance', {} as Electron.Event, [], process.cwd(), {});
+  });
+  expect(await app.evaluate(({ BrowserWindow }) => ({
+    total: BrowserWindow.getAllWindows().length,
+    visible: BrowserWindow.getAllWindows().filter((win) => win.isVisible()).length,
+  }))).toEqual({ total: 2, visible: 1 });
+
+  if (process.platform === 'darwin') {
+    await page.close();
+    // Hidden offscreen Kindle capture window keeps getAllWindows() non-empty.
+    await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
+
+    const reopenedViaActivate = app.waitForEvent('window');
+    await app.evaluate(({ app }) => {
+      app.emit('activate', {} as Electron.Event, false);
+    });
+    page = await reopenedViaActivate;
+    await expect(page.getByRole('button', { name: '自定义布局' })).toBeVisible({ timeout: 30_000 });
+
+    await page.close();
+    await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
+
+    const reopenedViaSecondInstance = app.waitForEvent('window');
+    await app.evaluate(({ app }) => {
+      app.emit('second-instance', {} as Electron.Event, [], process.cwd(), {});
+    });
+    page = await reopenedViaSecondInstance;
+    await expect(page.getByRole('button', { name: '自定义布局' })).toBeVisible({ timeout: 30_000 });
+  } else {
+    // Closing the main window on Linux/Windows quits cleanly instead of lingering
+    // invisibly because of the hidden offscreen Kindle capture window.
+    const exited = app.waitForEvent('close');
+    await page.close();
+    await exited;
+    await launch();
+    await expect(page.getByRole('button', { name: '自定义布局' })).toBeVisible({ timeout: 30_000 });
+  }
+
+  await page.evaluate(() => window.todexDesktop.kindlePanel.setEnabled(false));
+  await expect(client.get('/ping')).rejects.toThrow('ECONNREFUSED');
+  await client.dispose();
+});
+
 test('keeps the on-device history cache across a restart', async () => {
   // The renderer's IndexedDB (session/historyCache.ts) lives in the profile.
   const write = () => new Promise<void>((resolve, reject) => {

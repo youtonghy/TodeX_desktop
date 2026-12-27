@@ -22,6 +22,8 @@ export function createHtmlPngCapture(): HtmlPngCapture {
       height: HEIGHT,
       useContentSize: true,
       show: false,
+      skipTaskbar: true,
+      focusable: false,
       enableLargerThanScreen: true,
       backgroundColor: '#ffffff',
       webPreferences: {

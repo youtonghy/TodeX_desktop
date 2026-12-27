@@ -14,6 +14,7 @@ import { WEB_ACCESS_STORE_KEY, WebAccessManager } from './webAccess';
 import { KINDLE_PANEL_STORE_KEY, KindlePanelManager } from './kindlePanel';
 import { CONTAINER_PREFS_KEY, ContainerManager, type ContainerPrefs } from './container';
 import { createQuitCoordinator } from './quitCoordinator';
+import { createMainWindowLifecycle } from './windowLifecycle';
 import { createJsonStorePersistence } from './storePersistence';
 import { setIpcFetchImpl } from '@todex/protocol/ipcServerUrl';
 import { isMainLocale, mainT, setMainLocale } from './i18n';
@@ -74,7 +75,6 @@ const DEBUG_BUILD = isDebugBuild(BUILD_VERSION);
 
 
 let debugLogger: DebugLogger | null = null;
-let mainWindow: BrowserWindow | null = null;
 let previews: PreviewViews | null = null;
 
 function debugLog(level: DebugLogLevel, event: string, data?: unknown): void {
@@ -385,9 +385,7 @@ function applySystemAppIcon(): void {
   if (process.platform === 'darwin') {
     app.dock?.setIcon(icon);
   }
-  for (const window of BrowserWindow.getAllWindows()) {
-    window.setIcon(icon);
-  }
+  windowLifecycle.liveWindow()?.setIcon(icon);
 }
 
 /** Only web links leave the app; other schemes (file:, custom app handlers,
@@ -695,11 +693,7 @@ if (!singleInstance) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    const window = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
-    if (!window) return;
-    if (window.isMinimized()) window.restore();
-    window.show();
-    window.focus();
+    windowLifecycle.handleSecondInstance();
   });
   initializeDebugLogging();
 }
@@ -745,6 +739,14 @@ const quitCoordinator = createQuitCoordinator({
     return tasks;
   },
   quit: () => app.quit(),
+});
+
+const windowLifecycle = createMainWindowLifecycle({
+  platform: process.platform,
+  createWindow,
+  isQuitting: () => quitCoordinator.phase !== 'idle',
+  quit: () => app.quit(),
+  onClosed: () => previews?.closeAll(),
 });
 
 function stopLocalBackendOnQuit(): boolean {
@@ -976,16 +978,11 @@ app.whenReady().then(() => {
   nativeTheme.on('updated', () => {
     debugLog('info', 'theme.updated', { dark: nativeTheme.shouldUseDarkColors });
     applySystemAppIcon();
-    for (const window of BrowserWindow.getAllWindows()) {
-      window.webContents.send('theme:updated', nativeTheme.shouldUseDarkColors);
-    }
+    windowLifecycle.liveWindow()?.webContents.send('theme:updated', nativeTheme.shouldUseDarkColors);
   });
 
-  mainWindow = createWindow();
-  mainWindow.on('closed', () => {
-    previews?.closeAll();
-  });
-  const liveWindow = () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null);
+  const liveWindow = () => windowLifecycle.liveWindow();
+  windowLifecycle.markReady();
   // One preview partition (and forwarder) per backend; new tabs open in the
   // active backend's, existing tabs stay with the backend they were opened for.
   const previewProxies = new Map<string, PreviewProxy>();
@@ -1091,32 +1088,26 @@ app.whenReady().then(() => {
       writeStore(store);
     },
     onShowUpdates: () => {
-      const window = liveWindow();
+      const window = windowLifecycle.showOrOpenMainWindow();
       if (!window) return;
-      if (window.isMinimized()) window.restore();
-      window.show();
-      window.focus();
-      window.webContents.send('updates:show');
+      const send = () => {
+        if (!window.isDestroyed()) window.webContents.send('updates:show');
+      };
+      if (window.webContents.isLoading()) {
+        window.webContents.once('did-finish-load', send);
+      } else {
+        send();
+      }
     },
   });
 
-  const openMainWindow = () => {
-    mainWindow = createWindow();
-    mainWindow.on('closed', () => {
-      previews?.closeAll();
-    });
-  };
   /** Points at the question a new browser raised. The window is not pulled to
    * the front: a key meant for another app must not answer it. */
   function announceWebAccessRequest(): void {
     const window = liveWindow();
     if (window?.isFocused()) return;
     const reveal = () => {
-      const target = liveWindow();
-      if (!target) return openMainWindow();
-      if (target.isMinimized()) target.restore();
-      target.show();
-      target.focus();
+      windowLifecycle.showOrOpenMainWindow();
     };
     window?.flashFrame(true);
     app.dock?.bounce('informational');
@@ -1127,7 +1118,7 @@ app.whenReady().then(() => {
   }
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) openMainWindow();
+    windowLifecycle.handleActivate();
   });
 });
 
@@ -1140,7 +1131,5 @@ app.on('before-quit', (event) => {
 app.on('child-process-gone', (_event, details) => debugLog('error', 'app.child-process-gone', { details }));
 app.on('window-all-closed', () => {
   debugLog('info', 'app.window-all-closed', { platform: process.platform });
-  if (process.platform !== 'darwin') {
-    app.quit();
-  }
+  windowLifecycle.handleWindowAllClosed();
 });
