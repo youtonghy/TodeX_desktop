@@ -37,6 +37,7 @@ import { ScheduleConversationDialog } from '../components/ScheduleConversationDi
 import { CustomAgentDialog } from '../components/CustomAgentDialog';
 import { useChatPanelState } from '../components/chat/useChatPanelState';
 import { buildChatComposerProps } from '../components/chat/buildChatComposerProps';
+import { FileSystemContextMenu } from '../components/workbench/FileSystemContextMenu';
 
 
 export function ChatPanel(props: Props) {
@@ -55,12 +56,14 @@ export function ChatPanel(props: Props) {
     backgroundToolIds,
     chatTurns,
     checkpointTurnIds,
+    closeFileLinkMenu,
     composerRef,
     conversationRuntime,
     draft,
     earlierHistoryStatus,
     expandedProcessIds,
     fileInputRef,
+    fileLinkMenu,
     internalDragRef,
     isAtBottom,
     isComposingRef,
@@ -850,6 +853,7 @@ export function ChatPanel(props: Props) {
             }}
             onClose={() => setPickingAgent(false)}
           />
+          <FileSystemContextMenu target={fileLinkMenu} onClose={closeFileLinkMenu} />
         </div>
       </div>
       {isDraggingAttachment ? <AttachmentDropOverlay /> : null}

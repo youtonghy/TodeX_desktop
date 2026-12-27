@@ -2348,3 +2348,18 @@ test('agent file:// links open in the Files panel', async ({ page, openDemo }) =
   await settle(page);
   await expect(page).toHaveScreenshot('file-link-preview-light.png', { mask: volatile(page) });
 });
+
+// Right-clicking a file link in chat opens the same local shell menu as the
+// Files sidebar tree (Open, Open With…, Reveal in Finder/File Manager).
+test('agent file:// links open context menu on right click', async ({ page, openDemo }) => {
+  await openDemo('light', 'links=file');
+  await page.getByText('梳理结账校验入口').first().click();
+  await page.getByRole('link', { name: '结账 接口.md' }).click({ button: 'right' });
+  const menu = page.getByRole('menu', { name: '文件菜单' });
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: '打开', exact: true })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: '打开方式…', exact: true })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: /在.*中显示/ })).toBeVisible();
+  await settle(page);
+  await expect(page).toHaveScreenshot('file-link-context-menu-light.png', { mask: volatile(page) });
+});

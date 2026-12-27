@@ -167,7 +167,7 @@ function fileUrlPath(url: URL): string | null {
 }
 
 export function workspaceLinkTarget(href: string | undefined, workspacePath: string | undefined): WorkspaceLinkTarget {
-  if (!href?.trim() || !workspacePath) return null;
+  if (!href?.trim()) return null;
   const raw = href.trim();
   try {
     const parsed = new URL(raw);
@@ -186,6 +186,7 @@ export function workspaceLinkTarget(href: string | undefined, workspacePath: str
   } catch {
     // Relative and absolute workspace paths are handled below.
   }
+  if (!workspacePath) return null;
   const pathPart = raw.split(/[?#]/, 1)[0];
   if (!pathPart) return null;
   let decodedPath: string;

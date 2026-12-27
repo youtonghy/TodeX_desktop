@@ -24,6 +24,11 @@ import { selectionInside } from '../../lib/selection';
 import { type ChatQuote, focusSideChat, useFocusedSideChat } from '../../screens/focusedSideChat';
 import { externalHref, type MarkdownComponents } from '@/components/ui/markdown';
 import { baseMarkdownComponents } from '../markdownComponents';
+import { platform } from '../../platform';
+import { systemShellPathResolver } from '../../session/hostPaths';
+import { isLocalBackendUrl } from '@todex/protocol/mobileParity';
+import { mapBackendPathToHost } from '@todex/protocol/pathMapping';
+import type { FileSystemContextMenuTarget } from '../workbench/FileSystemContextMenu';
 
 export function useChatPanelState(props: Props) {
   const { session, conversationId, variant = 'main', focused = false } = props;
@@ -339,6 +344,18 @@ export function useChatPanelState(props: Props) {
   const focusedSideChat = useFocusedSideChat();
   const sideQuoteTarget = !side && focusedSideChat && focusedSideChat.conversationId !== conversation?.id ? focusedSideChat : null;
   const workspacePath = workspace?.path;
+  const conversationServerUrl = session.settingsForBackend(voiceBackendId).serverUrl;
+  const conversationServerVersion = session.backendLinkStatus[voiceBackendId]?.serverVersion;
+  const conversationDeployment = conversationServerVersion?.deployment ?? 'host';
+  const conversationPathMappings = conversationServerVersion?.pathMappings;
+  const hostPathFor = useMemo(() => (platform.files ? systemShellPathResolver({
+    loopback: isLocalBackendUrl(conversationServerUrl),
+    deployment: conversationDeployment,
+    pathMappings: conversationPathMappings ?? [],
+    windows: platform.os === 'win32',
+  }, mapBackendPathToHost) : null), [conversationDeployment, conversationPathMappings, conversationServerUrl]);
+  const [fileLinkMenu, setFileLinkMenu] = useState<FileSystemContextMenuTarget | null>(null);
+  const closeFileLinkMenu = useCallback(() => setFileLinkMenu(null), []);
   const markdownComponents = useMemo<MarkdownComponents>(() => ({
     ...baseMarkdownComponents,
     a: ({ href, children, node: _node, ref: _ref, ...props }) => {
@@ -347,6 +364,7 @@ export function useChatPanelState(props: Props) {
       // one) and workspace files in the Files preview; other http(s) links
       // open outside the app (a new browser tab, or the system browser).
       const external = !target && isHttpUrl(href);
+      const hostPath = target && target.kind !== 'browser-url' ? hostPathFor?.(target.filePath) ?? null : null;
       return (
         <a
           {...props}
@@ -365,12 +383,17 @@ export function useChatPanelState(props: Props) {
               session.openPanel('Files', { filePath: target.filePath });
             }
           }}
+          onContextMenu={hostPath ? (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            setFileLinkMenu({ hostPath, x: event.clientX, y: event.clientY });
+          } : undefined}
         >
           {children}
         </a>
       );
     },
-  }), [workspacePath, session.openPanel]);
+  }), [workspacePath, session.openPanel, hostPathFor]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const atBottomRef = useRef(true);
   const lastScrollRef = useRef({ top: 0, height: 0 });
@@ -577,6 +600,7 @@ export function useChatPanelState(props: Props) {
     checkpointTurnIds,
     composerMatch,
     composerRef,
+    closeFileLinkMenu,
     conversation,
     conversationIdRef,
     conversationRuntime,
@@ -590,6 +614,7 @@ export function useChatPanelState(props: Props) {
     expandedProcessIds,
     features,
     fileInputRef,
+    fileLinkMenu,
     historyAnchorRef,
     hostApps,
     internalDragRef,

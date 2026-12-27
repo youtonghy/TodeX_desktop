@@ -1,4 +1,4 @@
-import { IconAppsLine, IconArrowLeftDoubleLine, IconArrowRightDoubleLine, IconBracesLine, IconDeleteBinLine, IconDownload2Line, IconEdit2Line, IconExternalLinkLine, IconFileCodeLine, IconFileLine, IconFilePdf2Line, IconFileSettingsLine, IconFileTextLine, IconFileZipLine, IconFolder3Line, IconFolderAddLine, IconFolderOpenLine, IconImageLine, IconLink, IconLinksLine, IconLockLine, IconMarkdownLine, IconRefreshLine, IconTerminalBoxLine, IconUpload2Line } from '@/components/foundations/icons/icons';
+import { IconArrowLeftDoubleLine, IconArrowRightDoubleLine, IconBracesLine, IconDeleteBinLine, IconDownload2Line, IconEdit2Line, IconFileCodeLine, IconFileLine, IconFilePdf2Line, IconFileSettingsLine, IconFileTextLine, IconFileZipLine, IconFolder3Line, IconFolderAddLine, IconFolderOpenLine, IconImageLine, IconLink, IconLinksLine, IconLockLine, IconMarkdownLine, IconRefreshLine, IconTerminalBoxLine, IconUpload2Line } from '@/components/foundations/icons/icons';
 import { type FileSource, type FileSourceEntry, remoteFilesBinding, type RemoteFilesBinding, remoteFileSource, sortFileEntries, workspaceFileSource } from '../../session/fileSources';
 import type { TodeXSession } from '../../session/useTodeXSession';
 import type { OpenPanelOptions } from '../../lib/panels';
@@ -22,7 +22,7 @@ import { IconAction } from '@/components/ui/icon-action';
 import { Input } from '@/components/base/input/input';
 import { ExpandableAction } from '../ExpandableAction';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { ContextMenu, Menu, MenuItem, MenuSeparator } from '@/components/ui/menu';
+import { FileSystemContextMenu, type FileSystemContextMenuTarget } from './FileSystemContextMenu';
 import { ConfirmDialog, Modal } from '@/components/ui/modal';
 import { Button } from '@/components/base/buttons/button';
 import type { IconComponent } from '../../screens/WorkbenchPanel';
@@ -266,24 +266,9 @@ export function FilesPane({ session, target, onTargetChange, remote, remoteBacke
     setCurrentPath(trimmed);
   };
 
-  const [contextMenu, setContextMenu] = useState<{ hostPath: string; x: number; y: number } | null>(null);
+  const [contextMenu, setContextMenu] = useState<FileSystemContextMenuTarget | null>(null);
   const closeContextMenu = useCallback(() => setContextMenu(null), []);
   const canUseSystemShell = source.canUseSystemShell;
-  const revealInManagerLabel = platform.os === 'darwin'
-    ? t('workbench.revealInFinder')
-    : platform.os === 'win32'
-      ? t('workbench.revealInExplorer')
-      : t('workbench.revealInFileManager');
-
-  useEffect(() => {
-    const close = () => setContextMenu(null);
-    window.addEventListener('click', close);
-    window.addEventListener('blur', close);
-    return () => {
-      window.removeEventListener('click', close);
-      window.removeEventListener('blur', close);
-    };
-  }, []);
 
   useEffect(() => {
     if (!target?.filePath || target === appliedTargetRef.current) return;
@@ -313,20 +298,6 @@ export function FilesPane({ session, target, onTargetChange, remote, remoteBacke
     // A container path no mapping covers does not exist on this machine.
     const hostPath = hostPathFor?.(path);
     if (hostPath) setContextMenu({ hostPath, x: event.clientX, y: event.clientY });
-  };
-
-  const runFileContextAction = async (action: 'open' | 'open-with' | 'reveal') => {
-    const path = contextMenu?.hostPath;
-    setContextMenu(null);
-    const files = platform.files;
-    if (!path || !files) return;
-    try {
-      if (action === 'open') await files.openPath(path);
-      else if (action === 'open-with') await files.openWith(path);
-      else await files.reveal(path);
-    } catch (reason) {
-      toast.danger((reason instanceof Error && reason.message) || t('workbench.openFailed'));
-    }
   };
 
   // File operations act on the focused tree entry (the last one clicked,
@@ -624,14 +595,7 @@ export function FilesPane({ session, target, onTargetChange, remote, remoteBacke
         </Resizable.Panel>
       </Resizable>
       </div>
-      <ContextMenu position={contextMenu} onClose={closeContextMenu}>
-        <Menu aria-label={t('workbench.fileMenu')}>
-          <MenuItem id="open" icon={IconExternalLinkLine} textValue={t('workbench.open')} onAction={() => void runFileContextAction('open')}>{t('workbench.open')}</MenuItem>
-          <MenuItem id="open-with" icon={IconAppsLine} textValue={t('workbench.openWith')} onAction={() => void runFileContextAction('open-with')}>{t('workbench.openWith')}</MenuItem>
-          <MenuSeparator />
-          <MenuItem id="reveal" icon={IconFolderOpenLine} textValue={revealInManagerLabel} onAction={() => void runFileContextAction('reveal')}>{revealInManagerLabel}</MenuItem>
-        </Menu>
-      </ContextMenu>
+      <FileSystemContextMenu target={contextMenu} onClose={closeContextMenu} />
       <Modal
         isOpen={operation?.kind === 'mkdir' || operation?.kind === 'rename'}
         onOpenChange={(open) => { if (!open) setOperation(null); }}
