@@ -6,6 +6,7 @@ import {
   claudeUnmanagedKeys,
   extractFormValues,
   isClaudeManagedKey,
+  nextImportedProvider,
   validateModelForm,
 } from '../src/renderer/lib/agentProviders.ts';
 
@@ -33,6 +34,44 @@ test('clearing Claude Code form fields removes their env keys', () => {
   const source = claude({ ANTHROPIC_BASE_URL: 'https://a', ANTHROPIC_API_KEY: 'k', ANTHROPIC_MODEL: 'm', OTHER: '1' }, { permissions: {} });
   const form = { ...extractFormValues('claude-code', source), baseUrl: ' ', apiKey: '', model: '' };
   assert.deepEqual(buildSettingsConfig('claude-code', form, source), { permissions: {}, env: { OTHER: '1' } });
+});
+
+test('Claude Code model alias mappings round-trip and clear cleanly', () => {
+  const source = claude({
+    ANTHROPIC_BASE_URL: 'https://api.deepseek.com/anthropic',
+    ANTHROPIC_AUTH_TOKEN: MASKED_SECRET,
+    ANTHROPIC_MODEL: 'deepseek-chat',
+    ANTHROPIC_DEFAULT_OPUS_MODEL: 'deepseek-reasoner',
+    ANTHROPIC_DEFAULT_SONNET_MODEL: 'deepseek-chat',
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: 'deepseek-v4-flash',
+    ANTHROPIC_SMALL_FAST_MODEL: 'deepseek-v4-flash',
+    ANTHROPIC_CUSTOM_HEADERS: 'x-org: acme',
+  });
+  const form = extractFormValues('claude-code', source);
+  assert.equal(form.opusModel, 'deepseek-reasoner');
+  assert.equal(form.sonnetModel, 'deepseek-chat');
+  assert.equal(form.haikuModel, 'deepseek-v4-flash');
+  assert.equal(form.smallFastModel, 'deepseek-v4-flash');
+  const next = buildSettingsConfig('claude-code', {
+    ...form,
+    opusModel: 'deepseek-v4-pro',
+    smallFastModel: ' ',
+  }, source);
+  assert.deepEqual(next.env, {
+    ANTHROPIC_BASE_URL: 'https://api.deepseek.com/anthropic',
+    ANTHROPIC_AUTH_TOKEN: MASKED_SECRET,
+    ANTHROPIC_MODEL: 'deepseek-chat',
+    ANTHROPIC_DEFAULT_OPUS_MODEL: 'deepseek-v4-pro',
+    ANTHROPIC_DEFAULT_SONNET_MODEL: 'deepseek-chat',
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: 'deepseek-v4-flash',
+    ANTHROPIC_CUSTOM_HEADERS: 'x-org: acme',
+  });
+});
+
+test('nextImportedProvider picks the first unused imported id and numbered label', () => {
+  assert.deepEqual(nextImportedProvider([], '已导入'), { id: 'imported', name: '已导入' });
+  assert.deepEqual(nextImportedProvider(['imported'], '已导入'), { id: 'imported-2', name: '已导入 2' });
+  assert.deepEqual(nextImportedProvider(['imported', 'imported-2', 'other'], 'Imported'), { id: 'imported-3', name: 'Imported 3' });
 });
 
 test('Claude Code managed keys match the backend list', () => {

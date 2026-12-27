@@ -623,7 +623,24 @@ export const demoAgentProviders: AgentProvidersResponse = {
       live: { kind: 'exclusive', configured: true, config: null, matchesCurrent: true },
       providers: [
         { id: 'anthropic-official', name: 'Anthropic 官方', settingsConfig: {}, category: 'official', websiteUrl: 'https://www.anthropic.com', createdAt: NOW - 20 * DAY, updatedAt: NOW - 2 * DAY },
-        { id: 'team-gateway', name: '团队网关', settingsConfig: {}, category: 'custom', notes: '按项目计费', createdAt: NOW - 9 * DAY, updatedAt: NOW - 9 * DAY },
+        {
+          id: 'team-gateway',
+          name: '团队网关',
+          settingsConfig: {
+            env: {
+              ANTHROPIC_BASE_URL: 'https://api.deepseek.com/anthropic',
+              ANTHROPIC_AUTH_TOKEN: '__TODEX_MASKED__',
+              ANTHROPIC_MODEL: 'deepseek-chat',
+              ANTHROPIC_DEFAULT_OPUS_MODEL: 'deepseek-reasoner',
+              ANTHROPIC_DEFAULT_SONNET_MODEL: 'deepseek-chat',
+              ANTHROPIC_DEFAULT_HAIKU_MODEL: 'deepseek-chat',
+            },
+          },
+          category: 'custom',
+          notes: '按项目计费',
+          createdAt: NOW - 9 * DAY,
+          updatedAt: NOW - 9 * DAY,
+        },
       ],
     },
     codex: {

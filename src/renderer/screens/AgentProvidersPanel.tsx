@@ -57,6 +57,7 @@ import {
   GROK_API_BACKENDS,
   isAdditiveAgent,
   modelIdsFromText,
+  nextImportedProvider,
   providerBaseUrl,
   providerModelIds,
   thinkingLevelsFor,
@@ -221,6 +222,9 @@ export function AgentProvidersPanel({ backend, agent, onChanged }: { backend: Pa
   const unmanaged = live?.kind === 'additive' ? live.unmanagedProviders : [];
   const unmanagedNodes = live?.kind === 'additive' ? live.providers : {};
   const liveMismatch = live?.kind === 'exclusive' && live.configured && !live.matchesCurrent;
+  const currentProfile = !additive && bucket?.currentProviderId
+    ? bucket.providers.find((profile) => profile.id === bucket.currentProviderId)
+    : undefined;
 
   /// The editor mounts inline under the card it edits (or at the bottom for
   /// 'new'); the key remounts it when the target changes so form state resets.
@@ -268,14 +272,27 @@ export function AgentProvidersPanel({ backend, agent, onChanged }: { backend: Pa
               status="warning"
               description={t('ap.liveMismatch')}
               actions={(
-                <Button size="small" variant="secondary" disabled={Boolean(busy)}
-                  onClick={() => void run('import-live', async () => {
-                    const next = await api().importLiveAgentProvider(agent, 'imported', t('ap.importedName'));
-                    onChanged?.();
-                    return next;
-                  }, 'ap.imported')}>
-                  {t('ap.importLive')}
-                </Button>
+                <>
+                  {currentProfile ? (
+                    <Button size="small" variant="secondary" disabled={Boolean(busy)}
+                      onClick={() => void run('sync-live', async () => {
+                        const next = await api().importLiveAgentProvider(agent, currentProfile.id, currentProfile.name, { overwrite: true });
+                        onChanged?.();
+                        return next;
+                      }, 'ap.syncedCurrent')}>
+                      {t('ap.syncCurrent')}
+                    </Button>
+                  ) : null}
+                  <Button size="small" variant="secondary" disabled={Boolean(busy)}
+                    onClick={() => void run('import-live', async () => {
+                      const nextImport = nextImportedProvider(bucket.providers.map((profile) => profile.id), t('ap.importedName'));
+                      const next = await api().importLiveAgentProvider(agent, nextImport.id, nextImport.name);
+                      onChanged?.();
+                      return next;
+                    }, 'ap.imported')}>
+                    {currentProfile ? t('ap.importLiveAsNew') : t('ap.importLive')}
+                  </Button>
+                </>
               )}
             />
           ) : null}
@@ -530,6 +547,42 @@ function ProviderEditor({
     return response.models;
   };
 
+  // Shared fetched catalog across Claude Code's main model and alias mappings
+  // so one fetch populates every picker in the form.
+  const [claudeFetched, setClaudeFetched] = useState<Array<{ id: string; name: string }>>();
+  const [claudeFetching, setClaudeFetching] = useState(false);
+  const [claudeFetchFailed, setClaudeFetchFailed] = useState(false);
+  const claudeFetchGen = useRef(0);
+  useEffect(() => {
+    if (!isClaude) return;
+    claudeFetchGen.current += 1;
+    setClaudeFetched(undefined);
+    setClaudeFetchFailed(false);
+  }, [isClaude, form.baseUrl, form.apiKey]);
+  const runClaudeFetch = async () => {
+    const gen = ++claudeFetchGen.current;
+    setClaudeFetching(true);
+    try {
+      const models = await fetchEditorModels();
+      if (gen !== claudeFetchGen.current) return;
+      setClaudeFetched(models);
+      setClaudeFetchFailed(false);
+    } catch (error) {
+      if (gen !== claudeFetchGen.current) return;
+      setClaudeFetchFailed(true);
+      toast.danger(error instanceof Error ? error.message : t('ap.failed'));
+    } finally {
+      if (gen === claudeFetchGen.current) setClaudeFetching(false);
+    }
+  };
+  const claudeCatalog: SharedModelCatalog = {
+    fetched: claudeFetched,
+    fetching: claudeFetching,
+    fetchFailed: claudeFetchFailed,
+    runFetch: runClaudeFetch,
+  };
+  const canFetchClaude = Boolean(form.baseUrl.trim() || form.apiKey.trim());
+
   const save = () => {
     const name = form.name.trim();
     const providerId = id.trim();
@@ -648,7 +701,25 @@ function ProviderEditor({
               <Field label={t('ap.apiKey')} value={form.apiKey} onChange={(apiKey) => updateForm({ apiKey })} description={t('ap.secretKept')} />
             </>
           )}
-          {isClaude || isGrok ? (
+          {isClaude ? (
+            <>
+              <ModelPicker
+                value={form.model}
+                onChange={(model) => updateForm({ model })}
+                fetchModels={fetchEditorModels}
+                canFetch={canFetchClaude}
+                catalog={claudeCatalog}
+              />
+              <ClaudeModelMappings
+                form={form}
+                onChange={updateForm}
+                fetchModels={fetchEditorModels}
+                canFetch={canFetchClaude}
+                catalog={claudeCatalog}
+              />
+            </>
+          ) : null}
+          {isGrok ? (
             <Field label={t('ap.model')} value={form.model} onChange={(model) => updateForm({ model })}
               description={grokSubscription ? t('ap.grokModelHint') : undefined} />
           ) : null}
@@ -961,24 +1032,45 @@ function ContextWindowField({ value, onChange }: { value: string; onChange: (val
   );
 }
 
-/// Single-model picker for exclusive agents (Codex): fetched catalog entries
-/// as suggestions, while any typed id is kept as is.
+type SharedModelCatalog = {
+  fetched: Array<{ id: string; name: string }> | undefined;
+  fetching: boolean;
+  fetchFailed: boolean;
+  runFetch: () => Promise<void>;
+};
+
+/// Single-model picker for exclusive agents (Codex, Claude Code): fetched
+/// catalog entries as suggestions, while any typed id is kept as is.
 function ModelPicker({
+  label,
   value,
   onChange,
   fetchModels,
   canFetch,
+  catalog,
+  hideHint = false,
+  hideRefresh = false,
+  placeholder,
 }: {
+  label?: string;
   value: string;
   onChange: (value: string) => void;
   fetchModels: () => Promise<Array<{ id: string; name: string }>>;
-  /** The catalog lives at the profile's base URL; without one there is nothing to fetch. */
+  /** The catalog lives at the profile's endpoint; without one there is nothing to fetch. */
   canFetch: boolean;
+  /** Optional shared catalog across multiple pickers in the same editor. */
+  catalog?: SharedModelCatalog;
+  hideHint?: boolean;
+  hideRefresh?: boolean;
+  placeholder?: string;
 }) {
   const t = useT();
-  const [fetched, setFetched] = useState<Array<{ id: string; name: string }>>();
-  const [fetching, setFetching] = useState(false);
-  const [fetchFailed, setFetchFailed] = useState(false);
+  const [localFetched, setLocalFetched] = useState<Array<{ id: string; name: string }>>();
+  const [localFetching, setLocalFetching] = useState(false);
+  const [localFetchFailed, setLocalFetchFailed] = useState(false);
+  const fetched = catalog ? catalog.fetched : localFetched;
+  const fetching = catalog ? catalog.fetching : localFetching;
+  const fetchFailed = catalog ? catalog.fetchFailed : localFetchFailed;
 
   const items = useMemo(() => {
     const seen = new Set<string>();
@@ -995,15 +1087,19 @@ function ModelPicker({
   }, [fetched, value]);
 
   const runFetch = async () => {
-    setFetching(true);
+    if (catalog) {
+      await catalog.runFetch();
+      return;
+    }
+    setLocalFetching(true);
     try {
-      setFetched(await fetchModels());
-      setFetchFailed(false);
+      setLocalFetched(await fetchModels());
+      setLocalFetchFailed(false);
     } catch (error) {
-      setFetchFailed(true);
+      setLocalFetchFailed(true);
       toast.danger(error instanceof Error ? error.message : t('ap.failed'));
     } finally {
-      setFetching(false);
+      setLocalFetching(false);
     }
   };
 
@@ -1012,7 +1108,8 @@ function ModelPicker({
       <div className="flex items-end gap-1">
         <ComboBox
           className="min-w-0 flex-1"
-          label={t('ap.model')}
+          label={label ?? t('ap.model')}
+          placeholder={placeholder}
           allowsCustomValue
           inputValue={value}
           items={items}
@@ -1035,22 +1132,99 @@ function ModelPicker({
             </ComboBoxItem>
           )}
         </ComboBox>
-        <IconAction
-          className="mb-1.5"
-          icon={fetching ? SpinnerIcon : IconRefreshLine}
-          size="sm"
-          aria-label={t('ap.fetchModels')}
-          tooltip={t('ap.fetchModels')}
-          aria-busy={fetching || undefined}
-          disabled={fetching || !canFetch}
-          onClick={() => void runFetch()}
-        />
+        {hideRefresh ? null : (
+          <IconAction
+            className="mb-1.5"
+            icon={fetching ? SpinnerIcon : IconRefreshLine}
+            size="sm"
+            aria-label={t('ap.fetchModels')}
+            tooltip={t('ap.fetchModels')}
+            aria-busy={fetching || undefined}
+            disabled={fetching || !canFetch}
+            onClick={() => void runFetch()}
+          />
+        )}
       </div>
-      <p className="text-caption-1-medium text-text-secondary">
-        {canFetch
-          ? fetched ? t('ap.modelsFetched', { count: fetched.length }) : t('ap.modelFetchHint')
-          : t('ap.modelFetchNeedsBaseUrl')}
-      </p>
+      {hideHint ? null : (
+        <p className="text-caption-1-medium text-text-secondary">
+          {canFetch
+            ? fetched ? t('ap.modelsFetched', { count: fetched.length }) : t('ap.modelFetchHint')
+            : t('ap.modelFetchNeedsBaseUrl')}
+        </p>
+      )}
+    </div>
+  );
+}
+
+const CLAUDE_MAPPING_FIELDS = [
+  { key: 'opusModel', label: 'ap.claudeOpusModel', short: 'Opus', env: 'ANTHROPIC_DEFAULT_OPUS_MODEL' },
+  { key: 'sonnetModel', label: 'ap.claudeSonnetModel', short: 'Sonnet', env: 'ANTHROPIC_DEFAULT_SONNET_MODEL' },
+  { key: 'haikuModel', label: 'ap.claudeHaikuModel', short: 'Haiku', env: 'ANTHROPIC_DEFAULT_HAIKU_MODEL' },
+  { key: 'smallFastModel', label: 'ap.claudeSmallFastModel', short: 'Small/Fast', env: 'ANTHROPIC_SMALL_FAST_MODEL' },
+] as const;
+
+/// Optional Claude Code alias mappings (`ANTHROPIC_DEFAULT_*_MODEL` and legacy
+/// `ANTHROPIC_SMALL_FAST_MODEL`) behind a disclosure, sharing the editor's
+/// fetched model catalog.
+function ClaudeModelMappings({
+  form,
+  onChange,
+  fetchModels,
+  canFetch,
+  catalog,
+}: {
+  form: ProviderFormValues;
+  onChange: (patch: Partial<ProviderFormValues>) => void;
+  fetchModels: () => Promise<Array<{ id: string; name: string }>>;
+  canFetch: boolean;
+  catalog: SharedModelCatalog;
+}) {
+  const t = useT();
+  const hasAny = CLAUDE_MAPPING_FIELDS.some(({ key }) => Boolean(form[key].trim()));
+  const [open, setOpen] = useState(hasAny);
+  const panelId = useId();
+  const summary = CLAUDE_MAPPING_FIELDS
+    .filter(({ key }) => form[key].trim())
+    .map(({ key, short }) => `${short}: ${form[key].trim()}`)
+    .join(' · ');
+
+  return (
+    <div className="flex min-w-0 flex-col gap-2 sm:col-span-2">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        className="flex min-w-0 cursor-pointer items-center gap-1.5 self-start rounded-md text-start outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+        onClick={() => setOpen(!open)}
+      >
+        <IconArrowDownSLine
+          aria-hidden
+          className={cx('size-4 shrink-0 text-foreground-icon-tertiary transition-transform duration-200 ease-out motion-reduce:transition-none', !open && '-rotate-90')}
+        />
+        <span className="text-caption-1-semibold text-text-secondary">{t('ap.claudeModelMappings')}</span>
+        {summary ? <span className="truncate text-caption-1-regular text-text-tertiary">{summary}</span> : null}
+      </button>
+      {open ? (
+        <div id={panelId} className="flex flex-col gap-2">
+          <div className="grid gap-3 sm:grid-cols-2">
+            {CLAUDE_MAPPING_FIELDS.map(({ key, label, env }) => (
+              <ModelPicker
+                key={key}
+                label={t(label)}
+                placeholder={env}
+                value={form[key]}
+                onChange={(value) => onChange({ [key]: value })}
+                fetchModels={fetchModels}
+                canFetch={canFetch}
+                catalog={catalog}
+                hideHint
+                hideRefresh
+              />
+            ))}
+          </div>
+          <p className="text-caption-1-medium text-text-secondary">{t('ap.claudeModelMappingsHint')}</p>
+        </div>
+      ) : null}
     </div>
   );
 }

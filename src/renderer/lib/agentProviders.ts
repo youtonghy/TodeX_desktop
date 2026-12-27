@@ -146,6 +146,11 @@ export type ProviderFormValues = {
   baseUrl: string;
   apiKey: string;
   model: string;
+  /** Claude Code alias mapping overrides (`ANTHROPIC_DEFAULT_*_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL`). */
+  opusModel: string;
+  sonnetModel: string;
+  haikuModel: string;
+  smallFastModel: string;
   reasoningEffort: string;
   /** Pi `api`; Grok Build `api_backend`. */
   apiKind: string;
@@ -160,6 +165,10 @@ export const emptyFormValues: ProviderFormValues = {
   baseUrl: '',
   apiKey: '',
   model: '',
+  opusModel: '',
+  sonnetModel: '',
+  haikuModel: '',
+  smallFastModel: '',
   reasoningEffort: '',
   apiKind: '',
   authMode: 'api',
@@ -585,6 +594,10 @@ export function extractFormValues(
         baseUrl: asString(env.ANTHROPIC_BASE_URL),
         apiKey: asString(env[claudeApiKeyEnvName(env)]),
         model: asString(env.ANTHROPIC_MODEL),
+        opusModel: asString(env.ANTHROPIC_DEFAULT_OPUS_MODEL),
+        sonnetModel: asString(env.ANTHROPIC_DEFAULT_SONNET_MODEL),
+        haikuModel: asString(env.ANTHROPIC_DEFAULT_HAIKU_MODEL),
+        smallFastModel: asString(env.ANTHROPIC_SMALL_FAST_MODEL),
       };
     }
     case 'codex': {
@@ -880,6 +893,10 @@ export function buildSettingsConfig(
         ['ANTHROPIC_BASE_URL', form.baseUrl],
         [keyName, form.apiKey],
         ['ANTHROPIC_MODEL', form.model],
+        ['ANTHROPIC_DEFAULT_OPUS_MODEL', form.opusModel],
+        ['ANTHROPIC_DEFAULT_SONNET_MODEL', form.sonnetModel],
+        ['ANTHROPIC_DEFAULT_HAIKU_MODEL', form.haikuModel],
+        ['ANTHROPIC_SMALL_FAST_MODEL', form.smallFastModel],
       ];
       for (const [name, value] of fields) {
         if (value.trim()) env[name] = value.trim();
@@ -968,6 +985,22 @@ export function providerModelIds(agent: ManagedProviderAgent, settings: Record<s
       return [tomlScalar(codexConfigText(settings), 'model')].filter(Boolean);
     case 'grok-build':
       return [grokModelFields(codexConfigText(settings)).model].filter(Boolean);
+  }
+}
+
+/** Next unused `imported` / `imported-2`… id and display name so saving the
+ * live config as a new profile never collides with prior imports. */
+export function nextImportedProvider(
+  existingIds: Iterable<string>,
+  baseName: string,
+): { id: string; name: string } {
+  const taken = new Set(existingIds);
+  const trimmed = baseName.trim() || 'Imported';
+  for (let index = 1; ; index += 1) {
+    const id = index === 1 ? 'imported' : `imported-${index}`;
+    if (!taken.has(id)) {
+      return { id, name: index === 1 ? trimmed : `${trimmed} ${index}` };
+    }
   }
 }
 

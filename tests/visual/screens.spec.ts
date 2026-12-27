@@ -1402,6 +1402,26 @@ test('settings: Claude Code skills with a linked skill', async ({ page, openDemo
   await expect(page).toHaveScreenshot('settings-claude-skills-linked-light.png', { mask: volatile(page) });
 });
 
+// Claude Code account editor: drift alert with sync/save-as-new actions,
+// model picker with one-click catalog fetch, and optional alias mappings.
+test('settings: Claude Code accounts third-party editor and drift actions', async ({ page, openDemo }) => {
+  await openDemo('light', 'provider-drift=1');
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await settingsSection(page, 'CLI 管理').click();
+  await page.getByRole('button', { name: /^Claude Code/ }).first().click();
+  await page.getByRole('tab', { name: '账户' }).click();
+  const dialog = page.getByRole('dialog', { name: '设置' });
+  await expect(dialog.getByRole('button', { name: '同步到当前', exact: true })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '另存为新供应商', exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: '编辑', exact: true }).nth(1).click();
+  await expect(dialog.getByText('模型映射（可选）')).toBeVisible();
+  await dialog.getByRole('button', { name: '获取模型列表', exact: true }).click();
+  await expect(dialog.getByText('已从 Base URL 获取 3 个模型')).toBeVisible();
+  await dialog.getByRole('button', { name: '保存', exact: true }).scrollIntoViewIfNeeded();
+  await settle(page);
+  await expect(page).toHaveScreenshot('settings-claude-accounts-editor-light.png', { mask: volatile(page) });
+});
+
 // A CLI the backend cannot install: its disabled Install button explains why.
 test('settings: CLI install unavailable reason', async ({ page, openDemo }) => {
   await openDemo('light');

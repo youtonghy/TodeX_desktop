@@ -47,6 +47,10 @@ function demoContainerPrepare() {
   return new URLSearchParams(window.location.search).get('container') === 'prepare';
 }
 
+function demoProviderDrift() {
+  return new URLSearchParams(window.location.search).has('provider-drift');
+}
+
 const journals = new Map<string, Journal>(
   [...fixtures.demoJournals, fixtures.demoPrivateJournal,
     ...(new URLSearchParams(window.location.search).has('turn-outline') ? [fixtures.demoLongJournal()] : [])].map((journal) => [journal.manifest.id, { manifest: { ...journal.manifest }, events: [...journal.events] }]),
@@ -1159,8 +1163,19 @@ function route(request: SecureRequest): SecureResponse {
             : cli) });
         }
         return json(fixtures.demoCliVersions);
-      case '/v2/agent-providers':
-        return json(fixtures.demoAgentProviders);
+      case '/v2/agent-providers': {
+        if (!demoProviderDrift()) return json(fixtures.demoAgentProviders);
+        const claude = fixtures.demoAgentProviders.agents['claude-code'];
+        return json({
+          ...fixtures.demoAgentProviders,
+          agents: {
+            ...fixtures.demoAgentProviders.agents,
+            'claude-code': claude && claude.live.kind === 'exclusive'
+              ? { ...claude, live: { ...claude.live, matchesCurrent: false } }
+              : claude,
+          },
+        });
+      }
       case '/v2/workspaces':
         return json({ workspaces });
       case '/v2/conversations':
@@ -1272,6 +1287,15 @@ function route(request: SecureRequest): SecureResponse {
     return json({ uploadId, path: `/tmp/todex/file/${uploadId}/${name}`, name, mimeType: /\.md$/i.test(name) ? 'text/markdown' : 'application/octet-stream', sizeBytes: Number(query.get('offset') ?? 0) + bytes });
   }
   const body = readBody(request);
+  if (method === 'POST' && /^\/v2\/agent-providers\/claude-code\/[^/]+\/models$/.test(path)) {
+    return json({
+      models: [
+        { id: 'deepseek-chat', name: 'DeepSeek Chat' },
+        { id: 'deepseek-reasoner', name: 'DeepSeek Reasoner' },
+        { id: 'deepseek-v4-flash', name: 'DeepSeek V4 Flash' },
+      ],
+    });
+  }
   if (method === 'POST' && /^\/v2\/agent-providers\/[^/]+\/restart-idle$/.test(path)) {
     return json({ restarted: false, stoppedCount: 0, skippedBusy: false });
   }
@@ -2255,7 +2279,14 @@ function playPlanTurn(journal: Journal, turnId: string, text: string, smart: Sma
 function demoProviderExport(agent: string, drop: readonly string[] = []): SecureResponse {
   const bucket = fixtures.demoAgentProviders.agents[agent as keyof typeof fixtures.demoAgentProviders.agents];
   if (!bucket) return notFound('GET', `/v2/agent-providers/${agent}/export`);
-  const reveal = (value: unknown): unknown => (value === '__TODEX_MASKED__' ? 'sk-demo-0123456789abcdef' : value);
+  const reveal = (value: unknown): unknown => {
+    if (value === '__TODEX_MASKED__') return 'sk-demo-0123456789abcdef';
+    if (Array.isArray(value)) return value.map(reveal);
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, reveal(v)]));
+    }
+    return value;
+  };
   return json({
     format: 'todex.agent-providers',
     version: 1,
@@ -2265,7 +2296,7 @@ function demoProviderExport(agent: string, drop: readonly string[] = []): Secure
       .filter((item) => !drop.includes(item.id))
       .map(({ createdAt: _createdAt, updatedAt: _updatedAt, ...item }) => ({
         ...item,
-        settingsConfig: Object.fromEntries(Object.entries(item.settingsConfig).map(([key, value]) => [key, reveal(value)])),
+        settingsConfig: reveal(item.settingsConfig) as Record<string, unknown>,
       })),
   });
 }
