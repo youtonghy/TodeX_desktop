@@ -1,10 +1,13 @@
 import type { ComposerTokenState } from '../ReferenceComposer';
-import { activeConversationSchedule, attachmentId, attachmentToken, canonicalSlashCommand, canSwitchConversationAgent, type ComposerAttachmentDraft, composerTokenPattern, conversationPermissionCapabilities, formatResetInstant, inferMimeType, isImageMimeType, isListedConversation, isPrivateConversation, isReadOnlyConversation, isV2Conversation, MAX_COMPOSER_ATTACHMENTS, modelDisplayLabel, PERMISSION_MODES, providerSupportsScheduledConversations, reasoningEffortLabel, referenceToken, SLASH_COMMANDS, STREAMING_REPLY_PLACEHOLDER, tokenSafeName, uniqueAttachmentName } from '../../session/helpers';
+import { activeConversationSchedule, attachmentId, attachmentToken, canonicalSlashCommand, canSwitchConversationAgent, type ComposerAttachmentDraft, composerTokenPattern, conversationPermissionCapabilities, formatResetInstant, inferMimeType, isImageMimeType, isListedConversation, isPrivateConversation, isReadOnlyConversation, isV2Conversation, MAX_COMPOSER_ATTACHMENTS, modelDisplayLabel, PERMISSION_MODES, providerSupportsScheduledConversations, reasoningEffortLabel, referenceToken, SLASH_COMMANDS, STREAMING_REPLY_PLACEHOLDER, terminalIdForConversation, terminalStatusLabel, tokenSafeName, uniqueAttachmentName } from '../../session/helpers';
 import { providerDisplayName, type ProviderKind, type SkillCatalogDescriptor } from '@todex/protocol/v2';
 import { piCommandCompatibility, piTodexCommands } from '../../session/providerCommands';
-import { capabilityChip, commandChip, referenceChip } from '../../session/composerTokens';
+import { attachmentChip, capabilityChip, commandChip, referenceChip } from '../../session/composerTokens';
 import { buildCapabilitySuggestions, capabilityCatalogsPending, type CapabilitySuggestion } from '@todex/protocol/capabilityCatalog';
-import { buildAgentReferenceSuggestions, buildAppReferenceSuggestions, buildCapabilityReferenceSuggestions, buildChatReferenceSuggestions, buildReferenceTypeSuggestions, buildSshReferenceSuggestions, type ReferenceSuggestion } from '@todex/protocol/referenceMenu';
+import { buildAgentReferenceSuggestions, buildAppReferenceSuggestions, buildCapabilityReferenceSuggestions, buildChatReferenceSuggestions, buildReferenceTypeSuggestions, buildSshReferenceSuggestions, buildTerminalReferenceSuggestions, type TerminalReferenceLike, WORKBENCH_REFERENCE_TYPES, type WorkbenchReferenceSuggestion } from '@todex/protocol/referenceMenu';
+import { formatTerminalReferenceMarkdown, stripTerminalSequences, TERMINAL_REFERENCE_MAX_BYTES } from '@todex/protocol/terminalText';
+import { terminalActivity } from '../../session/terminalActivity';
+import { terminalViews } from '../../session/terminal/terminalViewPool';
 import { attachmentName, type ComposerSuggestion, createComposerImagePreview, diskPath, droppedFiles, inlineAttachmentContent, isImeCompositionKey, isSupportedComposerImage, isTextFile, matchesAlready, MAX_COMPOSER_IMAGE_BYTES, MAX_COMPOSER_TEXT_BYTES, type Props, readFileAsDataUrl, REFERENCE_TYPE_KEYS } from './ChatTimelineParts';
 import type { DragEvent, KeyboardEvent, MouseEvent as ReactMouseEvent } from 'react';
 import { activeChatProcessId } from '../conversationTimeline';
@@ -36,6 +39,43 @@ export function buildConversationMentionAttachment(
 ): { attachment: ComposerAttachmentDraft; blob: Blob } {
   const blob = new Blob([markdown], { type: 'text/markdown' });
   const name = uniqueAttachmentName(`${tokenSafeName(title).trim() || 'conversation'}.md`, existingAttachments, draft);
+  return {
+    blob,
+    attachment: {
+      id: attachmentId(),
+      kind: 'file',
+      name,
+      mimeType: 'text/markdown',
+      sizeBytes: blob.size,
+      dataUrl: '',
+      textContent: blob.size <= MAX_COMPOSER_TEXT_BYTES ? markdown : undefined,
+      source: 'file',
+      uploadState: 'uploading',
+    },
+  };
+}
+
+/** Strips characters that would break filenames or inline capsule tokens. */
+function sanitizeMentionFileNameStem(title: string, fallback: string): string {
+  const cleaned = tokenSafeName(title)
+    .replace(/[/\\:*?"<>|]+/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^\.+|\.+$/g, '');
+  return cleaned || fallback;
+}
+
+/** Builds the composer file attachment and Markdown blob for a `@terminal:`
+ * snapshot. Uploaded via `/v2/uploads` like `@chat:` exports so each trigger
+ * produces its own `.md` file passed to the conversation by path. */
+export function buildTerminalMentionAttachment(
+  title: string,
+  markdown: string,
+  existingAttachments: readonly ComposerAttachmentDraft[],
+  draft: string,
+): { attachment: ComposerAttachmentDraft; blob: Blob } {
+  const blob = new Blob([markdown], { type: 'text/markdown' });
+  const name = uniqueAttachmentName(`${sanitizeMentionFileNameStem(title, 'terminal')}.md`, existingAttachments, draft);
   return {
     blob,
     attachment: {
@@ -98,7 +138,10 @@ export function buildChatComposerProps(
     setQuote,
     sshHosts,
     t,
+    terminalWorkbenchEphemeral,
+    terminalWorkbenchScopeKey,
     uploadBlobsRef,
+    workbenchItems,
     workspace,
   } = state;
 
@@ -172,12 +215,36 @@ export function buildChatComposerProps(
   const capabilityDescription = (item: CapabilitySuggestion) => item.kind === 'skill'
     ? `Skill${item.attached ? ` · ${t('chat.capabilityAttached')}` : ''}${item.description ? ` · ${item.description}` : ''}`
     : `MCP${item.description ? ` · ${item.description}` : ''}`;
+  const sidebarTerminals: TerminalReferenceLike[] = referenceType === 'terminal' && terminalWorkbenchScopeKey
+    ? (workbenchItems ?? [])
+      .filter((item) => item.type === 'terminal')
+      .map((item) => {
+        const terminalId = terminalIdForConversation(terminalWorkbenchScopeKey, item.id);
+        const activity = terminalActivity(terminalId);
+        const termState = session.terminalById[terminalId];
+        const sshHost = item.ssh?.host || termState?.ssh?.host;
+        return {
+          terminalId,
+          title: item.title,
+          shellTitle: activity.title || undefined,
+          sshHost,
+          cwd: sshHost ? undefined : (activity.cwd || termState?.cwd || workspace.path),
+          statusLabel: termState ? terminalStatusLabel(termState.status) : undefined,
+        };
+      })
+    : [];
+  const terminalListLoading = referenceType === 'terminal'
+    && Boolean(terminalWorkbenchScopeKey)
+    && workbenchItems === undefined
+    && !terminalWorkbenchEphemeral;
   const entryRows = entryMode && entryResults.mode === entryMode && entryResults.query === referenceQuery ? entryResults.items : [];
-  const referenceSuggestions: ReferenceSuggestion[] = !referenceState ? []
+  const referenceSuggestions: WorkbenchReferenceSuggestion[] = !referenceState ? []
     : referenceState.stage === 'type'
-      ? buildReferenceTypeSuggestions(referenceState.prefix, (type) => t(REFERENCE_TYPE_KEYS[type]))
+      ? buildReferenceTypeSuggestions(referenceState.prefix, (type) => t(REFERENCE_TYPE_KEYS[type]), WORKBENCH_REFERENCE_TYPES)
       : referenceType === 'chat'
         ? buildChatReferenceSuggestions(referenceQuery, session.conversations.filter((item) => isListedConversation(item) && !isPrivateConversation(item)), conversation.workspaceId, conversation.id, t('chat.newConversation'))
+        : referenceType === 'terminal'
+          ? buildTerminalReferenceSuggestions(referenceQuery, sidebarTerminals)
         : referenceType === 'skill' || referenceType === 'mcp'
           ? buildCapabilityReferenceSuggestions(
             buildCapabilitySuggestions(session.capabilityCatalogs, capabilityProviderOrder, referenceQuery, { limit: 100, isSkillAttached }),
@@ -192,6 +259,9 @@ export function buildChatComposerProps(
                 : entryRows;
   const referenceEmptyText = referenceState?.stage === 'type' ? t('chat.noReferenceTypes')
     : referenceType === 'chat' ? t('chat.noChatSuggestions')
+    : referenceType === 'terminal'
+      ? (terminalListLoading ? t('chat.loadingTerminals')
+        : sidebarTerminals.length === 0 ? t('chat.noOpenTerminals') : t('chat.noTerminalSuggestions'))
     : referenceType === 'skill' || referenceType === 'mcp'
       ? (capabilityCatalogsPending(session.capabilityCatalogs, capabilityProviderOrder) ? t('chat.loadingCapabilities') : t('chat.noCapabilities'))
       : referenceType === 'ssh'
@@ -394,15 +464,65 @@ export function buildChatComposerProps(
   };
   /** What an `@` pick puts in place of its trigger text: a chip, text that
    * steps into a sub-list (`@file:`, a folder), or nothing when it acts. */
-  const applyReferenceSuggestion = (item: ReferenceSuggestion) => {
+  const applyReferenceSuggestion = (item: WorkbenchReferenceSuggestion) => {
     const { action } = item;
     if (action.kind === 'conversation') {
       void attachConversationMention(action.conversationId, action.title);
       return null;
     }
+    if (action.kind === 'terminal') {
+      return attachTerminalMention(action.terminalId, action.title);
+    }
     if (action.kind === 'capability') return applyCapabilitySuggestion(action.item);
     // A finished pick ends in a space; anything else keeps the menu going.
     return action.text.endsWith(' ') ? referenceChip(action.text) : action.text;
+  };
+  /** `@terminal:` snapshots the picked sidebar terminal's current content into
+   * a Markdown file attachment and replaces the trigger text with its capsule
+   * chip atomically so `onChange` keeps the newly added attachment. */
+  const attachTerminalMention = (terminalId: string, title: string) => {
+    const conversationId = conversation.id;
+    if (session.composerSendModes[conversationId]?.kind === 'private') {
+      toast.danger(t('sendWheel.privateNoAttachments'));
+      return null;
+    }
+    const currentAttachments = session.composerAttachments[conversationId] ?? [];
+    if (currentAttachments.length >= MAX_COMPOSER_ATTACHMENTS) {
+      toast.danger(t('chat.maxAttachments', { max: MAX_COMPOSER_ATTACHMENTS }));
+      return null;
+    }
+    const stream = session.terminalStreams.peek(terminalId);
+    const content = stream ? (terminalViews.readText(stream) ?? stripTerminalSequences(stream.snapshot())) : '';
+    if (!content.trim()) {
+      toast.info(t('chat.terminalMentionEmpty'));
+      return null;
+    }
+    const activity = terminalActivity(terminalId);
+    const termState = session.terminalById[terminalId];
+    const sshHost = termState?.ssh?.host;
+    const displayTitle = activity.title && activity.title !== title ? `${title} · ${activity.title}` : title;
+    const markdown = formatTerminalReferenceMarkdown(content, {
+      title: displayTitle,
+      cwd: sshHost ? undefined : (activity.cwd || termState?.cwd || workspace.path),
+      sshHost,
+      shell: termState?.shell,
+      status: termState?.status,
+      exitCode: termState?.exitCode,
+      capturedAt: new Date(),
+      maxBytes: TERMINAL_REFERENCE_MAX_BYTES,
+    });
+    const currentDraft = draftRef.current;
+    const { attachment, blob } = buildTerminalMentionAttachment(title, markdown, currentAttachments, currentDraft);
+    if (blob.size > PROMPT_UPLOAD_MAX_BYTES) {
+      toast.danger(t('chat.uploadTooLarge', { name: attachment.name }));
+      return null;
+    }
+    const chip = attachmentChip(attachmentToken(attachment));
+    if (!chip) return null;
+    session.setConversationAttachments(conversationId, (current) => [...current, attachment]);
+    void uploadAttachment(conversationId, attachment, blob);
+    toast.success(t('chat.terminalMentionAdded'));
+    return chip;
   };
   /** `@chat:` exports the picked conversation as Markdown and uploads it as
    * a file capsule in place of the trigger text. */

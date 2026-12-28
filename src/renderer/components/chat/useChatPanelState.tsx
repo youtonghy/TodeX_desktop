@@ -1,11 +1,13 @@
 import { chatRenderItemKey, ENTRANCE_ARM_DELAY_MS, isChatReminderEntry, isHttpUrl, NO_AGENT_CALLS, NO_BACKGROUND_TOOLS, NO_SUBAGENT_RUNS, type Props, rowHasAgentCallTool, rowHasSubagentSteps } from './ChatTimelineParts';
 import { useT } from '../../i18n';
-import { backendApi, canAutoLoadEarlierHistory, type ComposerAttachmentDraft, modelDisplayLabel, STREAMING_REPLY_PLACEHOLDER, workspaceForConversation, workspaceLinkTarget } from '../../session/helpers';
+import { backendApi, canAutoLoadEarlierHistory, type ComposerAttachmentDraft, isPrivateConversation, modelDisplayLabel, STREAMING_REPLY_PLACEHOLDER, workspaceForConversation, workspaceLinkTarget } from '../../session/helpers';
 import { useConversationDraft, useConversationRuntime, useConversationTimeline } from '../../session/conversationStore';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComposerMatch, ReferenceComposerHandle } from '../ReferenceComposer';
 import { transcriptSeparator, useVoiceInput, useVoiceServiceOn, voiceInputSupported } from '../../session/voiceInput';
-import { buildEntryReferenceSuggestions, type CustomAgentMention, formatCustomAgentMention, referenceMenuState, type ReferenceSuggestion, TYPED_ENTRY_FETCH_LIMIT } from '@todex/protocol/referenceMenu';
+import { buildEntryReferenceSuggestions, type CustomAgentMention, formatCustomAgentMention, referenceMenuState, type ReferenceSuggestion, TYPED_ENTRY_FETCH_LIMIT, WORKBENCH_REFERENCE_TYPES } from '@todex/protocol/referenceMenu';
+import { workbenchScopeKey } from '../../session/workbenchLayout';
+import { hydrateWorkbenchItemsForScope, useWorkbenchItemsForScope } from '../../session/workbenchTabs';
 import { useRadialMenuTrigger } from '@/components/ui/radial-menu';
 import { useFeatureModes } from '../../session/featureToggles';
 import type { SshHost } from '@todex/protocol/ssh';
@@ -82,9 +84,27 @@ export function useChatPanelState(props: Props) {
   const capabilityActive = Boolean(capability);
   // `@` opens a type menu; `@type:query` searches one type (see referenceMenu).
   // Nothing is searched until a type is chosen.
-  const referenceState = mention ? referenceMenuState(mention.query) : null;
+  const referenceState = mention ? referenceMenuState(mention.query, WORKBENCH_REFERENCE_TYPES) : null;
   const referenceType = referenceState?.stage === 'item' ? referenceState.type : null;
   const referenceQuery = referenceState?.stage === 'item' ? referenceState.query : '';
+  // Sidebar terminals belong to the active Workbench scope (shared by the main
+  // chat and any side chat open beside it).
+  const workbenchConversation = side ? (session.activeConversation ?? conversation) : conversation;
+  const workbenchWorkspace = side ? (session.activeWorkspace ?? workspace) : workspace;
+  const terminalWorkbenchScopeKey = session.hydrated && session.workbenchSharingHydrated
+    ? workbenchScopeKey(
+      session.workbenchSharing,
+      workbenchWorkspace?.backendConnectionId || session.activeBackendConnectionId || session.settings.serverUrl,
+      workbenchWorkspace?.id || '',
+      workbenchConversation?.id || '',
+    )
+    : '';
+  const terminalWorkbenchEphemeral = session.workbenchSharing === 'conversation' && isPrivateConversation(workbenchConversation);
+  const workbenchItems = useWorkbenchItemsForScope(referenceType === 'terminal' ? terminalWorkbenchScopeKey : '');
+  useEffect(() => {
+    if (referenceType !== 'terminal' || !terminalWorkbenchScopeKey || workbenchItems !== undefined || terminalWorkbenchEphemeral) return;
+    void hydrateWorkbenchItemsForScope(terminalWorkbenchScopeKey);
+  }, [referenceType, terminalWorkbenchEphemeral, terminalWorkbenchScopeKey, workbenchItems]);
   // Workspace entries back the `@file:` / `@folder:` lists.
   const entryMode = referenceType === 'file' || referenceType === 'folder' ? referenceType : null;
   const [entryResults, setEntryResults] = useState<{ mode: string; query: string; items: ReferenceSuggestion[]; truncated: boolean }>(
@@ -662,10 +682,13 @@ export function useChatPanelState(props: Props) {
     subagentRowKeys,
     subagentRuns,
     t,
+    terminalWorkbenchEphemeral,
+    terminalWorkbenchScopeKey,
     updateScrollPosition,
     uploadBlobsRef,
     voice,
     voiceServiceOn,
+    workbenchItems,
     workspace,
   };
 }

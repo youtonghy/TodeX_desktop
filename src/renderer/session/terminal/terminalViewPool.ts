@@ -4,7 +4,7 @@ import type { TerminalStream } from '@todex/protocol/terminalStream';
  * view is rebuilt from the backend's screen snapshot when shown again. */
 export const TERMINAL_MAX_PARKED_VIEWS = 16;
 
-type PooledView = { dispose: () => void };
+type PooledView = { dispose: () => void; readText?: () => string };
 type Entry<V> = { view: V; owner: object | null; closed: boolean };
 
 /**
@@ -30,6 +30,19 @@ export class TerminalViewPool<V extends PooledView> {
     }
     entry.owner = owner;
     return entry.view;
+  }
+
+  /** The view currently held for `stream` (shown or parked), without taking
+   * ownership or changing park order. */
+  peek(stream: TerminalStream): V | undefined {
+    return this.entries.get(stream)?.view;
+  }
+
+  /** Reads rendered text from `stream`'s live or parked view, or null when no
+   * view exists (or it does not expose text). */
+  readText(stream: TerminalStream): string | null {
+    const view = this.entries.get(stream)?.view;
+    return view?.readText ? view.readText() : null;
   }
 
   /** False once another owner has taken the view over. */

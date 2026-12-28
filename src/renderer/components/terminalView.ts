@@ -227,6 +227,26 @@ export type TerminalViewUi = {
   };
 };
 
+/** Reads the terminal's active buffer (scrollback + viewport) as logical
+ * lines, joining soft-wrapped rows and trimming trailing empty lines. */
+export function readTerminalBufferText(terminal: Pick<Terminal, 'buffer'>): string {
+  const buffer = terminal.buffer.active;
+  const lines: string[] = [];
+  for (let index = 0; index < buffer.length; index += 1) {
+    const line = buffer.getLine(index);
+    if (!line) continue;
+    const nextWrapped = index + 1 < buffer.length && buffer.getLine(index + 1)?.isWrapped === true;
+    const text = line.translateToString(!nextWrapped);
+    if (line.isWrapped && lines.length > 0) {
+      lines[lines.length - 1] += text;
+    } else {
+      lines.push(text);
+    }
+  }
+  while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
+  return lines.join('\n');
+}
+
 /** An xterm instance in its own element, which moves between the components
  * showing it (see `terminalViews`) and keeps parsing output in between. */
 export type TerminalView = {
@@ -248,6 +268,7 @@ export type TerminalView = {
   setActive: (active: boolean) => void;
   attach: (container: HTMLElement) => void;
   detach: () => void;
+  readText: () => string;
   dispose: () => void;
 };
 
@@ -405,6 +426,7 @@ export function createTerminalView(stream: TerminalStream, container: HTMLElemen
       searchAddon.clearDecorations();
       host.remove();
     },
+    readText: () => readTerminalBufferText(terminal),
     dispose: () => {
       liveViews.delete(view);
       unsubscribe();

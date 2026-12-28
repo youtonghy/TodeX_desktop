@@ -1016,6 +1016,49 @@ test('terminal keeps running while another page is shown', async ({ page, openDe
   expect(await page.locator('.xterm-screen').boundingBox()).toEqual(before);
 });
 
+// `@terminal:` lists open sidebar terminals; picking one snapshots its current
+// output into a Markdown file attachment capsule, and triggering again adds a
+// second independent snapshot.
+test('@terminal attaches sidebar terminal output as a Markdown file', async ({ page, openDemo }) => {
+  await openDemo('light');
+  await page.getByRole('button', { name: '打开右侧面板' }).click();
+  await page.getByRole('button', { name: '新建工作台标签' }).click();
+  await page.getByRole('menuitem', { name: '终端' }).click();
+  await expect(page.locator('.xterm-screen')).toBeVisible();
+  await expect(page.getByRole('button', { name: '停止终端' })).toBeEnabled();
+  await settle(page);
+
+  const composer = page.getByRole('textbox', { name: '消息输入' });
+  await composer.click();
+  await page.keyboard.type('@');
+  const terminalType = page.getByRole('menuitem', { name: /@terminal:/ });
+  await expect(terminalType).toBeVisible();
+  await terminalType.click();
+
+  const terminalOption = page.getByRole('menuitem', { name: /终端 1/ });
+  await expect(terminalOption).toBeVisible();
+  await settle(page);
+  const latencyRow = page.getByRole('textbox', { name: '终端路径' }).locator('xpath=ancestor::div[contains(@class,"mb-3")][1]');
+  await expect(page).toHaveScreenshot('composer-terminal-mention.png', { mask: [...volatile(page), latencyRow] });
+
+  await terminalOption.click();
+  const firstChip = page.locator('.composer-ref__label', { hasText: '终端 1.md' });
+  await expect(firstChip).toBeVisible();
+
+  await firstChip.click();
+  const preview = page.getByRole('dialog', { name: '附件预览' });
+  await expect(preview).toBeVisible();
+  await expect(preview.locator('textarea')).toHaveValue(/# 终端 1[\s\S]*3 modules transformed\./);
+  await preview.getByRole('button', { name: '关闭' }).last().click();
+  await expect(preview).toBeHidden();
+
+  await composer.click();
+  await page.keyboard.type(' @terminal:');
+  await expect(terminalOption).toBeVisible();
+  await terminalOption.click();
+  await expect(page.locator('.composer-ref__label', { hasText: '终端 1 2.md' })).toBeVisible();
+});
+
 // The terminal font picker lists the installed fixed-pitch families; the
 // Local Font Access API is stubbed so the list does not depend on the host.
 // The tour's later steps, its last card, and the replay from Settings.

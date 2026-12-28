@@ -6,7 +6,8 @@ import { type MessageKey, t, useT } from '../i18n';
 import { IconAddLine, IconChat3Line, IconCloseLine, IconComputerLine, IconFileTextLine, IconFolder3Line, IconGitBranchLine, IconGlobalLine, IconRobot2Line, IconServerLine, IconTeamLine, IconTerminalBoxLine, IconTerminalWindowLine } from '@/components/foundations/icons/icons';
 import { normalizeRemoteFilesBinding, type RemoteFilesBinding } from '../session/fileSources';
 import { normalizeWorkbenchLayout } from '../session/workbenchLayout';
-import { backendApi, SETTINGS_STORAGE_KEY, terminalIdForConversation, type TerminalTarget } from '../session/helpers';
+import { setWorkbenchItemsForScope, workbenchTabsStorageKey } from '../session/workbenchTabs';
+import { backendApi, terminalIdForConversation, type TerminalTarget } from '../session/helpers';
 import { sameRecordValues, useRuntimeSelector } from '../session/conversationStore';
 import { isNotFoundError, type SshExecRun } from '@todex/protocol/ssh';
 import type { ConversationRuntime } from '@todex/protocol/conversationRuntime';
@@ -178,7 +179,7 @@ export function WorkbenchPanel({ session, tab, target, onTabChange, scopeKey = s
     for (const [id, runtime] of Object.entries(runtimes)) map[id] = { sshExecs: runtime.sshExecs, browserActions: runtime.desktopBrowser?.actions };
     return map;
   }, (left, right) => sameRecordValues(left, right, (a, b) => a.sshExecs === b.sshExecs && a.browserActions === b.browserActions));
-  const storageKey = `${SETTINGS_STORAGE_KEY}.workbenchTabs.v1:${scopeKey}`;
+  const storageKey = workbenchTabsStorageKey(scopeKey);
   const [items, setItems] = useState<WorkbenchItem[]>([]);
   const [activeId, setActiveId] = useState('');
   const [restored, setRestored] = useState(false);
@@ -393,6 +394,9 @@ export function WorkbenchPanel({ session, tab, target, onTabChange, scopeKey = s
   }, []);
 
   useEffect(() => { onItemsChange?.(items); }, [items, onItemsChange]);
+  useEffect(() => {
+    if (restored && scopeKey) setWorkbenchItemsForScope(scopeKey, items);
+  }, [items, restored, scopeKey]);
 
   const handledRequestRef = useRef(0);
   /** SSH tabs opened during this mount connect at once; restored ones wait for Connect. */

@@ -67,3 +67,25 @@ test('retain drops parked views of removed terminals, never shown ones', () => {
   pool.retain(new Set([keys[2]]));
   assert.deepEqual([shown.disposed, removed.disposed, kept.disposed], [false, true, false]);
 });
+
+test('peek and readText inspect shown and parked views without taking ownership', () => {
+  const pool = new TerminalViewPool<{ disposed: boolean; dispose: () => void; readText: () => string }>();
+  const key = stream();
+  const owner = {};
+  let buffer = '$ pnpm test\nPASS';
+  const created = pool.acquire(key, owner, () => ({
+    disposed: false,
+    dispose() { this.disposed = true; },
+    readText: () => buffer,
+  }));
+  assert.equal(pool.peek(key), created);
+  assert.equal(pool.readText(key), '$ pnpm test\nPASS');
+  assert.equal(pool.isOwner(key, owner), true);
+
+  pool.release(key, owner);
+  buffer = '$ pnpm test\nPASS\n$ git status';
+  assert.equal(pool.peek(key), created);
+  assert.equal(pool.readText(key), '$ pnpm test\nPASS\n$ git status');
+  assert.equal(pool.isOwner(key, owner), false);
+  assert.equal(pool.readText(stream()), null);
+});

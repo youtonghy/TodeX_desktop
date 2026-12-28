@@ -1,5 +1,5 @@
 import type { TodeXSession } from '../../session/useTodeXSession';
-import type { ReferenceType } from '@todex/protocol/referenceMenu';
+import type { WorkbenchReferenceType } from '@todex/protocol/referenceMenu';
 import { type ComposerAttachmentDraft, isPrivateConversation, isReadOnlyConversation, STREAMING_REPLY_PLACEHOLDER, type TimelineEntry } from '../../session/helpers';
 import { getLocale, type MessageKey, t, useT } from '../../i18n';
 import { platform } from '../../platform';
@@ -59,12 +59,13 @@ export const REFERENCE_TYPE_KEYS = {
   file: 'chat.referenceTypeFile',
   folder: 'chat.referenceTypeFolder',
   chat: 'chat.referenceTypeChat',
+  terminal: 'chat.referenceTypeTerminal',
   skill: 'chat.referenceTypeSkill',
   mcp: 'chat.referenceTypeMcp',
   ssh: 'chat.referenceTypeSsh',
   app: 'chat.referenceTypeApp',
   agent: 'chat.referenceTypeAgent',
-} as const satisfies Record<ReferenceType, string>;
+} as const satisfies Record<WorkbenchReferenceType, string>;
 
 /** Why a turn without a user message began (`TimelineEntry.providerTrigger`). */
 const PROVIDER_TURN_NOTICES = {
