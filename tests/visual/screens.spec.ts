@@ -2483,3 +2483,57 @@ test('third-party Claude model picker pins configured models and lazy-loads more
   await settle(page);
   await expect(dialog).toHaveScreenshot('model-picker-third-party-expanded-light.png');
 });
+
+// Multiple independent big workspaces, nested workspace folders, and converting
+// a single workspace into a workspace folder directly from the sidebar.
+test('sidebar: multiple big workspaces, nested folders, and workspace-as-folder', async ({ page, openDemo }) => {
+  await openDemo('light');
+  const sidebar = page.getByRole('complementary');
+
+  // Set a single workspace as a workspace folder.
+  await sidebar.getByRole('row', { name: /design-tokens/ }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '设为工作区文件夹' }).click();
+  await expect(sidebar.getByRole('row', { name: /design-tokens/ })).toContainText('文件夹');
+
+  // Create a nested subfolder inside the migrated Lumen folder.
+  await sidebar.getByRole('row', { name: /Lumen/ }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '新建子文件夹' }).click();
+  const folderDialog = page.getByRole('dialog', { name: '新建子文件夹' });
+  await folderDialog.getByRole('textbox').fill('客户端');
+  await folderDialog.getByRole('button', { name: '保存' }).click();
+  await expect(sidebar.getByRole('row', { name: /客户端/ })).toBeVisible();
+
+  // Create a second independent big workspace combining infra-scripts.
+  await sidebar.getByRole('button', { name: '新建大工作区' }).click();
+  const bigDialog = page.getByRole('dialog', { name: '新建大工作区' });
+  await bigDialog.getByRole('textbox').fill('核心研发');
+  await bigDialog.getByLabel(/infra-scripts/).check();
+  await bigDialog.getByRole('button', { name: '创建' }).click();
+  await expect(sidebar.getByRole('treegrid', { name: '核心研发' })).toBeVisible();
+  await expect(sidebar.getByRole('treegrid', { name: '核心研发' }).getByRole('row', { name: /infra-scripts/ })).toBeVisible();
+
+  await page.mouse.move(900, 300);
+  await settle(page);
+  await expect(sidebar).toHaveScreenshot('sidebar-multi-big-workspaces-light.png', { mask: volatile(page) });
+});
+
+// Home page exposes customizable Conversations (with nested folders) and
+// Workspaces (synced with the sidebar's multi-big-workspace tree) cards.
+test('home: conversations folder card and workspaces card', async ({ page, openDemo }) => {
+  await openDemo('light', 'board=busy', 'home');
+  const convCard = page.getByRole('region', { name: '对话', exact: true });
+  const wsCard = page.getByRole('region', { name: '工作区', exact: true });
+  await expect(convCard).toBeVisible();
+  await expect(wsCard).toBeVisible();
+
+  await convCard.getByRole('button', { name: '新建文件夹' }).click();
+  const dialog = page.getByRole('dialog', { name: '新建文件夹' });
+  await dialog.getByRole('textbox').fill('本周重点');
+  await dialog.getByRole('button', { name: '保存' }).click();
+  await expect(convCard.getByRole('row', { name: /本周重点/ })).toBeVisible();
+
+  await page.mouse.move(0, 0);
+  await settle(page);
+  await expect(convCard).toHaveScreenshot('home-conversations-card-light.png');
+  await expect(wsCard).toHaveScreenshot('home-workspaces-card-light.png');
+});

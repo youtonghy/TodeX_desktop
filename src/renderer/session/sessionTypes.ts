@@ -235,16 +235,26 @@ export type ArrangePanelSession = ArrangeDetailSession & PanelBackendSession & P
 
 export type HomePanelSession = Pick<
   TodeXSession,
+  | 'activeBackendConnectionId'
   | 'activeConversationId'
+  | 'activeWorkspaceId'
   | 'agentCallChildren'
   | 'agentCallsByConversation'
+  | 'backendConnections'
+  | 'backendLinkStatus'
   | 'conversations'
+  | 'createConversation'
+  | 'noWorkspaceBackendId'
   | 'pendingRequests'
   | 'readSyncBackends'
+  | 'renameConversation'
+  | 'renameWorkspace'
   | 'selectConversation'
+  | 'selectWorkspace'
   | 'settings'
   | 'stores'
   | 'turnIds'
+  | 'updateWorkspace'
   | 'usageRecords'
   | 'workspaces'
 >;

@@ -6,8 +6,8 @@ import { NotificationCenter } from '@/components/application/notification-center
 import { markAllNotificationsRead, markNotificationRead } from '../session/notificationFeed';
 import { shortcutKeys } from '../lib/shortcuts';
 import { Announcement } from '@/components/base/announcement/announcement';
-import { IconArrowDownSLine, IconBookOpenLine, IconDeleteBinLine, IconEdit2Line, IconFolder3Fill, IconFolderReduceLine, IconFoldersLine, IconFolderTransferLine, IconGitBranchLine, IconPaletteLine, IconPencilLine, IconPriceTag3Line, IconPushpin2Fill } from '@/components/foundations/icons/icons';
-import { DOCS_URL, FOCUS_RING, NONE_GROUP_ID, PointMenu, QUIET_BUTTON, rowClassName, RowContent, SectionHeader, SidebarPagination, SUBMENU_CHEVRON, SwatchPicker, workspaceIdOfRow } from './sidebar/sidebarPrimitives';
+import { IconAddLine, IconArrowDownSLine, IconBookOpenLine, IconDeleteBinLine, IconEdit2Line, IconFolder3Fill, IconFolderAddLine, IconFolderReduceLine, IconFoldersFill, IconFoldersLine, IconFolderTransferLine, IconGitBranchLine, IconPaletteLine, IconPencilLine, IconPriceTag3Line, IconPushpin2Fill } from '@/components/foundations/icons/icons';
+import { DOCS_URL, DROP_CLASS, FOCUS_RING, pageCount, pageSlice, PointMenu, QUIET_BUTTON, rowClassName, RowContent, SectionHeader, SidebarPagination, SUBMENU_CHEVRON, SwatchPicker, workspaceIdOfRow } from './sidebar/sidebarPrimitives';
 import { DashboardTeamMenu } from '@/components/application/dashboard/dashboard-team-menu';
 import { AppIcon } from './AppIcon';
 import { cx } from '@/utils/cx';
@@ -16,51 +16,37 @@ import { WorkspaceHoverTooltip } from './WorkspaceHoverTooltip';
 import { Dialog, GridList, GridListItem, SubmenuTrigger } from 'react-aria-components';
 import { TreeView } from '@/components/base/tree-view/tree-view';
 import { Menu, MenuItem, MenuPopover, MenuSeparator } from '@/components/ui/menu';
-import { moveWorkspaceToGroup, normalizeWorkspaceTags, removeWorkspaceFromGroup, renameWorkspaceGroup, setWorkspaceGroupTags, ungroupWorkspaceGroup, WORKSPACE_GROUP_FIELD_MAX } from '@todex/protocol/todex';
+import { collectWorkspaceIds, WORKSPACE_TREE_NAME_MAX } from '@todex/protocol/workspaceTree';
 import { ringStyleKey, WORKSPACE_ICON_CHOICES, WORKSPACE_ICON_TINT, WORKSPACE_RING_STYLES } from './workspaceIcons';
 import { WorkspaceStatusRing } from './WorkspaceIcon';
 import { RenameDialog } from './RenameDialog';
-import { WorkspaceTagsDialog } from './WorkspaceTagsDialog';
 import { ConfirmDialog } from '@/components/ui/modal';
+import { CreateBigWorkspaceDialog } from './sidebar/CreateBigWorkspaceDialog';
 import { useSidebarState } from './sidebar/useSidebarState';
 import { buildSidebarTree } from './sidebar/buildSidebarTree';
 
 export { DOCS_URL } from './sidebar/sidebarPrimitives';
 export type Props = {
   session: TodeXSession;
-  /** Desktop: the full 260px panel (true) or the collapsed icon rail (false). */
   open: boolean;
-  /** Pins the desktop sidebar open or collapses it to the rail (its collapse button). */
   onOpenChange?: (open: boolean) => void;
-  /** Rendered in the compact-layout drawer: always expanded, flat on the page ground. */
   mobile?: boolean;
-  /** Closes the compact-layout drawer. */
   onCloseMobile?: () => void;
   className?: string;
   onCreateWorkspace: () => void;
   onEditWorkspace: (workspaceId: string) => void;
-  /** Creates a conversation in the active workspace, or in `workspaceId`
-   * (on `backendConnectionId`, for a None row) when given. */
   onCreateConversation: (workspaceId?: string, options?: { backendConnectionId?: string }) => void;
-  /** Creates a conversation in the workspace that sends at `at` (ISO), on
-   * the picked agent (the default one when absent). */
-  /** Opens the private (RAM-only) conversation dialog for the active workspace. */
   onOpenSettings: () => void;
   onOpenProfile: () => void;
   onOpenKanban: () => void;
-  /** Opens the Schedule page. */
   onOpenArrange: () => void;
   onOpenHome: () => void;
   homeActive?: boolean;
-  /** Toggles the SSH view (hosts, keys, SSH terminals, remote files). */
   onOpenTerminal: () => void;
   terminalActive?: boolean;
-  /** The task board is showing in the main area. */
   kanbanActive?: boolean;
-  /** The Schedule page is showing in the main area. */
   arrangeActive?: boolean;
   profileActive?: boolean;
-  /** Called after the user picks a conversation, e.g. to leave the SSH view. */
   onSelectConversation?: () => void;
 };
 
@@ -70,35 +56,46 @@ export function AppSidebar(props: Props) {
   const {
     activeRowId,
     agentCallsOf,
-    applyWorkspaceLayout,
     asideRef,
+    bigWorkspacePages,
+    bigWorkspaces,
     chromeStrip,
     closeContextMenu,
     collapsedGroups,
     confirmDelete,
     connectionLabel,
-    contextGroup,
+    contextBigWorkspace,
     contextIsNone,
     contextMenu,
-    contextMoveTargets,
+    contextMoveFolders,
+    contextNode,
+    contextNodeLocation,
+    contextOtherBigWorkspaces,
     contextPrivate,
     contextReadOnly,
-    contextWorkspaceGroupId,
+    contextWorkspace,
     conversationPage,
     conversationPages,
     conversationsCollapsed,
-    currentWorkspacePage,
+    creatingBigWorkspace,
+    creatingFolder,
     deletePending,
     deleting,
     dismissDocs,
     displayedConversations,
-    displayedEntries,
     docsDismissed,
     draggingKey,
-    editingTags,
+    dropTarget,
     feed,
-    foldedWorkspaceKeys,
-    knownTags,
+    handleCreateBigWorkspace,
+    handleCreateFolder,
+    handleDeleteFolder,
+    handleDissolveBigWorkspace,
+    handleMoveNodeToBigWorkspace,
+    handleMoveNodeToFolder,
+    handlePromoteToBigWorkspace,
+    handleToggleWorkspaceAsFolder,
+    isBigWorkspaceCollapsed,
     matchedConversations,
     matchedWorkspaceCount,
     menu,
@@ -106,75 +103,72 @@ export function AppSidebar(props: Props) {
     notificationItems,
     offlineWorkspaceIds,
     openAgentCall,
-    openContextMenu,
+    openBigWsContextMenu,
+    openConversationContextMenu,
     ownWorkspaces,
     paging,
     pins,
     query,
     rail,
+    renameBigWorkspace,
+    renameFolder,
     renaming,
-    renamingGroup,
-    runContextAction,
-    runGroupLayout,
+    renamingBigWorkspace,
+    renamingFolder,
+    runConversationContextAction,
+    runWorkspaceContextAction,
     searchActive,
     searchQuery,
+    setBigWorkspacePage,
     setContextMenu,
     setConversationPage,
     setConversationsCollapsed,
+    setCreatingBigWorkspace,
+    setCreatingFolder,
     setDeleting,
-    setEditingTags,
     setRenaming,
-    setRenamingGroup,
+    setRenamingBigWorkspace,
+    setRenamingFolder,
     setSearchActive,
     setSearchQuery,
     setShowOfflineWorkspaces,
-    setWorkspacePage,
-    setWorkspaceSection,
-    setWorkspacesCollapsed,
+    setWorkspaceArea,
     shellClassName,
     showOfflineWorkspaces,
     t,
-    tagNoneEntries,
-    tagSections,
-    tagView,
+    toggleBigWorkspaceCollapsed,
     toggleGroupCollapsed,
-    toggleTagView,
     unreadNotifications,
+    visibleBigWorkspaces,
     workspaceConversations,
-    workspaceEntries,
-    workspaceEntriesRef,
-    workspacePages,
-    workspacesCollapsed,
   } = state;
 
   const {
-    activateWorkspaceKey,
+    activateTreeKey,
     agentCallPieces,
+    collectTreeBranches,
     conversationRow,
-    entryTreeItem,
-    expandedGroupKeys,
+    createConversationIn,
     identityMark,
-    menuWorkspace,
     nothingMatches,
     primaryItems,
-    renderGroupItems,
-    renderTagItems,
-    renderWorkspaceItem,
+    renderRailItems,
+    renderTreeNode,
     secondaryItems,
-    selectedTreeKeys,
+    selectedKeysForBigWorkspace,
     sideChatPieces,
     sideChatsOf,
     syncing,
-    tagTreeItem,
-    treeBranches,
     workspaceTooltipContent,
   } = buildSidebarTree(props, state);
+
+  const multiBigWorkspaces = bigWorkspaces.length > 1;
+  const draggingWsNode = Boolean(draggingKey?.startsWith('node:'));
 
   return (
     <DashboardSidebar
       ref={asideRef}
       data-state={rail ? 'collapsed' : 'expanded'}
-      // The first-run tour finds its sidebar targets inside this element.
       data-tour="sidebar"
       className={shellClassName}
       mobile={mobile}
@@ -183,7 +177,6 @@ export function AppSidebar(props: Props) {
       closeLabel={t('sidebar.closeSidebar')}
       collapsed={rail}
       onCollapsedChange={(collapsed) => onOpenChange?.(!collapsed)}
-      // The app header's sidebar toggle is the only collapse control.
       collapseButton={false}
       chrome={chromeStrip}
       header={({ collapsed, suppressHover, onHoverSuppressionEnd }) => (
@@ -265,8 +258,6 @@ export function AppSidebar(props: Props) {
           title="TodeX"
           subtitle={connectionLabel}
           aria-label={t('app.profile')}
-          // The card opens the profile page; Settings (with About, CLI
-          // management and cleanup) sits right above it as its own row.
           onPress={() => {
             if (mobile) onCloseMobile?.();
             onOpenProfile();
@@ -276,273 +267,369 @@ export function AppSidebar(props: Props) {
       )}
     >
       {() => (
-      <>
-      {syncing ? (
-        rail ? null : <p className="px-2 py-1 text-body-regular text-text-secondary">{t('sidebar.syncing')}</p>
-      ) : (
-      <div className={cx('flex flex-col gap-4', !rail && 'px-0.5')}>
-        {nothingMatches ? <p className="px-2 py-3 text-body-regular text-text-tertiary">{t('sidebar.noResults')}</p> : null}
+        <>
+          {syncing ? (
+            rail ? null : <p className="px-2 py-1 text-body-regular text-text-secondary">{t('sidebar.syncing')}</p>
+          ) : (
+            <div className={cx('flex flex-col gap-4', !rail && 'px-0.5')}>
+              {nothingMatches ? <p className="px-2 py-3 text-body-regular text-text-tertiary">{t('sidebar.noResults')}</p> : null}
 
-        {/* Workspace section */}
-        {query && matchedWorkspaceCount === 0 ? null : (
-        <section ref={setWorkspaceSection} className="flex flex-col gap-1">
-          {rail ? null : (
-            <SectionHeader
-              label={t('sidebar.workspaces')}
-              count={query ? matchedWorkspaceCount : ownWorkspaces.length}
-              collapsed={!query && workspacesCollapsed}
-              expandLabel={t('sidebar.expandWorkspaces')}
-              collapseLabel={t('sidebar.collapseWorkspaces')}
-              onToggle={() => setWorkspacesCollapsed((prev) => !prev)}
-              addLabel={t('sidebar.newWorkspace')}
-              onAdd={() => onCreateWorkspace()}
-              hint="newWorkspace"
-              actions={(
-                <IconAction
-                  size="xs"
-                  icon={IconPriceTag3Line}
-                  aria-label={t('sidebar.groupByTags')}
-                  tooltip
-                  active={tagView}
-                  onClick={toggleTagView}
-                />
-              )}
-            />
-          )}
-
-          {(query || !workspacesCollapsed) && (
-            <>
-              {ownWorkspaces.length === 0 ? (
-                rail || query ? null : <p className="px-2 py-1 text-caption-1-regular text-text-tertiary">{t('sidebar.noWorkspaces')}</p>
-              ) : (tagView ? tagNoneEntries.length + tagSections.length : displayedEntries.length) === 0 ? null : (
-                <>
+              {/* Multiple independent Big Workspaces */}
+              {query && matchedWorkspaceCount === 0 ? null : (
+                <div ref={setWorkspaceArea} className="flex flex-col gap-2.5">
                   <WorkspaceHoverTooltip disabled={Boolean(draggingKey) || Boolean(contextMenu)} renderContent={workspaceTooltipContent}>
-                  {rail ? (
-                    <GridList
-                      key={`workspaces_${currentWorkspacePage}_${showOfflineWorkspaces}`}
-                      aria-label={t('sidebar.workspaces')}
-                      className="flex flex-col outline-none"
-                      disabledKeys={foldedWorkspaceKeys}
-                      disabledBehavior="all"
-                      onAction={(key) => activateWorkspaceKey(String(key))}
-                    >
-                      {[
-                        ...(tagView ? tagNoneEntries : displayedEntries).flatMap((entry) => (entry.kind === 'group'
-                          ? renderGroupItems(entry)
-                          : [renderWorkspaceItem(entry.workspace, null)])),
-                        ...tagSections.flatMap(renderTagItems),
-                      ]}
-                    </GridList>
-                  ) : (
-                    <TreeView
-                      key={`workspaces_${currentWorkspacePage}_${showOfflineWorkspaces}`}
-                      aria-label={t('sidebar.workspaces')}
-                      className="rounded-none border-0 bg-transparent p-0"
-                      selectionMode="single"
-                      selectionBehavior="replace"
-                      selectedKeys={selectedTreeKeys}
-                      expandedKeys={expandedGroupKeys}
-                      onExpandedChange={(keys) => {
-                        const toggled = new Set<string>();
-                        for (const branch of treeBranches) {
-                          if (keys.has(branch.key) === expandedGroupKeys.has(branch.key) || toggled.has(branch.foldId)) continue;
-                          toggled.add(branch.foldId);
-                          branch.toggle();
-                        }
-                      }}
-                      onSelectionChange={(keys) => {
-                        // Tag and group rows (and, unified, workspace rows)
-                        // fold or unfold; they are never selected.
-                        const key = keys === 'all' ? '' : String([...keys][0] ?? '');
-                        if (key) activateWorkspaceKey(key);
-                      }}
-                    >
-                      {[
-                        ...(tagView ? tagNoneEntries : displayedEntries).map((entry) => entryTreeItem(entry)),
-                        ...tagSections.map(tagTreeItem),
-                      ]}
-                    </TreeView>
-                  )}
+                    {rail ? (
+                      ownWorkspaces.length > 0 ? (
+                        <GridList
+                          aria-label={t('sidebar.workspaces')}
+                          className="flex flex-col outline-none"
+                          onAction={(key) => activateTreeKey(String(key))}
+                        >
+                          {renderRailItems(visibleBigWorkspaces)}
+                        </GridList>
+                      ) : null
+                    ) : (
+                      visibleBigWorkspaces.map((bw, index) => {
+                        const collapsed = isBigWorkspaceCollapsed(bw.id);
+                        const bwWorkspaceCount = collectWorkspaceIds(bw.items).length;
+                        const totalPages = pageCount(bw.items.length);
+                        const currentPage = Math.min(bigWorkspacePages[bw.id] ?? 1, totalPages);
+                        const displayedItems = query ? bw.items : pageSlice(bw.items, currentPage, paging);
+                        const branches = collectTreeBranches(displayedItems);
+                        const expandedKeys = new Set(branches.filter((branch) => branch.open).map((branch) => branch.key));
+                        const selectedKeys = selectedKeysForBigWorkspace(bw);
+                        const sectionDrop = dropTarget?.kind === 'bigws' && dropTarget.bigWorkspaceId === bw.id
+                          ? DROP_CLASS[dropTarget.position]
+                          : dropTarget?.kind === 'bigws-root' && dropTarget.bigWorkspaceId === bw.id
+                            ? DROP_CLASS.into
+                            : undefined;
+
+                        return (
+                          <section
+                            key={bw.id}
+                            data-bigws-section={bw.id}
+                            className={cx(
+                              'relative flex flex-col gap-1 rounded-2xl transition-colors duration-150',
+                              multiBigWorkspaces && 'border border-separator-border bg-background-full/50 p-1.5',
+                              draggingKey === `bigws:${bw.id}` && 'opacity-40',
+                              sectionDrop,
+                            )}
+                          >
+                            <SectionHeader
+                              label={bw.name}
+                              count={bwWorkspaceCount}
+                              collapsed={collapsed}
+                              expandLabel={t('sidebar.expandWorkspaces')}
+                              collapseLabel={t('sidebar.collapseWorkspaces')}
+                              onToggle={() => toggleBigWorkspaceCollapsed(bw.id)}
+                              addLabel={t('sidebar.newWorkspace')}
+                              onAdd={() => onCreateWorkspace()}
+                              hint={index === 0 ? 'newWorkspace' : undefined}
+                              dragAttr={multiBigWorkspaces ? `bigws:${bw.id}` : undefined}
+                              onContextMenu={(event) => openBigWsContextMenu(event, bw.id)}
+                              leading={multiBigWorkspaces ? (
+                                <IconFoldersFill aria-hidden className="size-3.5 shrink-0 text-accent-500" />
+                              ) : undefined}
+                              actions={(
+                                <>
+                                  <IconAction
+                                    size="xs"
+                                    icon={IconFolderAddLine}
+                                    aria-label={t('sidebar.newWorkspaceFolder')}
+                                    tooltip
+                                    onClick={() => setCreatingFolder({ bigWorkspaceId: bw.id, parentNodeId: null })}
+                                  />
+                                  {index === 0 ? (
+                                    <IconAction
+                                      size="xs"
+                                      icon={IconFoldersLine}
+                                      aria-label={t('sidebar.newBigWorkspace')}
+                                      tooltip
+                                      onClick={() => setCreatingBigWorkspace(true)}
+                                    />
+                                  ) : null}
+                                </>
+                              )}
+                            />
+
+                            {!collapsed && (
+                              <>
+                                {displayedItems.length === 0 ? (
+                                  <p className="px-2 py-1 text-caption-1-regular text-text-tertiary">
+                                    {ownWorkspaces.length === 0 ? t('sidebar.noWorkspaces') : t('sidebar.emptyBigWorkspace')}
+                                  </p>
+                                ) : (
+                                  <TreeView
+                                    key={`bw_${bw.id}_${currentPage}_${showOfflineWorkspaces}`}
+                                    aria-label={bw.name}
+                                    className="rounded-none border-0 bg-transparent p-0"
+                                    selectionMode="single"
+                                    selectionBehavior="replace"
+                                    selectedKeys={selectedKeys}
+                                    expandedKeys={expandedKeys}
+                                    onExpandedChange={(keys) => {
+                                      const toggled = new Set<string>();
+                                      for (const branch of branches) {
+                                        if (keys.has(branch.key) === expandedKeys.has(branch.key) || toggled.has(branch.foldId)) continue;
+                                        toggled.add(branch.foldId);
+                                        branch.toggle();
+                                      }
+                                    }}
+                                    onSelectionChange={(keys) => {
+                                      const key = keys === 'all' ? '' : String([...keys][0] ?? '');
+                                      if (key) activateTreeKey(key);
+                                    }}
+                                  >
+                                    {displayedItems.map((node) => renderTreeNode(bw.id, node))}
+                                  </TreeView>
+                                )}
+                                {!query && (
+                                  <SidebarPagination
+                                    paging={paging}
+                                    page={currentPage}
+                                    totalPages={totalPages}
+                                    onChange={(nextPage) => setBigWorkspacePage(bw.id, nextPage)}
+                                  />
+                                )}
+                              </>
+                            )}
+                          </section>
+                        );
+                      })
+                    )}
                   </WorkspaceHoverTooltip>
-                </>
-              )}
-              {!query && !rail && !tagView && (
-                <SidebarPagination paging={paging} page={currentWorkspacePage} totalPages={workspacePages} onChange={setWorkspacePage} />
-              )}
-              {!query && !rail && offlineWorkspaceIds.size > 0 && (
-                <div className="flex px-1 pt-1">
-                  <button type="button" className={QUIET_BUTTON} onClick={() => setShowOfflineWorkspaces((shown) => !shown)}>
-                    {showOfflineWorkspaces
-                      ? t('sidebar.hideOfflineWorkspaces', { n: offlineWorkspaceIds.size })
-                      : t('sidebar.showOfflineWorkspaces', { n: offlineWorkspaceIds.size })}
-                  </button>
+
+                  {/* Dropzone / quick creator for promoting a workspace or folder into a brand-new Big Workspace */}
+                  {!rail && !query && (multiBigWorkspaces || draggingWsNode) ? (
+                    <button
+                      type="button"
+                      data-new-bigws-drop="true"
+                      onClick={() => setCreatingBigWorkspace(true)}
+                      className={cx(
+                        'flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed px-2 text-caption-1-medium transition-colors duration-150',
+                        dropTarget?.kind === 'new-bigws'
+                          ? 'border-accent-500 bg-badge-new-background text-badge-new-text'
+                          : 'border-border-button-default text-text-tertiary hover:border-border-button-hover hover:bg-background-secondary-hover hover:text-text-primary',
+                        FOCUS_RING,
+                      )}
+                    >
+                      <IconAddLine aria-hidden className="size-3.5 shrink-0" />
+                      <span className="truncate">
+                        {draggingWsNode ? t('sidebar.dropToNewBigWorkspace') : t('sidebar.newBigWorkspace')}
+                      </span>
+                    </button>
+                  ) : null}
+
+                  {!query && !rail && offlineWorkspaceIds.size > 0 && (
+                    <div className="flex px-1 pt-0.5">
+                      <button type="button" className={QUIET_BUTTON} onClick={() => setShowOfflineWorkspaces((shown) => !shown)}>
+                        {showOfflineWorkspaces
+                          ? t('sidebar.hideOfflineWorkspaces', { n: offlineWorkspaceIds.size })
+                          : t('sidebar.showOfflineWorkspaces', { n: offlineWorkspaceIds.size })}
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
-            </>
-          )}
-        </section>
-        )}
 
-        {/* Conversation section (the unified layout nests it in the tree) */}
-        {nested || (query && matchedConversations.length === 0) ? null : (
-        <section className="flex flex-col gap-1">
-          {rail ? null : (
-            <SectionHeader
-              label={t('sidebar.conversations')}
-              count={query ? matchedConversations.length : workspaceConversations.length}
-              collapsed={!query && conversationsCollapsed}
-              expandLabel={t('sidebar.expandConversations')}
-              collapseLabel={t('sidebar.collapseConversations')}
-              onToggle={() => setConversationsCollapsed((prev) => !prev)}
-              addLabel={t('sidebar.newConversationAria')}
-              addDisabled={!session.activeWorkspaceId}
-              onAdd={() => onCreateConversation()}
-              hint="newConversation"
-            />
-          )}
+              {/* Conversation section (split layout only; unified layout nests conversations inside each workspace) */}
+              {nested || (query && matchedConversations.length === 0) ? null : (
+                <section className="flex flex-col gap-1">
+                  {rail ? null : (
+                    <SectionHeader
+                      label={t('sidebar.conversations')}
+                      count={query ? matchedConversations.length : workspaceConversations.length}
+                      collapsed={!query && conversationsCollapsed}
+                      expandLabel={t('sidebar.expandConversations')}
+                      collapseLabel={t('sidebar.collapseConversations')}
+                      onToggle={() => setConversationsCollapsed((prev) => !prev)}
+                      addLabel={t('sidebar.newConversationAria')}
+                      addDisabled={!session.activeWorkspaceId}
+                      onAdd={() => onCreateConversation()}
+                      hint="newConversation"
+                    />
+                  )}
 
-          {(query || !conversationsCollapsed) && (
-            !query && workspaceConversations.length === 0 ? (
-              rail ? null : (
-                <p className="px-2 py-1 text-caption-1-regular text-text-tertiary">
-                  {session.activeWorkspaceId ? t('sidebar.noConversations') : t('sidebar.selectWorkspace')}
-                </p>
-              )
-            ) : (
-              <>
-                <GridList
-                  key={query ? `search_${query}` : `${activeRowId || 'no-workspace'}_${conversationPage}`}
-                  aria-label={t('sidebar.conversations')}
-                  className="flex flex-col outline-none"
-                  onAction={(key) => {
-                    const id = String(key);
-                    if (id.startsWith('call:')) {
-                      const [parentId, childId] = id.slice('call:'.length).split(':');
-                      if (parentId && childId) openAgentCall(parentId, childId);
-                      return;
-                    }
-                    // Side chat rows carry their own id; "more" rows select the parent.
-                    const conversationId = id.startsWith('calls-more:') || id.startsWith('side-more:') ? id.slice(id.indexOf(':') + 1) : id;
-                    const conversation = session.conversations.find((item) => item.id === conversationId);
-                    if (conversation) {
-                      session.selectConversation(conversation.workspaceId, conversation.id);
-                      onSelectConversation?.();
-                    }
-                  }}
-                >
-                  {displayedConversations.flatMap((conversation) => {
-                    const row = conversationRow(conversation);
-                    const calls = rail || query ? { items: [], hidden: 0 } : agentCallsOf(conversation);
-                    const sideChats = sideChatsOf(conversation);
-                    return [(
-                      <GridListItem
-                        key={conversation.id}
-                        id={conversation.id}
-                        textValue={row.title}
-                        className={rowClassName({ selected: row.isSelected, rail, dim: row.tasksDone })}
-                        onContextMenu={(event) => openContextMenu(event, 'conversation', conversation.id)}
-                      >
-                        <RowContent rail={rail} title={rail ? row.title : undefined}>
-                          {row.glyph}
-                          {row.label}
-                          {rail ? null : row.badges}
-                          {row.running ? <span className="sr-only">{t('sidebar.running')}</span> : null}
-                        </RowContent>
-                      </GridListItem>
-                    ), ...sideChats.items.map((child) => {
-                      const pieces = sideChatPieces(child);
-                      return (
-                        <GridListItem
-                          key={child.id}
-                          id={child.id}
-                          textValue={pieces.row.title}
-                          className={rowClassName({ selected: pieces.row.isSelected, rail })}
-                          onContextMenu={(event) => openContextMenu(event, 'conversation', child.id)}
-                        >
-                          <RowContent rail={rail} indent>
-                            {pieces.glyph}
-                            {pieces.label}
-                            {pieces.badge}
-                            {pieces.row.running ? <span className="sr-only">{t('sidebar.running')}</span> : null}
-                          </RowContent>
-                        </GridListItem>
-                      );
-                    }), ...(sideChats.hidden ? [(
-                      <GridListItem
-                        key={`side-more:${conversation.id}`}
-                        id={`side-more:${conversation.id}`}
-                        textValue={t('sidebar.sideChatsMore', { count: sideChats.hidden })}
-                        className={rowClassName({ selected: false, rail })}
-                      >
-                        <RowContent rail={rail} indent>
-                          <span className="ps-7 text-caption-1-regular text-text-tertiary">{t('sidebar.sideChatsMore', { count: sideChats.hidden })}</span>
-                        </RowContent>
-                      </GridListItem>
-                    )] : []), ...calls.items.map((call) => {
-                      const pieces = agentCallPieces(call);
-                      return (
-                        <GridListItem
-                          key={`call:${conversation.id}:${call.childConversationId}`}
-                          id={`call:${conversation.id}:${call.childConversationId}`}
-                          textValue={t('sidebar.agentCallRow', { name: pieces.name, status: pieces.statusLabel })}
-                          className={rowClassName({ selected: false, rail })}
-                        >
-                          <RowContent rail={rail} indent>
-                            {pieces.glyph}
-                            {pieces.label}
-                            {pieces.badge}
-                          </RowContent>
-                        </GridListItem>
-                      );
-                    }), ...(calls.hidden ? [(
-                      <GridListItem
-                        key={`calls-more:${conversation.id}`}
-                        id={`calls-more:${conversation.id}`}
-                        textValue={t('sidebar.agentCallsMore', { count: calls.hidden })}
-                        className={rowClassName({ selected: false, rail })}
-                      >
-                        <RowContent rail={rail} indent>
-                          <span className="ps-7 text-caption-1-regular text-text-tertiary">{t('sidebar.agentCallsMore', { count: calls.hidden })}</span>
-                        </RowContent>
-                      </GridListItem>
-                    )] : [])];
-                  })}
-                </GridList>
-
-                {!query && !rail && (
-                  <SidebarPagination paging={paging} page={conversationPage} totalPages={conversationPages} onChange={setConversationPage} />
-                )}
-              </>
-            )
-          )}
-        </section>
-        )}
-      </div>
-      )}
-
-      <PointMenu position={contextMenu} onClose={closeContextMenu}>
-        {menu?.kind === 'group' ? (
-          <Menu aria-label={t('sidebar.groupMenu')} autoFocus="first">
-            {menu.id === NONE_GROUP_ID ? null : <MenuItem id="rename-group" icon={IconPencilLine} textValue={t('sidebar.renameGroup')} onAction={() => { if (contextGroup) setRenamingGroup({ id: contextGroup.id, name: contextGroup.name }); setContextMenu(null); }}>{t('sidebar.renameGroup')}</MenuItem>}
-            {menu.id === NONE_GROUP_ID ? null : <MenuItem id="group-tags" icon={IconPriceTag3Line} textValue={t('sidebar.editGroupTags')} onAction={() => { if (contextGroup) setEditingTags({ kind: 'group', id: contextGroup.id, tags: contextGroup.tags }); setContextMenu(null); }}>{t('sidebar.editGroupTags')}</MenuItem>}
-            <MenuItem id="toggle-group" icon={IconArrowDownSLine} textValue={collapsedGroups.includes(menu.id) ? t('sidebar.unfoldGroup') : t('sidebar.foldGroup')} onAction={() => { toggleGroupCollapsed(menu.id); setContextMenu(null); }}>{collapsedGroups.includes(menu.id) ? t('sidebar.unfoldGroup') : t('sidebar.foldGroup')}</MenuItem>
-            {menu.id === NONE_GROUP_ID ? null : <MenuSeparator />}
-            {menu.id === NONE_GROUP_ID ? null : <MenuItem id="ungroup" icon={IconFoldersLine} tone="danger" textValue={t('sidebar.ungroup')} onAction={() => runGroupLayout(ungroupWorkspaceGroup(workspaceEntries, menu.id))}>{t('sidebar.ungroup')}</MenuItem>}
-          </Menu>
-        ) : menu ? (
-          <Menu aria-label={menu.kind === 'workspace' ? t('sidebar.workspaceMenu') : t('sidebar.conversationMenu')} autoFocus="first">
-            {menu.kind === 'conversation' && !contextReadOnly && !contextPrivate ? <MenuItem id="fork" icon={IconGitBranchLine} textValue="Fork" onAction={() => runContextAction('fork')}>Fork</MenuItem> : null}
-            {contextReadOnly || contextIsNone ? null : <MenuItem id="rename" icon={IconPencilLine} textValue={t('sidebar.rename')} onAction={() => runContextAction('rename')}>{t('sidebar.rename')}</MenuItem>}
-            {menu.kind === 'workspace' && !contextIsNone ? <MenuItem id="edit" icon={IconEdit2Line} textValue={t('sidebar.edit')} onAction={() => runContextAction('edit')}>{t('sidebar.edit')}</MenuItem> : null}
-            {menu.kind === 'workspace' && !contextIsNone ? <MenuItem id="tags" icon={IconPriceTag3Line} textValue={t('sidebar.editTags')} onAction={() => runContextAction('tags')}>{t('sidebar.editTags')}</MenuItem> : null}
-            {contextPrivate ? null : <MenuItem id="pin" icon={IconPushpin2Fill} textValue={pins[menu.kind].includes(menu.id) ? t('sidebar.unpin') : t('sidebar.pin')} onAction={() => runContextAction('pin')}>{pins[menu.kind].includes(menu.id) ? t('sidebar.unpin') : t('sidebar.pin')}</MenuItem>}
-            {menu.kind === 'workspace' ? (
-              <SubmenuTrigger>
-                <MenuItem id="workspace-icon" icon={IconPaletteLine} textValue={t('sidebar.workspaceIcon')} trailing={SUBMENU_CHEVRON}>{t('sidebar.workspaceIcon')}</MenuItem>
-                <MenuPopover placement="end top" className="min-w-0">
-                  <Dialog aria-label={t('sidebar.workspaceIcon')} className="flex w-52 flex-col gap-2 p-1 outline-none">
-                    {menuWorkspace ? (
+                  {(query || !conversationsCollapsed) && (
+                    !query && workspaceConversations.length === 0 ? (
+                      rail ? null : (
+                        <p className="px-2 py-1 text-caption-1-regular text-text-tertiary">
+                          {session.activeWorkspaceId ? t('sidebar.noConversations') : t('sidebar.selectWorkspace')}
+                        </p>
+                      )
+                    ) : (
                       <>
+                        <GridList
+                          key={query ? `search_${query}` : `${activeRowId || 'no-workspace'}_${conversationPage}`}
+                          aria-label={t('sidebar.conversations')}
+                          className="flex flex-col outline-none"
+                          onAction={(key) => {
+                            const id = String(key);
+                            if (id.startsWith('call:')) {
+                              const [parentId, childId] = id.slice('call:'.length).split(':');
+                              if (parentId && childId) openAgentCall(parentId, childId);
+                              return;
+                            }
+                            const conversationId = id.startsWith('calls-more:') || id.startsWith('side-more:') ? id.slice(id.indexOf(':') + 1) : id;
+                            const conversation = session.conversations.find((item) => item.id === conversationId);
+                            if (conversation) {
+                              session.selectConversation(conversation.workspaceId, conversation.id);
+                              onSelectConversation?.();
+                            }
+                          }}
+                        >
+                          {displayedConversations.flatMap((conversation) => {
+                            const row = conversationRow(conversation);
+                            const calls = rail || query ? { items: [], hidden: 0 } : agentCallsOf(conversation);
+                            const sideChats = sideChatsOf(conversation);
+                            return [(
+                              <GridListItem
+                                key={conversation.id}
+                                id={conversation.id}
+                                textValue={row.title}
+                                className={rowClassName({ selected: row.isSelected, rail, dim: row.tasksDone })}
+                                onContextMenu={(event) => openConversationContextMenu(event, conversation.id)}
+                              >
+                                <RowContent rail={rail} title={rail ? row.title : undefined}>
+                                  {row.glyph}
+                                  {row.label}
+                                  {rail ? null : row.badges}
+                                  {row.running ? <span className="sr-only">{t('sidebar.running')}</span> : null}
+                                </RowContent>
+                              </GridListItem>
+                            ), ...sideChats.items.map((child) => {
+                              const pieces = sideChatPieces(child);
+                              return (
+                                <GridListItem
+                                  key={child.id}
+                                  id={child.id}
+                                  textValue={pieces.row.title}
+                                  className={rowClassName({ selected: pieces.row.isSelected, rail })}
+                                  onContextMenu={(event) => openConversationContextMenu(event, child.id)}
+                                >
+                                  <RowContent rail={rail} indent>
+                                    {pieces.glyph}
+                                    {pieces.label}
+                                    {pieces.badge}
+                                    {pieces.row.running ? <span className="sr-only">{t('sidebar.running')}</span> : null}
+                                  </RowContent>
+                                </GridListItem>
+                              );
+                            }), ...(sideChats.hidden ? [(
+                              <GridListItem
+                                key={`side-more:${conversation.id}`}
+                                id={`side-more:${conversation.id}`}
+                                textValue={t('sidebar.sideChatsMore', { count: sideChats.hidden })}
+                                className={rowClassName({ selected: false, rail })}
+                              >
+                                <RowContent rail={rail} indent>
+                                  <span className="ps-7 text-caption-1-regular text-text-tertiary">{t('sidebar.sideChatsMore', { count: sideChats.hidden })}</span>
+                                </RowContent>
+                              </GridListItem>
+                            )] : []), ...calls.items.map((call) => {
+                              const pieces = agentCallPieces(call);
+                              return (
+                                <GridListItem
+                                  key={`call:${conversation.id}:${call.childConversationId}`}
+                                  id={`call:${conversation.id}:${call.childConversationId}`}
+                                  textValue={t('sidebar.agentCallRow', { name: pieces.name, status: pieces.statusLabel })}
+                                  className={rowClassName({ selected: false, rail })}
+                                >
+                                  <RowContent rail={rail} indent>
+                                    {pieces.glyph}
+                                    {pieces.label}
+                                    {pieces.badge}
+                                  </RowContent>
+                                </GridListItem>
+                              );
+                            }), ...(calls.hidden ? [(
+                              <GridListItem
+                                key={`calls-more:${conversation.id}`}
+                                id={`calls-more:${conversation.id}`}
+                                textValue={t('sidebar.agentCallsMore', { count: calls.hidden })}
+                                className={rowClassName({ selected: false, rail })}
+                              >
+                                <RowContent rail={rail} indent>
+                                  <span className="ps-7 text-caption-1-regular text-text-tertiary">{t('sidebar.agentCallsMore', { count: calls.hidden })}</span>
+                                </RowContent>
+                              </GridListItem>
+                            )] : [])];
+                          })}
+                        </GridList>
+
+                        {!query && !rail && (
+                          <SidebarPagination paging={paging} page={conversationPage} totalPages={conversationPages} onChange={setConversationPage} />
+                        )}
+                      </>
+                    )
+                  )}
+                </section>
+              )}
+            </div>
+          )}
+
+          {/* Context Menus */}
+          <PointMenu position={contextMenu} onClose={closeContextMenu}>
+            {menu?.kind === 'bigws' && contextBigWorkspace ? (
+              <Menu key={`bigws:${contextBigWorkspace.id}`} aria-label={t('sidebar.bigWorkspaceMenu')} autoFocus="first">
+                <MenuItem id="new-folder" icon={IconFolderAddLine} textValue={t('sidebar.newWorkspaceFolder')} onAction={() => { setCreatingFolder({ bigWorkspaceId: contextBigWorkspace.id, parentNodeId: null }); setContextMenu(null); }}>{t('sidebar.newWorkspaceFolder')}</MenuItem>
+                <MenuItem id="new-ws" icon={IconAddLine} textValue={t('sidebar.newWorkspace')} onAction={() => { onCreateWorkspace(); setContextMenu(null); }}>{t('sidebar.newWorkspace')}</MenuItem>
+                <MenuItem id="new-bigws" icon={IconFoldersLine} textValue={t('sidebar.newBigWorkspace')} onAction={() => { setCreatingBigWorkspace(true); setContextMenu(null); }}>{t('sidebar.newBigWorkspace')}</MenuItem>
+                <MenuSeparator />
+                <MenuItem id="toggle-bigws" icon={IconArrowDownSLine} textValue={isBigWorkspaceCollapsed(contextBigWorkspace.id) ? t('sidebar.unfoldGroup') : t('sidebar.foldGroup')} onAction={() => { toggleBigWorkspaceCollapsed(contextBigWorkspace.id); setContextMenu(null); }}>{isBigWorkspaceCollapsed(contextBigWorkspace.id) ? t('sidebar.unfoldGroup') : t('sidebar.foldGroup')}</MenuItem>
+                <MenuItem id="rename-bigws" icon={IconPencilLine} textValue={t('sidebar.renameBigWorkspace')} onAction={() => { setRenamingBigWorkspace({ id: contextBigWorkspace.id, name: contextBigWorkspace.name }); setContextMenu(null); }}>{t('sidebar.renameBigWorkspace')}</MenuItem>
+                {bigWorkspaces.length > 1 ? (
+                  <>
+                    <MenuSeparator />
+                    <MenuItem id="dissolve-bigws" icon={IconFoldersLine} tone="danger" textValue={t('sidebar.dissolveBigWorkspace')} onAction={() => handleDissolveBigWorkspace(contextBigWorkspace.id)}>{t('sidebar.dissolveBigWorkspace')}</MenuItem>
+                  </>
+                ) : null}
+              </Menu>
+            ) : menu?.kind === 'ws-node' && contextNode && contextNodeLocation ? (
+              <Menu
+                key={`ws-node:${contextNode.id}:${contextNode.kind}:${Boolean(contextWorkspace)}`}
+                aria-label={t('sidebar.workspaceMenu')}
+                autoFocus="first"
+              >
+                {contextWorkspace ? (
+                  <MenuItem id="new-conv" icon={IconAddLine} textValue={t('sidebar.newConversationAria')} onAction={() => { createConversationIn(contextWorkspace.id); setContextMenu(null); }}>{t('sidebar.newConversationAria')}</MenuItem>
+                ) : null}
+                {contextNode.kind === 'folder' && !contextIsNone ? (
+                  <MenuItem id="new-subfolder" icon={IconFolderAddLine} textValue={t('sidebar.newSubfolder')} onAction={() => { setCreatingFolder({ bigWorkspaceId: contextNodeLocation.bigWorkspace.id, parentNodeId: contextNode.id }); setContextMenu(null); }}>{t('sidebar.newSubfolder')}</MenuItem>
+                ) : null}
+                {contextWorkspace && !contextIsNone ? (
+                  <MenuItem
+                    id="toggle-ws-folder"
+                    icon={contextNode.kind === 'folder' ? IconFolderReduceLine : IconFolderAddLine}
+                    textValue={contextNode.kind === 'folder' ? t('sidebar.revertWorkspaceFolder') : t('sidebar.setAsWorkspaceFolder')}
+                    onAction={() => handleToggleWorkspaceAsFolder(contextNode.id)}
+                  >
+                    {contextNode.kind === 'folder' ? t('sidebar.revertWorkspaceFolder') : t('sidebar.setAsWorkspaceFolder')}
+                  </MenuItem>
+                ) : null}
+                {!contextIsNone ? (
+                  <MenuItem id="promote-bigws" icon={IconFoldersLine} textValue={t('sidebar.promoteToBigWorkspace')} onAction={() => handlePromoteToBigWorkspace(contextNode.id)}>{t('sidebar.promoteToBigWorkspace')}</MenuItem>
+                ) : null}
+                {contextNode.kind === 'folder' ? (
+                  <MenuItem id="toggle-folder" icon={IconArrowDownSLine} textValue={collapsedGroups.includes(contextNode.id) ? t('sidebar.unfoldGroup') : t('sidebar.foldGroup')} onAction={() => { toggleGroupCollapsed(contextNode.id); setContextMenu(null); }}>{collapsedGroups.includes(contextNode.id) ? t('sidebar.unfoldGroup') : t('sidebar.foldGroup')}</MenuItem>
+                ) : null}
+                {!contextIsNone ? <MenuSeparator /> : null}
+                {contextWorkspace && !contextIsNone ? (
+                  <MenuItem key="rename" id="rename" icon={IconPencilLine} textValue={t('sidebar.rename')} onAction={() => runWorkspaceContextAction('rename')}>{t('sidebar.rename')}</MenuItem>
+                ) : !contextIsNone ? (
+                  <MenuItem key="rename-folder" id="rename-folder" icon={IconPencilLine} textValue={t('sidebar.renameFolder')} onAction={() => { setRenamingFolder({ id: contextNode.id, name: contextNode.name }); setContextMenu(null); }}>{t('sidebar.renameFolder')}</MenuItem>
+                ) : null}
+                {contextWorkspace && !contextIsNone ? (
+                  <MenuItem id="edit" icon={IconEdit2Line} textValue={t('sidebar.edit')} onAction={() => runWorkspaceContextAction('edit')}>{t('sidebar.edit')}</MenuItem>
+                ) : null}
+                {contextWorkspace ? (
+                  <MenuItem id="pin" icon={IconPushpin2Fill} textValue={pins.workspace.includes(contextWorkspace.id) ? t('sidebar.unpin') : t('sidebar.pin')} onAction={() => runWorkspaceContextAction('pin')}>{pins.workspace.includes(contextWorkspace.id) ? t('sidebar.unpin') : t('sidebar.pin')}</MenuItem>
+                ) : null}
+                {contextWorkspace ? (
+                  <SubmenuTrigger>
+                    <MenuItem id="workspace-icon" icon={IconPaletteLine} textValue={t('sidebar.workspaceIcon')} trailing={SUBMENU_CHEVRON}>{t('sidebar.workspaceIcon')}</MenuItem>
+                    <MenuPopover placement="end top" className="min-w-0">
+                      <Dialog aria-label={t('sidebar.workspaceIcon')} className="flex w-52 flex-col gap-2 p-1 outline-none">
                         <div className="grid grid-cols-5 gap-1">
                           {WORKSPACE_ICON_CHOICES.map(({ key, FilledIcon }) => (
                             <IconAction
@@ -550,9 +637,9 @@ export function AppSidebar(props: Props) {
                               size="sm"
                               icon={FilledIcon}
                               aria-label={key}
-                              active={(menuWorkspace.icon ?? 'folder') === key}
+                              active={(contextWorkspace.icon ?? 'folder') === key}
                               onClick={() => {
-                                session.updateWorkspace(workspaceIdOfRow(menu.id), { icon: key === 'folder' ? undefined : key });
+                                session.updateWorkspace(workspaceIdOfRow(contextWorkspace.id), { icon: key === 'folder' ? undefined : key });
                                 setContextMenu(null);
                               }}
                             />
@@ -560,9 +647,9 @@ export function AppSidebar(props: Props) {
                         </div>
                         <SwatchPicker
                           label={t('sidebar.iconColor')}
-                          value={menuWorkspace.iconColor}
+                          value={contextWorkspace.iconColor}
                           onChange={(color) => {
-                            session.updateWorkspace(workspaceIdOfRow(menu.id), { iconColor: color });
+                            session.updateWorkspace(workspaceIdOfRow(contextWorkspace.id), { iconColor: color });
                             setContextMenu(null);
                           }}
                         />
@@ -572,7 +659,7 @@ export function AppSidebar(props: Props) {
                         </div>
                         <div className="grid grid-cols-5 gap-1">
                           {WORKSPACE_RING_STYLES.map(({ key, labelKey }) => {
-                            const active = ringStyleKey(menuWorkspace.ringStyle) === key;
+                            const active = ringStyleKey(contextWorkspace.ringStyle) === key;
                             return (
                               <button
                                 key={key}
@@ -586,7 +673,7 @@ export function AppSidebar(props: Props) {
                                   active && 'bg-background-secondary-hover',
                                 )}
                                 onClick={() => {
-                                  session.updateWorkspace(workspaceIdOfRow(menu.id), { ringStyle: key === 'orbit' ? undefined : key });
+                                  session.updateWorkspace(workspaceIdOfRow(contextWorkspace.id), { ringStyle: key === 'orbit' ? undefined : key });
                                   setContextMenu(null);
                                 }}
                               >
@@ -602,126 +689,177 @@ export function AppSidebar(props: Props) {
                           type="button"
                           className={cx(QUIET_BUTTON, 'justify-start text-body-medium text-text-secondary')}
                           onClick={() => {
-                            session.updateWorkspace(workspaceIdOfRow(menu.id), { icon: undefined, iconColor: undefined, ringStyle: undefined });
+                            session.updateWorkspace(workspaceIdOfRow(contextWorkspace.id), { icon: undefined, iconColor: undefined, ringStyle: undefined });
                             setContextMenu(null);
                           }}
                         >
                           {t('sidebar.iconReset')}
                         </button>
-                      </>
-                    ) : null}
-                  </Dialog>
-                </MenuPopover>
-              </SubmenuTrigger>
-            ) : null}
-            {contextMoveTargets.length > 0 && !contextIsNone ? (
-              <SubmenuTrigger>
-                <MenuItem id="move-to-group" icon={IconFolderTransferLine} textValue={t('sidebar.moveToGroup')} trailing={SUBMENU_CHEVRON}>{t('sidebar.moveToGroup')}</MenuItem>
-                <MenuPopover placement="end top">
-                  <Menu aria-label={t('sidebar.moveToGroup')}>
-                    {contextMoveTargets.map((group) => (
-                      <MenuItem
-                        key={group.id}
-                        id={group.id}
-                        icon={IconFoldersLine}
-                        textValue={group.name || t('sidebar.newGroupName')}
-                        onAction={() => runGroupLayout(moveWorkspaceToGroup(workspaceEntries, menu.id, group.id))}
+                      </Dialog>
+                    </MenuPopover>
+                  </SubmenuTrigger>
+                ) : null}
+                {contextMoveFolders.length > 0 && !contextIsNone ? (
+                  <SubmenuTrigger>
+                    <MenuItem id="move-to-folder" icon={IconFolderTransferLine} textValue={t('sidebar.moveToFolder')} trailing={SUBMENU_CHEVRON}>{t('sidebar.moveToFolder')}</MenuItem>
+                    <MenuPopover placement="end top">
+                      <Menu aria-label={t('sidebar.moveToFolder')}>
+                        {contextMoveFolders.map((target) => (
+                          <MenuItem
+                            key={target.folderId}
+                            id={target.folderId}
+                            icon={IconFolder3Fill}
+                            textValue={target.folderName}
+                            onAction={() => handleMoveNodeToFolder(contextNode.id, target.bigWorkspaceId, target.folderId)}
+                          >
+                            {multiBigWorkspaces ? `${target.folderName} (${target.bigWorkspaceName})` : target.folderName}
+                          </MenuItem>
+                        ))}
+                      </Menu>
+                    </MenuPopover>
+                  </SubmenuTrigger>
+                ) : null}
+                {contextOtherBigWorkspaces.length > 0 && !contextIsNone ? (
+                  <SubmenuTrigger>
+                    <MenuItem id="move-to-bigws" icon={IconFoldersLine} textValue={t('sidebar.moveToBigWorkspace')} trailing={SUBMENU_CHEVRON}>{t('sidebar.moveToBigWorkspace')}</MenuItem>
+                    <MenuPopover placement="end top">
+                      <Menu aria-label={t('sidebar.moveToBigWorkspace')}>
+                        {contextOtherBigWorkspaces.map((bw) => (
+                          <MenuItem
+                            key={bw.id}
+                            id={bw.id}
+                            icon={IconFoldersFill}
+                            textValue={bw.name}
+                            onAction={() => handleMoveNodeToBigWorkspace(contextNode.id, bw.id)}
+                          >
+                            {bw.name}
+                          </MenuItem>
+                        ))}
+                      </Menu>
+                    </MenuPopover>
+                  </SubmenuTrigger>
+                ) : null}
+                {contextNodeLocation.parent && !contextIsNone ? (
+                  <MenuItem
+                    id="move-to-root"
+                    icon={IconFolderReduceLine}
+                    textValue={t('sidebar.moveToTopLevel')}
+                    onAction={() => handleMoveNodeToBigWorkspace(contextNode.id, contextNodeLocation.bigWorkspace.id)}
+                  >
+                    {t('sidebar.moveToTopLevel')}
+                  </MenuItem>
+                ) : null}
+                {!contextIsNone ? (
+                  <>
+                    <MenuSeparator />
+                    {contextWorkspace ? (
+                      <MenuItem key="delete" id="delete" icon={IconDeleteBinLine} tone="danger" textValue={t('common.delete')} onAction={() => runWorkspaceContextAction('delete')}>{t('common.delete')}</MenuItem>
+                    ) : (
+                      <MenuItem key="delete-folder" id="delete-folder" icon={IconDeleteBinLine} tone="danger" textValue={t('sidebar.deleteFolder')} onAction={() => handleDeleteFolder(contextNode.id)}>{t('sidebar.deleteFolder')}</MenuItem>
+                    )}
+                  </>
+                ) : null}
+              </Menu>
+            ) : menu?.kind === 'conversation' ? (
+              <Menu key={`conversation:${menu.id}`} aria-label={t('sidebar.conversationMenu')} autoFocus="first">
+                {!contextReadOnly && !contextPrivate ? <MenuItem id="fork" icon={IconGitBranchLine} textValue="Fork" onAction={() => runConversationContextAction('fork')}>Fork</MenuItem> : null}
+                {!contextReadOnly ? <MenuItem id="rename" icon={IconPencilLine} textValue={t('sidebar.rename')} onAction={() => runConversationContextAction('rename')}>{t('sidebar.rename')}</MenuItem> : null}
+                {!contextPrivate ? <MenuItem id="pin" icon={IconPushpin2Fill} textValue={pins.conversation.includes(menu.id) ? t('sidebar.unpin') : t('sidebar.pin')} onAction={() => runConversationContextAction('pin')}>{pins.conversation.includes(menu.id) ? t('sidebar.unpin') : t('sidebar.pin')}</MenuItem> : null}
+                <SubmenuTrigger>
+                  <MenuItem id="label-color" icon={IconPriceTag3Line} textValue={t('sidebar.labelColor')} trailing={SUBMENU_CHEVRON}>{t('sidebar.labelColor')}</MenuItem>
+                  <MenuPopover placement="end top" className="min-w-0">
+                    <Dialog aria-label={t('sidebar.labelColor')} className="flex flex-col gap-1 p-1 outline-none">
+                      <SwatchPicker
+                        label={t('sidebar.labelColor')}
+                        value={session.conversations.find((item) => item.id === menu.id)?.labelColor}
+                        onChange={(color) => {
+                          session.setConversationLabelColor(menu.id, color);
+                          setContextMenu(null);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className={cx(QUIET_BUTTON, 'justify-start text-body-medium text-text-secondary')}
+                        onClick={() => {
+                          session.setConversationLabelColor(menu.id, undefined);
+                          setContextMenu(null);
+                        }}
                       >
-                        {group.name || t('sidebar.newGroupName')}
-                      </MenuItem>
-                    ))}
-                  </Menu>
-                </MenuPopover>
-              </SubmenuTrigger>
-            ) : null}
-            {contextWorkspaceGroupId && !contextIsNone ? <MenuItem id="remove-from-group" icon={IconFolderReduceLine} textValue={t('sidebar.removeFromGroup')} onAction={() => runGroupLayout(removeWorkspaceFromGroup(workspaceEntries, menu.id))}>{t('sidebar.removeFromGroup')}</MenuItem> : null}
-            {menu.kind === 'conversation' ? (
-              <SubmenuTrigger>
-                <MenuItem id="label-color" icon={IconPriceTag3Line} textValue={t('sidebar.labelColor')} trailing={SUBMENU_CHEVRON}>{t('sidebar.labelColor')}</MenuItem>
-                <MenuPopover placement="end top" className="min-w-0">
-                  <Dialog aria-label={t('sidebar.labelColor')} className="flex flex-col gap-1 p-1 outline-none">
-                    <SwatchPicker
-                      label={t('sidebar.labelColor')}
-                      value={session.conversations.find((item) => item.id === menu.id)?.labelColor}
-                      onChange={(color) => {
-                        session.setConversationLabelColor(menu.id, color);
-                        setContextMenu(null);
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className={cx(QUIET_BUTTON, 'justify-start text-body-medium text-text-secondary')}
-                      onClick={() => {
-                        session.setConversationLabelColor(menu.id, undefined);
-                        setContextMenu(null);
-                      }}
-                    >
-                      {t('sidebar.labelClear')}
-                    </button>
-                  </Dialog>
-                </MenuPopover>
-              </SubmenuTrigger>
-            ) : null}
-            {contextIsNone ? null : (
-              <>
+                        {t('sidebar.labelClear')}
+                      </button>
+                    </Dialog>
+                  </MenuPopover>
+                </SubmenuTrigger>
                 <MenuSeparator />
-                <MenuItem id="delete" icon={IconDeleteBinLine} tone="danger" textValue={t('common.delete')} onAction={() => runContextAction('delete')}>{t('common.delete')}</MenuItem>
-              </>
-            )}
-          </Menu>
-        ) : <Menu aria-label={t('sidebar.conversationMenu')}>{[]}</Menu>}
-      </PointMenu>
+                <MenuItem id="delete" icon={IconDeleteBinLine} tone="danger" textValue={t('common.delete')} onAction={() => runConversationContextAction('delete')}>{t('common.delete')}</MenuItem>
+              </Menu>
+            ) : <Menu key="empty" aria-label={t('sidebar.conversationMenu')}>{[]}</Menu>}
+          </PointMenu>
 
-      {renamingGroup ? (
-        <RenameDialog
-          title={t('sidebar.renameGroup')}
-          label={t('sidebar.groupNameLabel')}
-          maxLength={WORKSPACE_GROUP_FIELD_MAX}
-          initialName={renamingGroup.name}
-          onSubmit={(name) => applyWorkspaceLayout(renameWorkspaceGroup(workspaceEntriesRef.current, renamingGroup.id, name))}
-          onClose={() => setRenamingGroup(null)}
-        />
-      ) : null}
-      {editingTags ? (
-        <WorkspaceTagsDialog
-          key={`${editingTags.kind}:${editingTags.id}`}
-          title={editingTags.kind === 'group' ? t('sidebar.editGroupTags') : t('sidebar.editTags')}
-          initialTags={editingTags.tags}
-          knownTags={knownTags}
-          onSubmit={(tags) => {
-            if (editingTags.kind === 'group') applyWorkspaceLayout(setWorkspaceGroupTags(workspaceEntriesRef.current, editingTags.id, tags));
-            else session.updateWorkspace(editingTags.id, { tags: normalizeWorkspaceTags(tags) });
-          }}
-          onClose={() => setEditingTags(null)}
-        />
-      ) : null}
-      <ConfirmDialog
-        isOpen={deleting !== null}
-        onOpenChange={(open) => { if (!open && !deletePending) setDeleting(null); }}
-        title={deleting?.kind === 'workspace' ? t('sidebar.deleteWorkspaceTitle') : t('sidebar.deleteConversationTitle')}
-        description={deleting?.kind === 'workspace'
-          ? t('sidebar.deleteWorkspaceBody')
-          : deleting?.local ? t('sidebar.deleteLocalConversationBody') : t('sidebar.deleteConversationBody')}
-        confirmLabel={t('common.delete')}
-        cancelLabel={t('common.cancel')}
-        tone="danger"
-        isPending={deletePending}
-        onConfirm={() => { void confirmDelete(); }}
-      />
-      {renaming ? (
-        <RenameDialog
-          key={`${renaming.kind}:${renaming.id}`}
-          title={renaming.kind === 'workspace' ? t('sidebar.renameWorkspace') : t('sidebar.renameConversation')}
-          label={renaming.kind === 'workspace' ? t('sidebar.renameWorkspacePrompt') : t('sidebar.renameConversationPrompt')}
-          initialName={renaming.name}
-          onSubmit={(name) => {
-            if (renaming.kind === 'workspace') session.renameWorkspace(renaming.id, name);
-            else session.renameConversation(renaming.id, name);
-          }}
-          onClose={() => setRenaming(null)}
-        />
-      ) : null}
-      </>
+          {creatingFolder ? (
+            <RenameDialog
+              title={creatingFolder.parentNodeId ? t('sidebar.newSubfolder') : t('sidebar.newWorkspaceFolder')}
+              label={t('sidebar.folderNameLabel')}
+              maxLength={WORKSPACE_TREE_NAME_MAX}
+              initialName=""
+              onSubmit={(name) => handleCreateFolder(creatingFolder.bigWorkspaceId, name, creatingFolder.parentNodeId)}
+              onClose={() => setCreatingFolder(null)}
+            />
+          ) : null}
+          {creatingBigWorkspace ? (
+            <CreateBigWorkspaceDialog
+              bigWorkspaces={bigWorkspaces}
+              onSubmit={handleCreateBigWorkspace}
+              onClose={() => setCreatingBigWorkspace(false)}
+            />
+          ) : null}
+          {renamingFolder ? (
+            <RenameDialog
+              title={t('sidebar.renameFolder')}
+              label={t('sidebar.folderNameLabel')}
+              maxLength={WORKSPACE_TREE_NAME_MAX}
+              initialName={renamingFolder.name}
+              onSubmit={(name) => renameFolder(renamingFolder.id, name)}
+              onClose={() => setRenamingFolder(null)}
+            />
+          ) : null}
+          {renamingBigWorkspace ? (
+            <RenameDialog
+              title={t('sidebar.renameBigWorkspace')}
+              label={t('sidebar.bigWorkspaceNameLabel')}
+              maxLength={WORKSPACE_TREE_NAME_MAX}
+              initialName={renamingBigWorkspace.name}
+              onSubmit={(name) => renameBigWorkspace(renamingBigWorkspace.id, name)}
+              onClose={() => setRenamingBigWorkspace(null)}
+            />
+          ) : null}
+          <ConfirmDialog
+            isOpen={deleting !== null}
+            onOpenChange={(open) => { if (!open && !deletePending) setDeleting(null); }}
+            title={deleting?.kind === 'workspace' ? t('sidebar.deleteWorkspaceTitle') : t('sidebar.deleteConversationTitle')}
+            description={deleting?.kind === 'workspace'
+              ? t('sidebar.deleteWorkspaceBody')
+              : deleting?.local ? t('sidebar.deleteLocalConversationBody') : t('sidebar.deleteConversationBody')}
+            confirmLabel={t('common.delete')}
+            cancelLabel={t('common.cancel')}
+            tone="danger"
+            isPending={deletePending}
+            onConfirm={() => { void confirmDelete(); }}
+          />
+          {renaming ? (
+            <RenameDialog
+              key={`${renaming.kind}:${renaming.id}`}
+              title={renaming.kind === 'workspace' ? t('sidebar.renameWorkspace') : t('sidebar.renameConversation')}
+              label={renaming.kind === 'workspace' ? t('sidebar.renameWorkspacePrompt') : t('sidebar.renameConversationPrompt')}
+              initialName={renaming.name}
+              onSubmit={(name) => {
+                if (renaming.kind === 'workspace') session.renameWorkspace(renaming.id, name);
+                else session.renameConversation(renaming.id, name);
+              }}
+              onClose={() => setRenaming(null)}
+            />
+          ) : null}
+        </>
       )}
     </DashboardSidebar>
   );

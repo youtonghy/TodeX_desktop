@@ -18,15 +18,28 @@ import { cx } from '@/utils/cx';
 import { ProviderIcon } from '../components/ProviderIcon';
 import { sameRecordValues, useConversationSummariesSelector, useRuntimeSelector } from '../session/conversationStore';
 import { readCachedProviderQuotas, writeCachedProviderQuotas } from '../session/providerQuotaCache';
-import { backendApi, getConversationStatus, isListedConversation, isPrivateConversation, workspaceDisplayName, type ConversationRecord, type TimelineEntry, type UsageRecord } from '../session/helpers';
+import { backendApi, getConversationStatus, isListedConversation, isNoneWorkspaceId, isPrivateConversation, NONE_WORKSPACE_ID, noneWorkspaceRowBackendId, noneWorkspaceRowId, workspaceDisplayName, type ConversationRecord, type TimelineEntry, type UsageRecord } from '../session/helpers';
 import { HOME_COLUMNS, HOME_MIN_HEIGHT, isHomeWidgetId, resetHomeLayout, setHomeLayout, useHomeLayout, type HomeWidgetId, type HomeWidgetLayout } from '../session/homeLayout';
+import { reconcileBigWorkspaces } from '@todex/protocol/workspaceTree';
+import type { WorkspaceRecord } from '@todex/protocol/todex';
+import { useStoredBigWorkspaces } from '../session/workspaceTreeStore';
+import { HomeConversationsCard } from '../components/home/HomeConversationsCard';
+import { HomeWorkspacesCard } from '../components/home/HomeWorkspacesCard';
+import { isNoneRowId, NONE_GROUP_ID } from '../components/sidebar/sidebarPrimitives';
+import { platform } from '../platform';
+import { ownerBackendId } from '../session/backendRouting';
 import { hasActiveAgentCalls } from '../session/sidebarAgentCalls';
 import { quotaLimits } from '../session/quota';
 import type { HomePanelSession } from '../session/sessionTypes';
 import { getLocale, useT } from '../i18n';
 import { dayKey, formatTokens } from './usageFormat';
 
-type Props = { session: HomePanelSession; onOpenConversation: () => void };
+type Props = {
+  session: HomePanelSession;
+  onOpenConversation: () => void;
+  onCreateWorkspace?: () => void;
+  onCreateConversation?: (workspaceId?: string, options?: { backendConnectionId?: string }) => void;
+};
 
 /** How often the plan limits are fetched again while the board is open. */
 const QUOTA_REFRESH_MS = 60_000;
@@ -181,7 +194,7 @@ function HomeWidget({ item, name, editing, columns, columnWidth, onResize, onRem
  * waits on the user right now, today's conversations and token usage, and
  * each agent's plan limits (5-hour and weekly windows). Its cards can be
  * reordered, resized, removed and added back; the layout is kept per device. */
-export function HomePanel({ session, onOpenConversation }: Props) {
+export function HomePanel({ session, onOpenConversation, onCreateWorkspace, onCreateConversation }: Props) {
   const t = useT();
   // Re-reads "today" each minute so the board rolls over at midnight.
   const [now, setNow] = useState(() => Date.now());
@@ -376,6 +389,47 @@ export function HomePanel({ session, onOpenConversation }: Props) {
     if (item) setHomeLayout([...layout.filter((entry) => entry.id !== id), { ...item, hidden: false }]);
   };
 
+  const storedBigWorkspaces = useStoredBigWorkspaces();
+  const containerProfileIds = platform.containers.useProfileIds();
+  const noneBackendsInUse = useMemo(() => new Set(session.conversations
+    .filter((conversation) => isNoneWorkspaceId(conversation.workspaceId) && !conversation.archived && isListedConversation(conversation))
+    .map((conversation) => ownerBackendId(conversation, null, session.noWorkspaceBackendId))), [session.conversations, session.noWorkspaceBackendId]);
+  const homeWorkspaces = useMemo(() => {
+    const enabled = session.backendConnections.filter((profile) => !profile.disabled);
+    const seen = new Set<string>();
+    const listed = session.workspaces.filter((workspace) => !isNoneWorkspaceId(workspace.id) && (
+      !workspace.backendConnectionId || enabled.some((profile) => profile.id === workspace.backendConnectionId)
+    ) && !seen.has(workspace.id) && Boolean(seen.add(workspace.id)));
+    const none = session.workspaces.find((workspace) => isNoneWorkspaceId(workspace.id));
+    const ordered = [...listed].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || (a.createdAt - b.createdAt) || a.id.localeCompare(b.id));
+    if (!none) return ordered;
+    const profiles = enabled
+      .filter((profile) => !platform.containers.isContainerProfile(profile, containerProfileIds) || noneBackendsInUse.has(profile.id))
+      .sort((a, b) => a.createdAt - b.createdAt);
+    const grouped = profiles.length > 1;
+    const rows = profiles.map((profile, index): WorkspaceRecord => ({
+      ...none,
+      id: noneWorkspaceRowId(profile.id),
+      name: grouped ? profile.name : t('sidebar.noWorkspace'),
+      groupId: grouped ? NONE_GROUP_ID : undefined,
+      groupName: grouped ? t('sidebar.noWorkspace') : undefined,
+      backendConnectionId: profile.id,
+      sortOrder: index,
+    }));
+    return [...rows, ...ordered];
+  }, [session.workspaces, session.backendConnections, containerProfileIds, noneBackendsInUse, t]);
+  const homeRowById = useMemo(() => new Map(homeWorkspaces.map((ws) => [ws.id, ws])), [homeWorkspaces]);
+  const homeBigWorkspaces = useMemo(
+    () => reconcileBigWorkspaces(storedBigWorkspaces, homeWorkspaces, t('sidebar.workspaces'), { isPinnedTop: isNoneRowId }),
+    [storedBigWorkspaces, homeWorkspaces, t],
+  );
+  const openWorkspaceFromHome = (rowId: string) => {
+    const noneBackend = noneWorkspaceRowBackendId(rowId);
+    if (noneBackend === null) session.selectWorkspace(rowId);
+    else session.selectWorkspace(NONE_WORKSPACE_ID, noneBackend || undefined);
+    onOpenConversation();
+  };
+
   /** A card's name (for its handles) and content; `fixed` cards have a set
    * height, so their lists scroll inside it. */
   const widgets: Record<HomeWidgetId, { name: string; render: (fixed: boolean) => ReactNode }> = {
@@ -389,6 +443,33 @@ export function HomePanel({ session, onOpenConversation }: Props) {
     },
     'today-count': { name: t('home.todayConversations'), render: () => <StatTile label={t('home.todayConversations')} value={todayRows.length} icon={IconChat3Line} /> },
     'today-tokens': { name: t('home.todayTokens'), render: () => <StatTile label={t('home.todayTokens')} value={formatTokens(todayTokens)} icon={IconCoinsLine} /> },
+    conversations: {
+      name: t('home.conversationsCard'),
+      render: (fixed) => (
+        <HomeConversationsCard
+          session={session}
+          conversations={conversations}
+          bigWorkspaces={homeBigWorkspaces}
+          fixed={fixed}
+          onOpenConversation={open}
+          onCreateConversation={onCreateConversation ? () => onCreateConversation() : undefined}
+        />
+      ),
+    },
+    workspaces: {
+      name: t('home.workspacesCard'),
+      render: (fixed) => (
+        <HomeWorkspacesCard
+          session={session}
+          bigWorkspaces={homeBigWorkspaces}
+          rowById={homeRowById}
+          fixed={fixed}
+          onOpenWorkspace={openWorkspaceFromHome}
+          onCreateWorkspace={onCreateWorkspace}
+          onCreateConversationIn={onCreateConversation}
+        />
+      ),
+    },
     running: {
       name: t('home.running'),
       render: (fixed) => (

@@ -1,4 +1,4 @@
-import type { WorkspaceDragSource, WorkspaceDropTarget, WorkspaceRecord, WorkspaceSidebarEntry, WorkspaceTagSection } from '@todex/protocol/todex';
+import type { WorkspaceTreeDropTarget } from '@todex/protocol/workspaceTree';
 import { cx } from '@/utils/cx';
 import { type GridListItemRenderProps, parseColor, Pressable, Radio, RadioGroup } from 'react-aria-components';
 import type { ShortcutId } from '../../lib/shortcuts';
@@ -13,9 +13,20 @@ import { BACKEND_LABEL_COLORS } from '../../session/backendColors';
 import { MenuPopover, MenuTrigger } from '@/components/ui/menu';
 import { NONE_WORKSPACE_ID, noneWorkspaceRowBackendId, type TimelineEntry } from '../../session/helpers';
 
-export type ContextMenu = { kind: 'workspace' | 'conversation' | 'group'; id: string; x: number; y: number } | null;
+export type ContextMenu =
+  | { kind: 'bigws'; id: string; x: number; y: number }
+  | { kind: 'ws-node'; bigWorkspaceId: string; id: string; x: number; y: number }
+  | { kind: 'conversation'; id: string; x: number; y: number }
+  | null;
 
-export type WorkspaceGroupEntry = Extract<WorkspaceSidebarEntry, { kind: 'group' }>;
+export type SidebarDragSource =
+  | { kind: 'ws-node'; bigWorkspaceId: string; nodeId: string }
+  | { kind: 'bigws'; bigWorkspaceId: string };
+
+export type SidebarDropTarget =
+  | WorkspaceTreeDropTarget
+  | { kind: 'new-bigws' }
+  | { kind: 'bigws'; bigWorkspaceId: string; position: 'before' | 'after' | 'into' };
 
 /** Status dots: running (emerald), needs attention (yellow), unread (accent). */
 export const STATUS_DOT_CLASS = { working: 'bg-chart-7', issue: 'bg-chart-8', unread: 'bg-accent-500' } as const;
@@ -36,10 +47,10 @@ export const QUIET_BUTTON = cx(
 );
 
 /** Drop indicators: a 3px accent bar on the edge being dropped at, or an
- * outlined accent tint when dropping onto the row (grouping). */
+ * outlined accent tint when dropping onto the row (nesting / merging). */
 const DROP_EDGE = 'after:pointer-events-none after:absolute after:inset-x-2.5 after:z-3 after:h-[3px] after:rounded-full after:bg-accent-500';
 
-export const DROP_CLASS: Record<WorkspaceDropTarget['position'], string> = {
+export const DROP_CLASS: Record<'before' | 'after' | 'merge' | 'into', string> = {
   before: cx(DROP_EDGE, 'after:-top-[3px]'),
   after: cx(DROP_EDGE, 'after:-bottom-[3px]'),
   merge: 'bg-badge-new-background ring-[1.5px] ring-inset ring-accent-500',
@@ -57,46 +68,42 @@ function swatchKey(value: string | null | undefined): string | null {
   }
 }
 
-/** Maps the pointer's vertical position within a row (0..1) to a drop: row
- * edges reorder, the middle of a workspace groups, a group header absorbs.
- * Groups never nest, so a dragged group only reorders among top-level rows. */
-export function workspaceDropTargetAt(
-  source: WorkspaceDragSource,
-  kind: 'workspace' | 'group',
-  id: string,
-  inGroup: boolean,
-  fraction: number,
-): WorkspaceDropTarget | null {
-  if (source.kind === kind && source.id === id) return null;
-  if (kind === 'group') {
-    if (source.kind === 'group') return { kind, id, position: fraction < 0.5 ? 'before' : 'after' };
-    return { kind, id, position: fraction < 0.3 ? 'before' : 'into' };
+export function sameDropTarget(left: SidebarDropTarget | null, right: SidebarDropTarget | null): boolean {
+  if (left === right) return true;
+  if (!left || !right || left.kind !== right.kind) return false;
+  if (left.kind === 'new-bigws') return true;
+  if (left.kind === 'bigws-root' && right.kind === 'bigws-root') return left.bigWorkspaceId === right.bigWorkspaceId;
+  if (left.kind === 'bigws' && right.kind === 'bigws') return left.bigWorkspaceId === right.bigWorkspaceId && left.position === right.position;
+  if (left.kind === 'node' && right.kind === 'node') {
+    return left.bigWorkspaceId === right.bigWorkspaceId && left.nodeId === right.nodeId && left.position === right.position;
   }
-  if (source.kind === 'group') return inGroup ? null : { kind, id, position: fraction < 0.5 ? 'before' : 'after' };
-  return { kind, id, position: fraction < 0.25 ? 'before' : fraction > 0.75 ? 'after' : 'merge' };
+  return false;
 }
 
-export function sameDropTarget(left: WorkspaceDropTarget | null, right: WorkspaceDropTarget | null): boolean {
-  return left?.kind === right?.kind && left?.id === right?.id && left?.position === right?.position;
-}
-
-/** Section header: a collapse toggle (chevron, label, count) beside its add action. */
-export function SectionHeader({ label, count, collapsed, expandLabel, collapseLabel, onToggle, addLabel, addDisabled, onAdd, hint, actions }: {
+/** Section header: a collapse toggle (chevron, optional leading icon, label, count) beside its actions. */
+export function SectionHeader({ label, count, collapsed, expandLabel, collapseLabel, onToggle, addLabel, addDisabled, onAdd, hint, actions, leading, onContextMenu, dragAttr }: {
   label: string;
   count: number;
   collapsed: boolean;
   expandLabel: string;
   collapseLabel: string;
   onToggle: () => void;
-  addLabel: string;
+  addLabel?: string;
   addDisabled?: boolean;
-  onAdd: () => void;
-  hint: ShortcutId;
+  onAdd?: () => void;
+  hint?: ShortcutId;
   /** Extra header actions before the add button. */
   actions?: ReactNode;
+  leading?: ReactNode;
+  onContextMenu?: (event: React.MouseEvent) => void;
+  dragAttr?: string;
 }) {
   return (
-    <div className="flex items-center justify-between gap-1">
+    <div
+      className="flex items-center justify-between gap-1"
+      data-tree-drag={dragAttr}
+      onContextMenu={onContextMenu}
+    >
       <button
         type="button"
         onClick={onToggle}
@@ -112,14 +119,17 @@ export function SectionHeader({ label, count, collapsed, expandLabel, collapseLa
           aria-hidden
           className={cx('size-4 shrink-0 text-foreground-icon-tertiary transition-transform duration-200 ease', collapsed && '-rotate-90 rtl:rotate-90')}
         />
+        {leading}
         <span className="truncate text-body-medium text-text-secondary">{label}</span>
         <span className="text-caption-1-regular text-text-tertiary">({count})</span>
       </button>
       {actions}
-      <span className="relative inline-flex shrink-0">
-        <IconAction size="xs" icon={IconAddLine} aria-label={addLabel} disabled={addDisabled} onClick={onAdd} />
-        <ShortcutHint id={hint} className="absolute -top-1.5 -end-1.5 z-10" />
-      </span>
+      {onAdd && addLabel ? (
+        <span className="relative inline-flex shrink-0">
+          <IconAction size="xs" icon={IconAddLine} aria-label={addLabel} disabled={addDisabled} onClick={onAdd} />
+          {hint ? <ShortcutHint id={hint} className="absolute -top-1.5 -end-1.5 z-10" /> : null}
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -163,17 +173,17 @@ export function SidebarPagination({ paging, page, totalPages, onChange, classNam
           {page > 1 ? <button type="button" className={QUIET_BUTTON} onClick={() => onChange(1)}>{t('sidebar.collapse')}</button> : null}
         </span>
       ) : (
-      <Pagination
-        page={page}
-        totalPages={totalPages}
-        onChange={onChange}
-        siblingCount={0}
-        aria-label={t('sidebar.pagination')}
-        previousLabel={t('sidebar.previousPage')}
-        nextLabel={t('sidebar.nextPage')}
-        pageLabel={(n) => t('sidebar.goToPage', { n })}
-        pageOfLabel={(n, total) => t('sidebar.pageOf', { n, total })}
-      />
+        <Pagination
+          page={page}
+          totalPages={totalPages}
+          onChange={onChange}
+          siblingCount={0}
+          aria-label={t('sidebar.pagination')}
+          previousLabel={t('sidebar.previousPage')}
+          nextLabel={t('sidebar.nextPage')}
+          pageLabel={(n) => t('sidebar.goToPage', { n })}
+          pageOfLabel={(n, total) => t('sidebar.pageOf', { n, total })}
+        />
       )}
     </div>
   );
@@ -227,21 +237,18 @@ export function PointMenu({ position, onClose, children }: { position: { x: numb
 
 export const SUBMENU_CHEVRON = <IconArrowRightSLine aria-hidden className="size-4 rtl:-scale-x-100" />;
 
-/** Grid row recipe shared by the workspace, group and conversation lists. The
- * row carries the fill, focus ring and drop bar; `hidden` folds it away with
- * the grid-rows 0fr→1fr transition (children of a folded group). */
+/** Grid row recipe shared by the rail workspace and conversation lists. */
 export function rowClassName({ selected, rail, hidden, drop, dragging, dim, extra }: {
   selected?: boolean;
   rail: boolean;
   hidden?: boolean;
-  drop?: WorkspaceDropTarget['position'] | null;
+  drop?: 'before' | 'after' | 'merge' | 'into' | null;
   dragging?: boolean;
   dim?: boolean;
   extra?: string;
 }) {
   return ({ isFocusVisible, isHovered, isPressed }: GridListItemRenderProps) => cx(
     'relative grid w-full cursor-pointer rounded-2lg outline-none',
-    // Folding eases over 300ms; hover fills keep the 150ms color timing.
     '[transition:grid-template-rows_300ms_ease-in-out,opacity_300ms_ease-in-out,margin_300ms_ease-in-out,background-color_150ms_ease] motion-reduce:transition-none',
     hidden ? 'mt-0 grid-rows-[0fr] opacity-0' : 'mt-0.5 grid-rows-[1fr] first:mt-0',
     selected ? 'bg-background-secondary-hover' : isPressed ? 'bg-background-tertiary-default' : isHovered && 'bg-background-secondary-hover',
@@ -295,43 +302,6 @@ export function isNoneRowId(rowId: string): boolean {
  * ungrouped, dragged or joined. */
 export const NONE_GROUP_ID = NONE_WORKSPACE_ID;
 
-/** Tag-view row keys: a workspace or group can sit under several tags, so its
- * key is prefixed by the tag section's key. */
-const SCOPE_SEPARATOR = '\u0001';
-
-export function scopedKey(scope: string | undefined, key: string): string {
-  return scope ? `${scope}${SCOPE_SEPARATOR}${key}` : key;
-}
-
-/** The workspace id or `group:<id>` behind a (possibly scoped) row key. */
-export function unscopedKey(key: string): string {
-  return key.slice(key.lastIndexOf(SCOPE_SEPARATOR) + 1);
-}
-
-/** Fold-state id and tree key of a tag section header. */
-export function tagSectionKey(section: WorkspaceTagSection): string {
-  return `tag:${section.key}`;
-}
-
-export function isTagSectionKey(key: string): boolean {
-  return key.startsWith('tag:') && !key.includes(SCOPE_SEPARATOR);
-}
-
-export const WORKSPACE_VIEW_KEY = 'todex.sidebar.workspaceView';
-
-/** The None rows (alone or as their built-in group) stay out of tag sections. */
-export function isNoneEntry(entry: WorkspaceSidebarEntry): boolean {
-  return entry.kind === 'group' ? entry.id === NONE_GROUP_ID : isNoneRowId(entry.workspace.id);
-}
-
-/** A tag section's distinct workspaces in order, groups flattened (the rail). */
-export function tagSectionWorkspaces(section: WorkspaceTagSection): WorkspaceRecord[] {
-  const seen = new Set<string>();
-  return section.entries
-    .flatMap((entry) => (entry.kind === 'group' ? entry.workspaces : [entry.workspace]))
-    .filter((workspace) => !seen.has(workspace.id) && Boolean(seen.add(workspace.id)));
-}
-
 /** The workspace record behind a sidebar row (None rows share one). */
 export function workspaceIdOfRow(rowId: string): string {
   return isNoneRowId(rowId) ? NONE_WORKSPACE_ID : rowId;
@@ -341,10 +311,7 @@ export type TimelineInfo = { latestAt: number; latestEntry?: TimelineEntry; late
 
 export const NO_ROWS: TimelineEntry[] = [];
 
-/** Equal when every conversation's status inputs and title fallback are.
- * The status reads a row time only against the conversation's read mark, so
- * two times on the same side of it are equal: a streamed delta moving its
- * row's time does not re-render the sidebar. */
+/** Equal when every conversation's status inputs and title fallback are. */
 export function sameTimelineInfo(readAtById: Record<string, number>) {
   return (left: Record<string, TimelineInfo>, right: Record<string, TimelineInfo>): boolean => {
     const ids = Object.keys(left);

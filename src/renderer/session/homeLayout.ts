@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 /** Cards of the home page, in their default order. */
-export const HOME_WIDGET_IDS = ['running-count', 'waiting-count', 'today-count', 'today-tokens', 'running', 'waiting', 'limits', 'today', 'hourly', 'shares'] as const;
+export const HOME_WIDGET_IDS = ['running-count', 'waiting-count', 'today-count', 'today-tokens', 'conversations', 'workspaces', 'running', 'waiting', 'limits', 'today', 'hourly', 'shares'] as const;
 export type HomeWidgetId = (typeof HOME_WIDGET_IDS)[number];
 
 /** Columns of the home grid at full width; a card spans 1 to all of them. */
@@ -22,6 +22,7 @@ export type HomeWidgetLayout = {
 const STORAGE_KEY = 'todex.homeLayout.v1';
 const DEFAULT_SPANS: Record<HomeWidgetId, number> = {
   'running-count': 1, 'waiting-count': 1, 'today-count': 1, 'today-tokens': 1,
+  conversations: 2, workspaces: 2,
   running: 2, waiting: 2, limits: 4, today: 4, hourly: 2, shares: 2,
 };
 const DEFAULTS: HomeWidgetLayout[] = HOME_WIDGET_IDS.map((id) => ({ id, span: DEFAULT_SPANS[id], height: null }));

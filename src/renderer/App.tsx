@@ -582,7 +582,16 @@ export function App() {
       </PanelBoundary>
     ) : homeActive ? (
       <PanelBoundary>
-        <HomePanel session={session} onOpenConversation={() => setPanel(null)} />
+        <HomePanel
+          session={session}
+          onOpenConversation={() => setPanel(null)}
+          onCreateWorkspace={() => { setEditingWorkspaceId(null); setCreateOpen(true); }}
+          onCreateConversation={(workspaceId = session.activeWorkspaceId, options) => {
+            if (!workspaceId) return;
+            session.createConversation(workspaceId, options);
+            setPanel(null);
+          }}
+        />
       </PanelBoundary>
     ) : kanbanActive ? (
       <PanelBoundary>
