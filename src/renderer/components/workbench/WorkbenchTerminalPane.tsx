@@ -7,11 +7,14 @@ import { toast } from '@/components/ui/toast-store';
 import { postCompletionNotification } from '../../session/completionNotifications';
 import { XtermTerminal, type XtermTerminalHandlers } from '../XtermTerminal';
 import { uploadTerminalImages } from '../../session/terminalImagePaste';
-import { isLocalTerminalHost } from '@todex/protocol/ssh';
+import { isLocalTerminalHost, isNotFoundError } from '@todex/protocol/ssh';
 import { resolveTerminalPath } from '@todex/protocol/terminalText';
 import { IconRefreshLine, IconServerLine, IconStopCircleLine } from '@/components/foundations/icons/icons';
 import { Chip } from '@/components/base/badges/chip';
 import { Input } from '@/components/base/input/input';
+import { MenuItem } from '@/components/ui/menu';
+import { ConfirmDialog } from '@/components/ui/modal';
+import { errorMessage } from '../ssh/sshShared';
 import { ExpandableAction } from '../ExpandableAction';
 
 /** How long opening a terminal waits for its view to report a size. */
@@ -325,11 +328,35 @@ export function TerminalPane({ session, terminalId, isActive, shown, workspaceTa
     || terminal?.status === 'error'
     || (!autoConnect && (!terminal || terminal.status === 'idle'))
   );
+  const canForgetHostKey = Boolean(isSsh && sshHost && !isLocalTerminalHost(sshHost));
+  const [confirmForgetHostKey, setConfirmForgetHostKey] = useState(false);
+  const [forgettingHostKey, setForgettingHostKey] = useState(false);
   const reconnectSsh = () => {
     if (!target || !terminalId) return;
     manualStopRef.current = false;
     const size = terminalSizeRef.current;
     session.startTerminalSession(target, { terminalId, cwd: '', shell: '', rows: size.rows, cols: size.cols, preserveOutput: true });
+  };
+  const forgetHostKey = async () => {
+    if (!sshHost || forgettingHostKey) return;
+    setForgettingHostKey(true);
+    try {
+      const api = backendApi(session.settingsForBackend(sshBackendId));
+      const result = await api.forgetSshHostKey(sshHost);
+      setConfirmForgetHostKey(false);
+      if (result.removed) {
+        toast.success(t('ssh.hosts.hostKeyForgotten', { alias: sshHost }));
+        if (sshEnded) reconnectSsh();
+      } else {
+        toast.info(t('ssh.hosts.hostKeyNotFound', { alias: sshHost }));
+      }
+    } catch (error) {
+      setConfirmForgetHostKey(false);
+      if (isNotFoundError(error)) toast.danger(t('ssh.hosts.forgetHostKeyUnsupported'));
+      else toast.danger(errorMessage(error, t('ssh.hosts.forgetHostKeyFailed')));
+    } finally {
+      setForgettingHostKey(false);
+    }
   };
 
   return (
@@ -404,9 +431,32 @@ export function TerminalPane({ session, terminalId, isActive, shown, workspaceTa
           stream={stream}
           isActive={isActive && shown}
           isDisabled={!target || terminal?.status !== 'running'}
+          extraMenuItems={canForgetHostKey ? (
+            <MenuItem
+              id="forget-host-key"
+              isDisabled={connectionState !== 'open' || forgettingHostKey}
+              textValue={t('ssh.hosts.forgetHostKey')}
+              onAction={() => setConfirmForgetHostKey(true)}
+            >
+              {t('ssh.hosts.forgetHostKey')}
+            </MenuItem>
+          ) : undefined}
           {...terminalHandlers}
         />
       </div>
+      {canForgetHostKey && sshHost ? (
+        <ConfirmDialog
+          isOpen={confirmForgetHostKey}
+          onOpenChange={(open) => { if (!open && !forgettingHostKey) setConfirmForgetHostKey(false); }}
+          title={t('ssh.hosts.forgetHostKeyTitle', { alias: sshHost })}
+          description={t('ssh.hosts.forgetHostKeyBody', { alias: sshHost })}
+          cancelLabel={t('common.cancel')}
+          confirmLabel={t('ssh.hosts.forgetHostKeyConfirm')}
+          tone="danger"
+          isPending={forgettingHostKey}
+          onConfirm={() => void forgetHostKey()}
+        />
+      ) : null}
     </div>
   );
 }

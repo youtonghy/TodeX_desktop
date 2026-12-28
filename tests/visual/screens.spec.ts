@@ -1730,8 +1730,41 @@ test('terminal host context menu', async ({ page, openDemo }) => {
   await page.getByRole('listitem', { name: 'gs-dev' }).getByRole('heading', { name: 'gs-dev' }).click({ button: 'right' });
   const menu = page.getByRole('menu', { name: 'gs-dev 的更多操作' });
   await expect(menu.getByRole('menuitemcheckbox', { name: 'Agent 访问' })).toHaveAttribute('aria-checked', 'true');
+  await expect(menu.getByRole('menuitem', { name: '遗忘指纹' })).toBeVisible();
   await settle(page);
   await expect(page).toHaveScreenshot('terminal-host-menu-light.png', { mask: volatile(page) });
+});
+
+test('terminal host forget fingerprint confirmation', async ({ page, openDemo }) => {
+  await openTerminalHosts(page, openDemo, 'light');
+  await page.getByRole('listitem', { name: 'gs-dev' }).getByRole('heading', { name: 'gs-dev' }).click({ button: 'right' });
+  await page.getByRole('menu', { name: 'gs-dev 的更多操作' }).getByRole('menuitem', { name: '遗忘指纹' }).click();
+  const dialog = page.getByRole('dialog', { name: '遗忘 gs-dev 的主机指纹？' });
+  await expect(dialog).toBeVisible();
+  await settle(page);
+  await expect(page).toHaveScreenshot('terminal-host-forget-fingerprint-light.png', { mask: volatile(page) });
+  await dialog.getByRole('button', { name: '遗忘指纹' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('已遗忘 gs-dev 的主机指纹')).toBeVisible();
+});
+
+test('ssh terminal context menu supports forgetting fingerprint', async ({ page, openDemo }) => {
+  await openTerminalHosts(page, openDemo, 'light');
+  await page.getByRole('listitem', { name: 'gs-dev' }).getByRole('heading', { name: 'gs-dev' }).dblclick();
+  const xterm = page.getByRole('application', { name: '交互式终端' });
+  await expect(xterm).toBeVisible();
+  await xterm.click({ button: 'right' });
+  const menu = page.getByRole('menu', { name: '终端操作' });
+  await expect(menu.getByRole('menuitem', { name: '遗忘指纹' })).toBeVisible();
+  await settle(page);
+  const latencyRow = page.getByRole('button', { name: '停止终端' }).locator('xpath=ancestor::div[contains(@class,"mb-3")][1]');
+  await expect(page).toHaveScreenshot('ssh-terminal-context-menu-light.png', { mask: [...volatile(page), latencyRow] });
+  await menu.getByRole('menuitem', { name: '遗忘指纹' }).click();
+  const dialog = page.getByRole('dialog', { name: '遗忘 gs-dev 的主机指纹？' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: '遗忘指纹' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('已遗忘 gs-dev 的主机指纹')).toBeVisible();
 });
 
 async function openTerminalKeys(page: Page, openDemo: (theme?: Theme, query?: string) => Promise<void>, theme: Theme) {

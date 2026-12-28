@@ -1438,6 +1438,16 @@ function route(request: SecureRequest): SecureResponse {
     agentSshApproval = { enabled: body.enabled, scope: body.scope };
     return json(agentSshApproval);
   }
+  const forgetHostKey = path.match(/^\/v2\/ssh\/hosts\/([^/]+)\/forget-host-key$/);
+  if (forgetHostKey && method === 'POST') {
+    const alias = decodeURIComponent(forgetHostKey[1]);
+    const host = fixtures.demoSshHosts.hosts.find((entry) => entry.alias === alias);
+    if (!host) return notFound(method, path);
+    const hostName = host.resolved?.hostName ?? alias;
+    const port = host.resolved?.port;
+    const target = port && port !== 22 ? `[${hostName}]:${port}` : hostName;
+    return json({ removed: true, removedCount: 1, targets: [target] });
+  }
   if (path === '/v2/agent-desktop/camera' && method === 'PUT' && agentDesktop.camera) {
     let camera = agentDesktop.camera;
     if (Array.isArray(body.allowed)) {

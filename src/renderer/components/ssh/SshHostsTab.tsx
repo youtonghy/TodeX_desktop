@@ -2,9 +2,9 @@ import { useRef, useState, type ComponentType, type MouseEvent, type ReactElemen
 import { Focusable, Pressable, type Key } from 'react-aria-components';
 import {
   IconAddLine, IconArrowLeftRightLine, IconComputerLine, IconDeleteBinLine, IconEdit2Line, IconFileCopyLine, IconFolder3Line, IconLinkUnlink, IconMore2Line,
-  IconErrorWarningLine, IconFileTextLine, IconInformationLine, IconLockPasswordLine, IconPlugLine, IconPulseLine, IconRobot2Line, IconRouteLine, IconRouterLine, IconServerLine, IconTerminalBoxLine,
+  IconErrorWarningLine, IconFileTextLine, IconInformationLine, IconLockPasswordLine, IconPlugLine, IconPulseLine, IconRobot2Line, IconRouteLine, IconRouterLine, IconServerLine, IconShieldKeyholeLine, IconTerminalBoxLine,
 } from '@/components/foundations/icons/icons';
-import { LOCAL_TERMINAL_HOST, isLocalTerminalHost, type FtpSite, type SshHost, type SshKey, type SshTestResult } from '@todex/protocol/ssh';
+import { LOCAL_TERMINAL_HOST, isLocalTerminalHost, isNotFoundError, type FtpSite, type SshHost, type SshKey, type SshTestResult } from '@todex/protocol/ssh';
 import { useT } from '../../i18n';
 import { FtpSiteFormDialog, SshHostFormDialog, SshImportDialog } from './SshHostDialogs';
 import type { EnteredPassword, RemoteConnectTarget } from './useRemoteConnector';
@@ -52,6 +52,8 @@ export function SshHostsTab({ api, backendId, askPassword, rememberPassword, hos
   const [importOpen, setImportOpen] = useState(false);
   const [ftpDialog, setFtpDialog] = useState<{ site?: FtpSite } | null>(null);
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
+  const [pendingForgetHostKey, setPendingForgetHostKey] = useState<string | null>(null);
+  const [forgettingHostKey, setForgettingHostKey] = useState(false);
   const [testing, setTesting] = useState<Record<string, boolean>>({});
   const [testResults, setTestResults] = useState<Record<string, SshTestResult>>({});
   const [accessPending, setAccessPending] = useState<Record<string, boolean>>({});
@@ -100,6 +102,33 @@ export function SshHostsTab({ api, backendId, askPassword, rememberPassword, hos
       toast.success(t(result.disconnected ? 'ssh.hosts.disconnected' : 'ssh.hosts.notConnected', { alias }));
     } catch (error) {
       toast.danger(errorMessage(error, t('ssh.hosts.disconnectFailed')));
+    }
+  };
+
+  const confirmForgetHostKey = async () => {
+    const alias = pendingForgetHostKey;
+    if (!alias || forgettingHostKey) return;
+    setForgettingHostKey(true);
+    try {
+      const result = await api().forgetSshHostKey(alias);
+      setPendingForgetHostKey(null);
+      if (result.removed) {
+        toast.success(t('ssh.hosts.hostKeyForgotten', { alias }));
+        setTestResults((current) => {
+          if (current[alias]?.failure !== 'hostKeyChanged') return current;
+          const next = { ...current };
+          delete next[alias];
+          return next;
+        });
+      } else {
+        toast.info(t('ssh.hosts.hostKeyNotFound', { alias }));
+      }
+    } catch (error) {
+      setPendingForgetHostKey(null);
+      if (isNotFoundError(error)) toast.danger(t('ssh.hosts.forgetHostKeyUnsupported'));
+      else toast.danger(errorMessage(error, t('ssh.hosts.forgetHostKeyFailed')));
+    } finally {
+      setForgettingHostKey(false);
     }
   };
 
@@ -161,6 +190,7 @@ export function SshHostsTab({ api, backendId, askPassword, rememberPassword, hos
                 if (key === 'edit') setHostDialog({ host });
                 if (key === 'delete') setPendingDelete({ kind: 'host', alias: host.alias });
                 if (key === 'disconnect') void disconnect(host.alias);
+                if (key === 'forgetHostKey') setPendingForgetHostKey(host.alias);
                 if (key === 'forward') onNewForward(host.alias);
                 if (key === 'assignIp') onAssignIp(host.alias);
               };
@@ -204,6 +234,7 @@ export function SshHostsTab({ api, backendId, askPassword, rememberPassword, hos
                       <MenuSeparator />
                       <MenuSection>
                         <MenuItem id="disconnect" icon={IconLinkUnlink} textValue={t('ssh.hosts.disconnect')}>{t('ssh.hosts.disconnect')}</MenuItem>
+                        <MenuItem id="forgetHostKey" icon={IconShieldKeyholeLine} textValue={t('ssh.hosts.forgetHostKey')}>{t('ssh.hosts.forgetHostKey')}</MenuItem>
                         <MenuItem id="forward" icon={IconArrowLeftRightLine} textValue={t('ssh.hosts.newForward')}>{t('ssh.hosts.newForward')}</MenuItem>
                         <MenuItem id="assignIp" icon={IconRouterLine} textValue={t('ssh.hosts.assignIp')}>{t('ssh.hosts.assignIp')}</MenuItem>
                       </MenuSection>
@@ -235,6 +266,10 @@ export function SshHostsTab({ api, backendId, askPassword, rememberPassword, hos
                       actions={!result.ok && result.failure === 'authenticationFailed' ? (
                         <Button size="small" variant="secondary" disabled={testing[host.alias]} onClick={() => void testHost(host, true)}>
                           {t('ssh.hosts.testWithPassword')}
+                        </Button>
+                      ) : !result.ok && result.failure === 'hostKeyChanged' ? (
+                        <Button size="small" variant="secondary" disabled={forgettingHostKey} onClick={() => setPendingForgetHostKey(host.alias)}>
+                          {t('ssh.hosts.forgetHostKey')}
                         </Button>
                       ) : undefined}
                     />
@@ -306,6 +341,17 @@ export function SshHostsTab({ api, backendId, askPassword, rememberPassword, hos
         confirmLabel={t('common.delete')}
         tone="danger"
         onConfirm={() => void confirmDelete()}
+      />
+      <ConfirmDialog
+        isOpen={Boolean(pendingForgetHostKey)}
+        onOpenChange={(open) => { if (!open && !forgettingHostKey) setPendingForgetHostKey(null); }}
+        title={pendingForgetHostKey ? t('ssh.hosts.forgetHostKeyTitle', { alias: pendingForgetHostKey }) : null}
+        description={pendingForgetHostKey ? t('ssh.hosts.forgetHostKeyBody', { alias: pendingForgetHostKey }) : null}
+        cancelLabel={t('common.cancel')}
+        confirmLabel={t('ssh.hosts.forgetHostKeyConfirm')}
+        tone="danger"
+        isPending={forgettingHostKey}
+        onConfirm={() => void confirmForgetHostKey()}
       />
     </div>
   );

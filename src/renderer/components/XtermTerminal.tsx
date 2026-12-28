@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { IconArrowDownSLine, IconArrowUpSLine, IconCloseLine, IconSearchLine } from '@/components/foundations/icons/icons';
 import type { TerminalStream } from '@todex/protocol/terminalStream';
 import { pasteNeedsConfirmation, sanitizePaste } from '@todex/protocol/terminalText';
@@ -20,12 +20,14 @@ type Props = XtermTerminalHandlers & {
   stream: TerminalStream;
   isActive: boolean;
   isDisabled?: boolean;
+  /** Optional menu items appended to the context menu below a separator. */
+  extraMenuItems?: ReactNode;
 };
 
 /** The pool lives in the session layer, which only parks and disposes views. */
 const views = terminalViews as TerminalViewPool<TerminalView>;
 
-export function XtermTerminal({ stream, isActive, isDisabled = false, ...handlers }: Props) {
+export function XtermTerminal({ stream, isActive, isDisabled = false, extraMenuItems, ...handlers }: Props) {
   const t = useT();
   const preferences = useTerminalPreferences();
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -293,6 +295,8 @@ export function XtermTerminal({ stream, isActive, isDisabled = false, ...handler
           <MenuSeparator />
           <MenuItem trailing={shortcut('F')} onAction={openFind}>{t('xterm.find')}</MenuItem>
           <MenuItem trailing={shortcut('K')} onAction={clearTerminal}>{t('xterm.clear')}</MenuItem>
+          {extraMenuItems ? <MenuSeparator /> : null}
+          {extraMenuItems}
         </Menu>
       </ContextMenu>
       <ConfirmDialog
