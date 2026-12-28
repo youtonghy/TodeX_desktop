@@ -79,6 +79,8 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     providerCommands,
     providerModels,
     providerModelsByBackend,
+    providerModelsMeta,
+    providerModelsMetaByBackend,
     readSyncBackends,
     recoveringConversations,
     refreshProviderCommands,
@@ -129,6 +131,7 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
   const {
     activeConversation,
     getProviderCommandCatalog,
+    loadMoreProviderModels,
     refreshCapabilityCatalog,
   } = catalog;
   const {
@@ -332,6 +335,9 @@ export function useTodeXSession(openPanel: OpenPanelFn) {
     capabilityCatalogs,
     providerModels,
     providerModelsByBackend,
+    providerModelsMeta,
+    providerModelsMetaByBackend,
+    loadMoreProviderModels,
     providerCommands,
     getProviderCommandCatalog,
     refreshProviderCommands,

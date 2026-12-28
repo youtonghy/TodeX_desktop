@@ -152,8 +152,11 @@ export function ChatPanel(props: Props) {
     fixedPermission,
     focusComposerFromPadding,
     handleComposerKeyDown,
+    hasMoreModels,
+    isLoadingMoreModels,
     latestProcessGroupId,
     modelTrigger,
+    onLoadMoreModels,
     openAttachmentSource,
     pendingReplyId,
     permissionConfig,
@@ -682,6 +685,9 @@ export function ChatPanel(props: Props) {
                           currentModelDescriptor={currentModelDescriptor}
                           modelCatalog={session.modelCatalog}
                           providerModels={providerModels}
+                          hasMoreModels={hasMoreModels}
+                          isLoadingMoreModels={isLoadingMoreModels}
+                          onLoadMoreModels={onLoadMoreModels}
                           supportedReasoningEfforts={supportedReasoningEfforts}
                           currentReasoningEffort={currentReasoningEffort}
                           displayedReasoningEffort={displayedReasoningEffort}

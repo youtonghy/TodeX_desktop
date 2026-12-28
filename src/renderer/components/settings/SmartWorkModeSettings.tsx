@@ -82,6 +82,7 @@ export function SmartWorkModeSettings({ session }: { session: SmartWorkModeSessi
           <SettingsRow label={t('smart.model')} description={t('smart.planModelHint')}>
             <StageModelPicker
               session={session}
+              agent={agent}
               label={`${t('smart.planStage')} · ${t('smart.model')}`}
               stage={config.plan}
               models={models}
@@ -116,6 +117,7 @@ export function SmartWorkModeSettings({ session }: { session: SmartWorkModeSessi
           <SettingsRow label={t('smart.model')} description={t('smart.executeModelHint')}>
             <StageModelPicker
               session={session}
+              agent={agent}
               label={`${t('smart.executeStage')} · ${t('smart.model')}`}
               stage={config.execute}
               models={models}
@@ -134,8 +136,9 @@ export function SmartWorkModeSettings({ session }: { session: SmartWorkModeSessi
 
 /** A stage's model and effort; an unlisted model shows (and runs) as the
  * default. Without a model list there is no default to show either. */
-function StageModelPicker({ session, label, stage, models, isDisabled, onChange }: {
+function StageModelPicker({ session, agent, label, stage, models, isDisabled, onChange }: {
   session: SmartWorkModeSession;
+  agent: SmartWorkModeProvider;
   label: string;
   stage: SmartStage;
   models: ProviderModelDescriptor[];
@@ -144,12 +147,16 @@ function StageModelPicker({ session, label, stage, models, isDisabled, onChange 
 }) {
   const t = useT();
   const resolved = resolveSmartStage(stage, models);
+  const meta = session.providerModelsMeta?.[agent];
   if (!resolved.model) return <SettingsValueField className="w-auto pe-2">{t('smart.modelUnset')}</SettingsValueField>;
   return (
     <ModelEffortPicker
       label={label}
       value={resolved}
       models={models}
+      hasMoreModels={Boolean(meta?.hasMore)}
+      isLoadingMoreModels={Boolean(meta?.loadingMore)}
+      onLoadMoreModels={session.loadMoreProviderModels ? () => session.loadMoreProviderModels(agent) : undefined}
       modelCatalog={session.modelCatalog}
       isDisabled={isDisabled}
       onChange={(next) => onChange({ model: next.model ?? resolved.model, reasoningEffort: next.reasoningEffort })}

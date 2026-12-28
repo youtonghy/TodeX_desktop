@@ -287,6 +287,9 @@ function ArrangeDetailBody({
       || '';
   }, [providerModels, selectedModel, smartPlanStage]);
 
+  const providerModelsMeta = selectedProvider
+    ? session.providerModelsMetaByBackend?.[backendId]?.[selectedProvider]
+    : undefined;
   const currentModelDescriptor = useMemo(
     () => providerModels.find((item) => item.id === resolvedModel),
     [providerModels, resolvedModel],
@@ -588,6 +591,9 @@ function ArrangeDetailBody({
                   currentModelDescriptor={currentModelDescriptor}
                   modelCatalog={session.modelCatalog}
                   providerModels={providerModels}
+                  hasMoreModels={Boolean(providerModelsMeta?.hasMore)}
+                  isLoadingMoreModels={Boolean(providerModelsMeta?.loadingMore)}
+                  onLoadMoreModels={selectedProvider && session.loadMoreProviderModels ? () => session.loadMoreProviderModels(selectedProvider, backendId) : undefined}
                   supportedReasoningEfforts={supportedReasoningEfforts}
                   currentReasoningEffort={selectedEffort}
                   displayedReasoningEffort={displayedReasoningEffort}

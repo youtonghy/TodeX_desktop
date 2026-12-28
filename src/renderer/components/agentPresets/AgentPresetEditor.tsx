@@ -60,6 +60,8 @@ export function AgentPresetEditor({ preset, presets, api, providers, workspace, 
   const [model, setModel] = useState<string | null>(preset?.model ?? null);
   const [reasoningEffort, setReasoningEffort] = useState<string | null>(preset?.reasoningEffort ?? null);
   const [models, setModels] = useState<ProviderModelDescriptor[]>([]);
+  const [hasMoreModels, setHasMoreModels] = useState(false);
+  const [loadingMoreModels, setLoadingMoreModels] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -67,13 +69,45 @@ export function AgentPresetEditor({ preset, presets, api, providers, workspace, 
   useEffect(() => {
     const provider = providers.find(item => item.id === agent);
     setModels(provider?.models ?? []);
+    setHasMoreModels(false);
+    setLoadingMoreModels(false);
     if (!agent || !workspace) return;
     let current = true;
     api.listProviderModels(agent, workspace)
-      .then((result) => { if (current && result.models.length) setModels(result.models); })
+      .then((result) => {
+        if (!current) return;
+        if (result.models.length) setModels(result.models);
+        const more = Boolean(result.hasMoreModels);
+        setHasMoreModels(more);
+        if (more && preset?.model && preset.agent === agent && !result.models.some((item) => item.id === preset.model)) {
+          setLoadingMoreModels(true);
+          void api.listProviderModels(agent, workspace, { includeMore: true })
+            .then((full) => {
+              if (!current) return;
+              if (full.models.length) setModels(full.models);
+              setHasMoreModels(Boolean(full.hasMoreModels));
+            })
+            .catch(() => {})
+            .finally(() => { if (current) setLoadingMoreModels(false); });
+        }
+      })
       .catch(() => { /* keep the descriptor's models */ });
     return () => { current = false; };
-  }, [agent, api, providers, workspace]);
+  }, [agent, api, preset?.agent, preset?.model, providers, workspace]);
+
+  const loadMoreModels = async () => {
+    if (!agent || !workspace || loadingMoreModels) return;
+    setLoadingMoreModels(true);
+    try {
+      const result = await api.listProviderModels(agent, workspace, { includeMore: true });
+      if (result.models.length) setModels(result.models);
+      setHasMoreModels(Boolean(result.hasMoreModels));
+    } catch {
+      // Keep the pinned list; the user can retry.
+    } finally {
+      setLoadingMoreModels(false);
+    }
+  };
 
   // Available agents, plus a locked one the backend no longer offers so it stays shown.
   const listed = providers.filter(provider => provider.available || provider.id === agent);
@@ -178,6 +212,9 @@ export function AgentPresetEditor({ preset, presets, api, providers, workspace, 
                 label={t('agentPresets.modelEffort')}
                 value={{ model, reasoningEffort }}
                 models={models}
+                hasMoreModels={hasMoreModels}
+                isLoadingMoreModels={loadingMoreModels}
+                onLoadMoreModels={loadMoreModels}
                 modelCatalog={modelCatalog}
                 isDisabled={!agent}
                 unset={{

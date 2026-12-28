@@ -145,8 +145,10 @@ export type MeshSettingsSession = BackendLinksSession & Pick<
 export type SmartWorkModeSession = Pick<
   TodeXSession,
   | 'capabilityCatalogs'
+  | 'loadMoreProviderModels'
   | 'modelCatalog'
   | 'providerModels'
+  | 'providerModelsMeta'
   | 'refreshCapabilityCatalog'
   | 'setSmartWorkMode'
   | 'smartWorkMode'
@@ -156,7 +158,7 @@ export type SmartWorkModeSession = Pick<
 
 export type CustomAgentDialogSession = Pick<
   TodeXSession,
-  'fetchAgentCalling' | 'modelCatalog' | 'providerModels' | 'v2Providers'
+  'fetchAgentCalling' | 'loadMoreProviderModels' | 'modelCatalog' | 'providerModels' | 'providerModelsMeta' | 'v2Providers'
 >;
 
 export type DevicePairingSession = Pick<
@@ -208,9 +210,11 @@ export type ArrangeDetailSession = Pick<
   | 'chatDrafts'
   | 'conversationRuntimeById'
   | 'hasConversationHistory'
+  | 'loadMoreProviderModels'
   | 'modelCatalog'
   | 'prepareTaskDraft'
   | 'providerModelsByBackend'
+  | 'providerModelsMetaByBackend'
   | 'recoverConversation'
   | 'refreshFollowUpQueue'
   | 'resolveDefaultScheduleConfig'

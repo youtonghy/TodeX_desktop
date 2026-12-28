@@ -45,7 +45,9 @@ export function useProviderCatalog({ core, persistence }: UseProviderCatalogDeps
     setProviderCommandCatalogs,
     setProviderCommandsByBackend,
     setProviderModelsByBackend,
+    setProviderModelsMetaByBackend,
     settings,
+    settingsForBackend,
     stores,
     v2Providers,
     workspaces,
@@ -94,6 +96,105 @@ export function useProviderCatalog({ core, persistence }: UseProviderCatalogDeps
       if (!entry || (retryFailed && entry.status === 'error')) void refreshCapabilityCatalog(provider.id);
     }
   }, [activeBackendConnectionId, activeWorkspace?.path, capabilityCatalogs, connectionEpoch, hydrated, refreshCapabilityCatalog, v2Providers]);
+  const loadingMoreRef = useRef(new Map<string, Promise<void>>());
+  const applyCatalogSelection = useCallback((
+    backendId: string,
+    provider: ProviderKind,
+    models: Parameters<typeof resolveRememberedProviderSelection>[4],
+    hasMore: boolean,
+    onNeedMore: () => void,
+  ) => {
+    const conversation = stores.conversations.get().find((item) => item.id === activeConversationRef.current);
+    if (conversation?.provider !== provider) return;
+    const convBackendId = conversation.backendConnectionId ?? backendId;
+    if (convBackendId !== backendId) return;
+    // Keep a conversation's saved non-pinned model intact when the initial
+    // response deferred extra gateway models; load the rest to resolve it.
+    if (hasMore && conversation.model && models && !models.some((item) => item.id === conversation.model)) {
+      onNeedMore();
+      return;
+    }
+    const selection = resolveRememberedProviderSelection(
+      convBackendId,
+      provider,
+      conversation.model,
+      conversation.reasoningEffort,
+      models,
+    );
+    if (selection.model && (selection.model !== conversation.model || selection.reasoningEffort !== conversation.reasoningEffort)) {
+      setConversations((current) => current.map((item) => item.id === conversation.id ? {
+        ...item,
+        model: selection.model,
+        reasoningEffort: selection.reasoningEffort,
+      } : item));
+    }
+    if (selection.model) {
+      rememberProviderModelSelection(
+        convBackendId,
+        provider,
+        selection.model,
+        selection.reasoningEffort,
+      );
+    }
+  }, [activeConversationRef, rememberProviderModelSelection, resolveRememberedProviderSelection, setConversations, stores]);
+
+  const loadMoreProviderModels = useCallback((provider: ProviderKind, targetBackendId?: string | null): Promise<void> => {
+    const backendId = targetBackendId || activeBackendConnectionId;
+    const workspacePath = activeWorkspace?.path || settings.defaultWorkspacePath;
+    if (!workspacePath) return Promise.resolve();
+    const backendSettings = settingsForBackend(backendId);
+    const cacheKey = modelCatalogCacheKey(
+      backendId,
+      provider,
+      workspacePath,
+      backendSettings.serverUrl,
+      backendSettings.deviceSecret,
+    );
+    const existing = loadingMoreRef.current.get(cacheKey);
+    if (existing) return existing;
+    setProviderModelsMetaByBackend((current) => ({
+      ...current,
+      [backendId]: {
+        ...current[backendId],
+        [provider]: { hasMore: current[backendId]?.[provider]?.hasMore ?? true, loadingMore: true },
+      },
+    }));
+    const api = backendApi(backendSettings);
+    const task = (async () => {
+      try {
+        const fetched = await api.listProviderModels(provider, workspacePath, { includeMore: true });
+        if (!fetched) return;
+        modelCatalogCacheRef.current.set(cacheKey, fetched);
+        setProviderModelsByBackend((current) => {
+          const next = { ...current, [backendId]: { ...current[backendId], [provider]: fetched.models } };
+          providerModelsByBackendRef.current = next;
+          return next;
+        });
+        setProviderModelsMetaByBackend((current) => ({
+          ...current,
+          [backendId]: {
+            ...current[backendId],
+            [provider]: { hasMore: Boolean(fetched.hasMoreModels), loadingMore: false },
+          },
+        }));
+        applyCatalogSelection(backendId, provider, fetched.models, Boolean(fetched.hasMoreModels), () => {});
+      } catch (error) {
+        console.warn(`${provider} load more models failed`, error);
+        setProviderModelsMetaByBackend((current) => ({
+          ...current,
+          [backendId]: {
+            ...current[backendId],
+            [provider]: { hasMore: current[backendId]?.[provider]?.hasMore ?? true, loadingMore: false },
+          },
+        }));
+      } finally {
+        loadingMoreRef.current.delete(cacheKey);
+      }
+    })();
+    loadingMoreRef.current.set(cacheKey, task);
+    return task;
+  }, [activeBackendConnectionId, activeWorkspace?.path, applyCatalogSelection, modelCatalogCacheRef, providerModelsByBackendRef, setProviderModelsByBackend, setProviderModelsMetaByBackend, settings.defaultWorkspacePath, settingsForBackend]);
+
   useEffect(() => {
     if (!hydrated || !activeWorkspace?.path || v2Providers.length === 0) return;
     const backendId = activeBackendConnectionId;
@@ -126,33 +227,19 @@ export function useProviderCatalog({ core, persistence }: UseProviderCatalogDeps
         providerModelsByBackendRef.current = next;
         return next;
       });
-      const conversation = stores.conversations.get().find((item) => item.id === activeConversationRef.current);
-      if (conversation?.provider === provider.id) {
-        const selection = resolveRememberedProviderSelection(
-          conversation.backendConnectionId ?? backendId,
-          provider.id,
-          conversation.model,
-          conversation.reasoningEffort,
-          result.models,
-        );
-        if (selection.model && (selection.model !== conversation.model || selection.reasoningEffort !== conversation.reasoningEffort)) {
-          setConversations((current) => current.map((item) => item.id === conversation.id ? {
-            ...item,
-            model: selection.model,
-            reasoningEffort: selection.reasoningEffort,
-          } : item));
-        }
-        if (selection.model) {
-          rememberProviderModelSelection(
-            conversation.backendConnectionId ?? backendId,
-            provider.id,
-            selection.model,
-            selection.reasoningEffort,
-          );
-        }
-      }
+      const hasMore = Boolean(result.hasMoreModels);
+      setProviderModelsMetaByBackend((current) => ({
+        ...current,
+        [backendId]: {
+          ...current[backendId],
+          [provider.id]: { hasMore, loadingMore: false },
+        },
+      }));
+      applyCatalogSelection(backendId, provider.id, result.models, hasMore, () => {
+        void loadMoreProviderModels(provider.id, backendId);
+      });
     }));
-  }, [activeBackendConnectionId, activeWorkspace?.path, connectionEpoch, hydrated, modelDiscoveryNonce, rememberProviderModelSelection, resolveRememberedProviderSelection, settings.deviceSecret, settings.encryptionProtocol, settings.encryptionPublicKey, settings.transportVerified, settings.serverUrl, v2Providers]);
+  }, [activeBackendConnectionId, activeWorkspace?.path, applyCatalogSelection, connectionEpoch, hydrated, loadMoreProviderModels, modelDiscoveryNonce, settings.deviceSecret, settings.encryptionProtocol, settings.encryptionPublicKey, settings.transportVerified, settings.serverUrl, v2Providers]);
   useEffect(() => {
     if (!hydrated || !activeWorkspace?.path || v2Providers.length === 0) return;
     const backendId = activeBackendConnectionId;
@@ -315,6 +402,7 @@ export function useProviderCatalog({ core, persistence }: UseProviderCatalogDeps
   return {
     activeConversation,
     getProviderCommandCatalog,
+    loadMoreProviderModels,
     refreshCapabilityCatalog,
   };
 }

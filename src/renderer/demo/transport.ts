@@ -51,6 +51,10 @@ function demoProviderDrift() {
   return new URLSearchParams(window.location.search).has('provider-drift');
 }
 
+function demoClaudeThirdParty() {
+  return new URLSearchParams(window.location.search).has('claude-third-party');
+}
+
 const journals = new Map<string, Journal>(
   [...fixtures.demoJournals, fixtures.demoPrivateJournal,
     ...(new URLSearchParams(window.location.search).has('turn-outline') ? [fixtures.demoLongJournal()] : [])].map((journal) => [journal.manifest.id, { manifest: { ...journal.manifest }, events: [...journal.events] }]),
@@ -1140,8 +1144,21 @@ function route(request: SecureRequest): SecureResponse {
           return json({ code: 'CLAUDE_REGION_UNVERIFIED', message: 'Claude region could not be verified' }, 503);
         }
         return json(fixtures.demoQuota.providers['claude-code']);
-      case '/v2/providers/models':
+      case '/v2/providers/models': {
+        if (provider === 'claude-code' && demoClaudeThirdParty()) {
+          const includeMore = query.get('includeMore') === 'true';
+          return json({
+            provider,
+            models: includeMore
+              ? [...fixtures.demoClaudeThirdPartyPinnedModels, ...fixtures.demoClaudeThirdPartyExtraModels]
+              : fixtures.demoClaudeThirdPartyPinnedModels,
+            ...(includeMore ? {} : { hasMoreModels: true }),
+            source: 'demo',
+            fetchedAt: now,
+          });
+        }
         return json({ provider, models: fixtures.demoModels[provider] ?? [], source: 'demo', fetchedAt: now });
+      }
       case '/v2/providers/image-input':
         return json({ provider, imageInput: true, source: 'demo' });
       case '/v2/providers/commands':

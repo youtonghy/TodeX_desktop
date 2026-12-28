@@ -2426,3 +2426,27 @@ test('agent file:// links open context menu on right click', async ({ page, open
   await settle(page);
   await expect(page).toHaveScreenshot('file-link-context-menu-light.png', { mask: volatile(page) });
 });
+
+// Third-party Claude Code models: configured models are pinned at the top,
+// extra gateway models stay collapsed until "显示更多" loads them on demand.
+test('third-party Claude model picker pins configured models and lazy-loads more', async ({ page, openDemo }) => {
+  await openDemo('light', 'claude-third-party=1');
+  await page.getByRole('button', { name: '选择模型和思考强度' }).click();
+  await page.getByRole('button', { name: '选择模型', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '选择模型' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('menuitemradio', { name: 'glm-5p3-flash-ultrafast' })).toBeVisible();
+  await expect(dialog.getByRole('menuitemradio', { name: 'accounts/fireworks/models/kimi-k3p1-pro' })).toHaveCount(0);
+  const showMore = dialog.getByRole('button', { name: '显示更多' });
+  await expect(showMore).toBeVisible();
+  await page.mouse.move(0, 0);
+  await settle(page);
+  await expect(dialog).toHaveScreenshot('model-picker-third-party-collapsed-light.png');
+
+  await showMore.click();
+  await expect(dialog.getByRole('menuitemradio', { name: 'accounts/fireworks/models/kimi-k3p1-pro' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '收起' })).toBeVisible();
+  await page.mouse.move(0, 0);
+  await settle(page);
+  await expect(dialog).toHaveScreenshot('model-picker-third-party-expanded-light.png');
+});

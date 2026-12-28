@@ -4,7 +4,7 @@ import { useWorkbenchSharing } from './useWorkbenchSharing';
 import { useSmartWorkMode } from './smartWorkMode';
 import { useCompletionNotifications } from './completionNotifications';
 import type { AgentBrowserFrame } from '@todex/protocol/agentDesktop';
-import { type BackendContinuation, type BackendLink, type BackendLinkStatus, type BackendPrepareGate, type BackendPrepareProgress, type BackendWakeGate, CONVERSATION_LIST_IDLE_POLL_MS, CONVERSATION_LIST_POLL_MS, CONVERSATION_LIST_UPDATE_DEBOUNCE_MS, type DiscoveryProgress, EMPTY_PROVIDER_COMMANDS, EMPTY_PROVIDER_MODELS, EMPTY_PROVIDERS, emptyDiscoveryProgress, IDLE_BACKEND_LINK, LEGACY_QUEUED_FOLLOW_UPS_KEY, LEGACY_RATE_LIMITS_KEY, NO_PINNED_CONVERSATIONS, type PinnedConversations, type ProviderModelCatalog, sameIdList, type SubmissionDraft } from './sessionInternals';
+import { type BackendContinuation, type BackendLink, type BackendLinkStatus, type BackendPrepareGate, type BackendPrepareProgress, type BackendWakeGate, CONVERSATION_LIST_IDLE_POLL_MS, CONVERSATION_LIST_POLL_MS, CONVERSATION_LIST_UPDATE_DEBOUNCE_MS, type DiscoveryProgress, EMPTY_PROVIDER_COMMANDS, EMPTY_PROVIDER_MODELS, EMPTY_PROVIDER_MODELS_META, EMPTY_PROVIDERS, emptyDiscoveryProgress, IDLE_BACKEND_LINK, LEGACY_QUEUED_FOLLOW_UPS_KEY, LEGACY_RATE_LIMITS_KEY, NO_PINNED_CONVERSATIONS, type PinnedConversations, type ProviderModelCatalog, type ProviderModelMetaCatalog, sameIdList, type SubmissionDraft } from './sessionInternals';
 import { type ProtocolCommand, ProtocolCommandError, ProtocolCommands } from './protocolCommands';
 import { LiveTranscripts } from './liveTranscripts';
 import { type AgentPreset, type ContextCompactionState, contextCompactionStatus, type ConversationEvent, type ConversationManifest, type ConversationReplay, type MemoryEntry, type PermissionMode, type ProviderCommandDescriptor, type ProviderCommandsResponse, type ProviderDescriptor, type ProviderKind, type ProviderModelDescriptor, type ProviderModelsResponse, type SubagentRun } from '@todex/protocol/v2';
@@ -412,6 +412,12 @@ export function useSessionCore(openPanel: OpenPanelFn) {
     };
     modelCatalogCacheRef.current.invalidateWhere(matchBackend);
     commandCatalogCacheRef.current.invalidateWhere(matchBackend);
+    setProviderModelsMetaByBackend((current) => {
+      if (!(backendId in current)) return current;
+      const next = { ...current };
+      delete next[backendId];
+      return next;
+    });
   }, []);
   const refreshProviderCommands = useCallback(() => {
     commandCatalogCacheRef.current.clear();
@@ -535,6 +541,7 @@ export function useSessionCore(openPanel: OpenPanelFn) {
   const capabilityCatalogsRef = useRef(capabilityCatalogs);
   capabilityCatalogsRef.current = capabilityCatalogs;
   const [providerModelsByBackend, setProviderModelsByBackend] = useState<Record<string, ProviderModelCatalog>>({});
+  const [providerModelsMetaByBackend, setProviderModelsMetaByBackend] = useState<Record<string, ProviderModelMetaCatalog>>({});
   const [providerModelPreferences, setProviderModelPreferences] = useState<ProviderModelPreferences>({});
   const [providerCommandsByBackend, setProviderCommandsByBackend] = useState<Record<string, Partial<Record<ProviderKind, ProviderCommandDescriptor[]>>>>({});
   const v2Providers = v2ProvidersByBackend[activeBackendConnectionId] ?? EMPTY_PROVIDERS;
@@ -604,6 +611,7 @@ export function useSessionCore(openPanel: OpenPanelFn) {
     return permissionMode ? { permissionMode } : {};
   };
   const providerModels = providerModelsByBackend[activeBackendConnectionId] ?? EMPTY_PROVIDER_MODELS;
+  const providerModelsMeta = providerModelsMetaByBackend[activeBackendConnectionId] ?? EMPTY_PROVIDER_MODELS_META;
   const providerCommands = providerCommandsByBackend[activeBackendConnectionId] ?? EMPTY_PROVIDER_COMMANDS;
   const setBackendProviders = useCallback((backendId: string, providers: ProviderDescriptor[]) => {
     setV2ProvidersByBackend((current) => {
@@ -1286,6 +1294,9 @@ export function useSessionCore(openPanel: OpenPanelFn) {
     providerModelsByBackend,
     providerModelsByBackendRef,
     providerModelsFor,
+    providerModelsMeta,
+    providerModelsMetaByBackend,
+    setProviderModelsMetaByBackend,
     providersForConversation,
     pruneConversationState,
     queueV2FollowUpRef,

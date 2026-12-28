@@ -46,10 +46,24 @@ export type ModelEffortUnsetLabels = {
  * and picking a model keeps the effort unset. Without it the value is always
  * concrete and a new model starts at its default effort.
  */
-export function ModelEffortPicker({ label, value, models, modelCatalog, isDisabled = false, unset, onChange }: {
+export function ModelEffortPicker({
+  label,
+  value,
+  models,
+  hasMoreModels,
+  isLoadingMoreModels,
+  onLoadMoreModels,
+  modelCatalog,
+  isDisabled = false,
+  unset,
+  onChange,
+}: {
   label: string;
   value: ModelEffortValue;
   models: ProviderModelDescriptor[];
+  hasMoreModels?: boolean;
+  isLoadingMoreModels?: boolean;
+  onLoadMoreModels?: () => void | Promise<void>;
   modelCatalog: ModelCatalog;
   isDisabled?: boolean;
   unset?: ModelEffortUnsetLabels;
@@ -93,6 +107,9 @@ export function ModelEffortPicker({ label, value, models, modelCatalog, isDisabl
                 currentModelDescriptor={cardDescriptor}
                 modelCatalog={modelCatalog}
                 providerModels={models}
+                hasMoreModels={hasMoreModels}
+                isLoadingMoreModels={isLoadingMoreModels}
+                onLoadMoreModels={onLoadMoreModels}
                 supportedReasoningEfforts={efforts}
                 currentReasoningEffort={value.reasoningEffort}
                 displayedReasoningEffort={displayedEffort}

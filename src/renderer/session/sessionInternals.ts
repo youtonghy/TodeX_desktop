@@ -133,7 +133,13 @@ export const NO_PINNED_CONVERSATIONS: PinnedConversations = { ids: [], visibleId
 export const LIVE_TRANSCRIPTS_STORAGE_KEY = `${SETTINGS_STORAGE_KEY}.liveTranscripts.v1`;
 export const sameIdList = (left: readonly string[], right: readonly string[]) =>
   left.length === right.length && left.every((id, index) => id === right[index]);
+export type ProviderModelCatalogMeta = {
+  hasMore: boolean;
+  loadingMore: boolean;
+};
+export type ProviderModelMetaCatalog = Partial<Record<ProviderKind, ProviderModelCatalogMeta>>;
 export const EMPTY_PROVIDER_MODELS: ProviderModelCatalog = {};
+export const EMPTY_PROVIDER_MODELS_META: ProviderModelMetaCatalog = {};
 export const EMPTY_PROVIDER_COMMANDS: Partial<Record<ProviderKind, ProviderCommandDescriptor[]>> = {};
 /** Fallback conversation list poll when the backend does not push `conversation.list.updated` or the socket is closed. */
 export const CONVERSATION_LIST_POLL_MS = 15_000;

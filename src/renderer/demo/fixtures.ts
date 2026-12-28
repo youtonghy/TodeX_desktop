@@ -115,6 +115,18 @@ export const demoModels: Partial<Record<ProviderKind, ProviderModelDescriptor[]>
   pi: [model('pi-default', 'Pi Default', 'Pi 默认模型', { isDefault: true, supportedReasoningEfforts: ['medium'] })],
 };
 
+export const demoClaudeThirdPartyPinnedModels: ProviderModelDescriptor[] = [
+  model('accounts/fireworks/models/deepseek-v4p1-flash-1214', 'accounts/fireworks/models/deepseek-v4p1-flash-1214', 'Custom model', { isDefault: true, pinned: true, contextWindow: 1_048_576 }),
+  model('accounts/fireworks/routers/glm-5p3-flash-ultrafast', 'glm-5p3-flash-ultrafast', 'Custom Opus model', { pinned: true, contextWindow: 1_000_000 }),
+  model('accounts/fireworks/models/hy4p1-flash', 'accounts/fireworks/models/hy4p1-flash', 'Custom Haiku model', { pinned: true, contextWindow: 262_144 }),
+];
+
+export const demoClaudeThirdPartyExtraModels: ProviderModelDescriptor[] = [
+  model('accounts/fireworks/models/deepseek-v4p1-flash', 'accounts/fireworks/models/deepseek-v4p1-flash', 'Claude gateway model', { contextWindow: 1_048_576 }),
+  model('accounts/fireworks/models/kimi-k3p1-pro', 'accounts/fireworks/models/kimi-k3p1-pro', 'Claude gateway model', { contextWindow: 262_144 }),
+  model('accounts/fireworks/models/qwen4-max', 'accounts/fireworks/models/qwen4-max', 'Claude gateway model', { contextWindow: 262_144 }),
+];
+
 function provider(id: ProviderKind, displayName: string, available: boolean, unavailableReason?: string, extra: Partial<ProviderCapabilities> = {}): ProviderDescriptor {
   return {
     id,

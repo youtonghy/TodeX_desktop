@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
-import { IconArrowDownSLine, IconArrowRightSLine, IconCloseCircleFill, IconSearchLine } from '@/components/foundations/icons/icons';
+import { IconArrowDownSLine, IconArrowRightSLine, IconArrowUpSLine, IconCloseCircleFill, IconSearchLine } from '@/components/foundations/icons/icons';
 import { motion, useReducedMotion } from 'motion/react';
 import {
   Button as AriaButton,
@@ -8,6 +8,7 @@ import {
   Dialog as AriaDialog,
   DialogTrigger as AriaDialogTrigger,
   Popover as AriaPopover,
+  Separator as AriaSeparator,
   useFilter,
   type Key,
   type PressEvent,
@@ -20,7 +21,9 @@ import { InputBase, TextField } from '@/components/base/input/input';
 import { RadioDot } from '@/components/base/radio/radio';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { Spinner } from '@/components/ui/spinner';
 import { cx } from '@/utils/cx';
+import { useT } from '../i18n';
 import type { ModelCatalog } from '../session/sessionTypes';
 import { reasoningEffortLabel, modelDisplayLabel } from '../session/helpers';
 import { ShanhaiModelPopover } from './ShanhaiModelTable';
@@ -124,6 +127,9 @@ interface ModelReasoningCardProps {
   currentModelDescriptor?: ProviderModelDescriptor;
   modelCatalog: ModelCatalog;
   providerModels: ProviderModelDescriptor[];
+  hasMoreModels?: boolean;
+  isLoadingMoreModels?: boolean;
+  onLoadMoreModels?: () => void | Promise<void>;
   supportedReasoningEfforts: string[];
   currentReasoningEffort: string | null;
   displayedReasoningEffort: string | null;
@@ -136,12 +142,16 @@ export function ModelReasoningCard({
   currentModelDescriptor,
   modelCatalog,
   providerModels,
+  hasMoreModels = false,
+  isLoadingMoreModels = false,
+  onLoadMoreModels,
   supportedReasoningEfforts,
   currentReasoningEffort,
   displayedReasoningEffort,
   onSelectModel,
   onSelectReasoningEffort,
 }: ModelReasoningCardProps) {
+  const t = useT();
   const reduceMotion = useReducedMotion();
   const trackRef = useRef<HTMLDivElement>(null);
   const menuScopeRef = useRef<HTMLDivElement>(null);
@@ -149,6 +159,7 @@ export function ModelReasoningCard({
   const [isDragging, setIsDragging] = useState(false);
   const [modelSearch, setModelSearch] = useState('');
   const [isPickerOpen, setPickerOpen] = useState(false);
+  const [showMoreModels, setShowMoreModels] = useState(false);
   const [activeFamily, setActiveFamily] = useState<string | null>(null);
   const [isShanhaiOpen, setShanhaiOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -192,6 +203,19 @@ export function ModelReasoningCard({
       familyGroups: [...groups].map(([family, items]) => ({ family, items })),
     };
   }, [providerModels]);
+
+  const { pinnedModels, extraModels } = useMemo(() => {
+    const pinned: ProviderModelDescriptor[] = [];
+    const extra: ProviderModelDescriptor[] = [];
+    for (const item of providerModels) {
+      if (item.pinned) pinned.push(item);
+      else extra.push(item);
+    }
+    return { pinnedModels: pinned, extraModels: extra };
+  }, [providerModels]);
+
+  const hasCollapsibleModels = familyGroups.length === 0 && pinnedModels.length > 0 && (hasMoreModels || extraModels.length > 0);
+  const canLoadMore = Boolean(hasMoreModels && onLoadMoreModels);
 
   const searchQuery = modelSearch.trim();
   const filteredModels = searchQuery
@@ -250,11 +274,22 @@ export function ModelReasoningCard({
       setPickerOpen(isOpen);
       if (isOpen) {
         setModelSearch('');
+        setShowMoreModels(extraModels.some((item) => item.id === currentModel));
         setActiveFamily(currentFamily ?? familyGroups[0]?.family ?? null);
       }
     },
-    [currentFamily, familyGroups],
+    [currentFamily, currentModel, extraModels, familyGroups],
   );
+
+  const handleToggleMoreModels = useCallback(() => {
+    if (isLoadingMoreModels) return;
+    if (canLoadMore) {
+      setShowMoreModels(true);
+      void onLoadMoreModels?.();
+      return;
+    }
+    setShowMoreModels((current) => !current);
+  }, [canLoadMore, isLoadingMoreModels, onLoadMoreModels]);
 
   const familyLabel = (family: string) =>
     FAMILY_LABELS[family] ?? family.charAt(0).toUpperCase() + family.slice(1);
@@ -380,6 +415,41 @@ export function ModelReasoningCard({
     </ModelMenuItem>
   );
 
+  const moreModelsFooter = (hasCollapsibleModels || canLoadMore) ? (
+    <div className="mt-1 border-t border-separator-border pt-1">
+      <button
+        type="button"
+        disabled={isLoadingMoreModels}
+        onClick={handleToggleMoreModels}
+        className={cx(
+          'flex w-full cursor-pointer items-center justify-between gap-2 rounded-2lg px-2 py-1.5 text-start text-body-2-medium text-text-secondary outline-none',
+          'transition-colors duration-150 ease hover:bg-background-primary-hover hover:text-text-primary',
+          'focus-visible:ring-2 focus-visible:ring-border-focus-ring disabled:cursor-wait disabled:opacity-70',
+        )}
+      >
+        <span className="flex min-w-0 items-center gap-1.5">
+          {isLoadingMoreModels ? <Spinner size="sm" /> : null}
+          <span className="truncate">
+            {isLoadingMoreModels
+              ? t('model.loadingMore')
+              : !canLoadMore && showMoreModels
+                ? t('model.showLess')
+                : !canLoadMore && extraModels.length > 0
+                  ? t('model.showMoreCount', { count: extraModels.length })
+                  : t('model.showMore')}
+          </span>
+        </span>
+        {!isLoadingMoreModels ? (
+          !canLoadMore && showMoreModels ? (
+            <IconArrowUpSLine aria-hidden="true" className="size-4 shrink-0 text-foreground-icon-secondary" />
+          ) : (
+            <IconArrowDownSLine aria-hidden="true" className="size-4 shrink-0 text-foreground-icon-secondary" />
+          )
+        ) : null}
+      </button>
+    </div>
+  ) : null;
+
   return (
     <div className="composer-model-card flex flex-col gap-3 px-3 pt-2.5 pb-3" data-effort={effortLevel}>
       {/* Top row: Model + Reasoning Trigger */}
@@ -475,24 +545,43 @@ export function ModelReasoningCard({
             </TextField>
             <div ref={menuScopeRef} className="flex min-h-0 flex-col pt-1.5">
               {filteredModels ? (
-                filteredModels.length === 0 ? (
-                  <EmptyState size="sm" title="未找到匹配的模型" />
-                ) : (
-                  <ModelMenu label="选择模型" selectedKeys={selectedKeys} onAction={selectModel}>
-                    {filteredModels.map(modelRow)}
-                  </ModelMenu>
-                )
+                <>
+                  {filteredModels.length === 0 ? (
+                    <EmptyState size="sm" title="未找到匹配的模型" />
+                  ) : (
+                    <ModelMenu label="选择模型" selectedKeys={selectedKeys} onAction={selectModel}>
+                      {filteredModels.map(modelRow)}
+                    </ModelMenu>
+                  )}
+                  {canLoadMore ? moreModelsFooter : null}
+                </>
               ) : providerModels.length === 0 ? (
                 <EmptyState size="sm" title="未找到匹配的模型" />
               ) : (
                 familyGroups.length === 0 ? (
-                  <ModelMenu label="选择模型" selectedKeys={selectedKeys} onAction={selectModel}>
-                    {providerModels.map(modelRow)}
-                  </ModelMenu>
+                  <>
+                    <ModelMenu label="选择模型" selectedKeys={selectedKeys} onAction={selectModel}>
+                      {hasCollapsibleModels ? (
+                        <>
+                          {pinnedModels.map(modelRow)}
+                          {showMoreModels && extraModels.length > 0 ? (
+                            <>
+                              <AriaSeparator className="my-1 border-t border-separator-border" />
+                              {extraModels.map(modelRow)}
+                            </>
+                          ) : null}
+                        </>
+                      ) : (
+                        providerModels.map(modelRow)
+                      )}
+                    </ModelMenu>
+                    {moreModelsFooter}
+                  </>
                 ) : (
-                  // Fixed height so hovering families with different model counts
-                  // doesn't resize (and re-flip) the popover; panes scroll instead.
-                  <div className="flex h-56 min-h-0">
+                  <>
+                    {/* Fixed height so hovering families with different model counts
+                        doesn't resize (and re-flip) the popover; panes scroll instead. */}
+                    <div className="flex h-56 min-h-0">
                     <div
                       className="me-1 w-38 shrink-0 border-e border-separator-border pe-1"
                       onKeyDown={(event) => {
@@ -572,6 +661,8 @@ export function ModelReasoningCard({
                       </div>
                     ) : null}
                   </div>
+                  {canLoadMore ? moreModelsFooter : null}
+                  </>
                 )
               )}
             </div>

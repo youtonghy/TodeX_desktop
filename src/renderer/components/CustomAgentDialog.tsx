@@ -21,7 +21,7 @@ const UNSET: ModelEffortValue = { model: null, reasoningEffort: null };
  */
 export function CustomAgentDialog({ isOpen, session, initialAgent, onInsert, onClose }: {
   isOpen: boolean;
-  session: Pick<CustomAgentDialogSession, 'fetchAgentCalling' | 'modelCatalog' | 'providerModels' | 'v2Providers'>;
+  session: CustomAgentDialogSession;
   /** Preselected when it can be called: the conversation's own agent. */
   initialAgent?: string;
   onInsert: (agent: CustomAgentMention) => void;
@@ -57,6 +57,7 @@ export function CustomAgentDialog({ isOpen, session, initialAgent, onInsert, onC
   const provider = agents.find((item) => item.id === chosen) ?? agents.find((item) => item.id === initialAgent) ?? agents[0];
   const agent = provider?.id ?? null;
   const live = agent ? session.providerModels[agent] : undefined;
+  const meta = agent ? session.providerModelsMeta?.[agent] : undefined;
   const allowed = agent ? calling?.scope.models[agent] : undefined;
   const models = (live?.length ? live : provider?.models ?? [])
     .filter((item) => isMentionableModel(item.id) && (!allowed || allowed.includes(item.id)));
@@ -101,6 +102,9 @@ export function CustomAgentDialog({ isOpen, session, initialAgent, onInsert, onC
           label={t('agentPresets.modelEffort')}
           value={value}
           models={models}
+          hasMoreModels={Boolean(meta?.hasMore)}
+          isLoadingMoreModels={Boolean(meta?.loadingMore)}
+          onLoadMoreModels={agent && session.loadMoreProviderModels ? () => session.loadMoreProviderModels(agent) : undefined}
           modelCatalog={session.modelCatalog}
           isDisabled={!agent || off || !models.length}
           unset={{

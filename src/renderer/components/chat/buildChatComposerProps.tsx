@@ -382,6 +382,12 @@ export function buildChatComposerProps(
   const canStopWaitingSubagents = !thinking && !readOnly && waitingOnSubagents;
   const liveProviderModels = session.providerModels[currentProvider as ProviderKind];
   const providerModels = liveProviderModels?.length ? liveProviderModels : providerDescriptor?.models ?? [];
+  const providerModelsMeta = session.providerModelsMeta?.[currentProvider as ProviderKind];
+  const hasMoreModels = Boolean(providerModelsMeta?.hasMore);
+  const isLoadingMoreModels = Boolean(providerModelsMeta?.loadingMore);
+  const onLoadMoreModels = session.loadMoreProviderModels
+    ? () => session.loadMoreProviderModels(currentProvider as ProviderKind)
+    : undefined;
   const permissionConfig = conversationPermissionCapabilities(conversation, session.v2Providers);
   // Smart work mode: the phase's model and effort come from its setting.
   const smartProvider = smartWorkModeAvailable(currentProvider, permissionConfig) ? currentProvider : null;
@@ -915,8 +921,11 @@ export function buildChatComposerProps(
     fixedPermission,
     focusComposerFromPadding,
     handleComposerKeyDown,
+    hasMoreModels,
+    isLoadingMoreModels,
     latestProcessGroupId,
     modelTrigger,
+    onLoadMoreModels,
     openAttachmentSource,
     pendingReplyId,
     permissionConfig,
