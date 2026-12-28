@@ -77,23 +77,40 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           path: TodeX_desktop
+          # Never leave the token in .git/config for later build scripts.
+          persist-credentials: false
+
+      - name: Read pinned sibling revisions
+        id: revisions
+        shell: bash
+        run: |
+          echo "protocol=$(node scripts/sibling-revisions.mjs --get TodeX_protocol)" >> "${GITHUB_OUTPUT}"
+          echo "boardui=$(node scripts/sibling-revisions.mjs --get TodeX_boardui)" >> "${GITHUB_OUTPUT}"
 
       - name: Checkout shared protocol
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: youtonghy/TodeX_protocol
-          ref: main
+          ref: ${{ steps.revisions.outputs.protocol }}
           path: TodeX_protocol
+          # Read-only token; never persisted into the checkout.
           token: ${{ secrets.PROTOCOL_REPO_TOKEN || github.token }}
+          persist-credentials: false
 
       - name: Checkout BoardUI
         # Licensed BoardUI source, kept in a private repository (README "Development").
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: youtonghy/TodeX_boardui
-          ref: main
+          ref: ${{ steps.revisions.outputs.boardui }}
           path: TodeX_boardui
+          # Read-only token; never persisted into the checkout.
           token: ${{ secrets.BOARDUI_REPO_TOKEN }}
+          persist-credentials: false
+
+      - name: Verify pinned sibling revisions
+        shell: bash
+        run: node scripts/sibling-revisions.mjs
 
       - name: Record shared protocol revision
         id: protocol
@@ -154,6 +171,8 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           path: TodeX_desktop
+          # Never leave the token in .git/config for later build scripts.
+          persist-credentials: false
 
       - name: Checkout shared protocol
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -161,7 +180,9 @@ jobs:
           repository: youtonghy/TodeX_protocol
           ref: ${{ needs.validate.outputs.protocol_sha }}
           path: TodeX_protocol
+          # Read-only token; never persisted into the checkout.
           token: ${{ secrets.PROTOCOL_REPO_TOKEN || github.token }}
+          persist-credentials: false
 
       - name: Checkout BoardUI
         # Licensed BoardUI source, kept in a private repository (README "Development").
@@ -170,7 +191,13 @@ jobs:
           repository: youtonghy/TodeX_boardui
           ref: ${{ needs.validate.outputs.boardui_sha }}
           path: TodeX_boardui
+          # Read-only token; never persisted into the checkout.
           token: ${{ secrets.BOARDUI_REPO_TOKEN }}
+          persist-credentials: false
+
+      - name: Verify pinned sibling revisions
+        shell: bash
+        run: node scripts/sibling-revisions.mjs
 
       - name: Setup Node
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
@@ -313,12 +340,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
           PROTOCOL_SHA: ${{ needs.validate.outputs.protocol_sha }}
+          BOARDUI_SHA: ${{ needs.validate.outputs.boardui_sha }}
         run: |
+          notes="$(printf 'Shared protocol commit: %s\nBoardUI commit: %s\n' "${PROTOCOL_SHA}" "${BOARDUI_SHA}")"
           gh release create "${RELEASE_TAG}" \
             --repo "${GITHUB_REPOSITORY}" \
             --target "${GITHUB_SHA}" \
             --title "${RELEASE_TAG}" \
-            --notes "Shared protocol commit: ${PROTOCOL_SHA}" \
+            --notes "${notes}" \
             --generate-notes \
             --draft
 

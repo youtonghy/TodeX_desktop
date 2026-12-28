@@ -199,7 +199,9 @@ On first launch a short tour points out these entries in the sidebar (Settings, 
 
 The app needs a [TodeX_protocol](https://github.com/youtonghy/TodeX_protocol) checkout and a TodeX_boardui checkout next to this repository, Node.js 22+ and pnpm 11+.
 
-BoardUI, the licensed component library behind the interface, is not part of this repository. Its source, with the TodeX changes, lives in the private `youtonghy/TodeX_boardui` repository; the renderer still imports it as `@/components/base/…`, `@/components/application/…`, `@/components/foundations/…`, `@/utils/…` and `@/hooks/…`, and `electron.vite.config.ts` and `tsconfig.web.json` resolve those into `../TodeX_boardui/src`. CI checks it out with a fine-grained personal access token that can read it (the `BOARDUI_REPO_TOKEN` secret).
+Both sibling checkouts are pinned to exact commits in `ci/sibling-revisions.json`; CI checks them out at those commits and runs `pnpm run check:siblings` to verify the checkouts match. When you update either sibling, bump its commit in `ci/sibling-revisions.json` in the same change and run `pnpm run check:siblings` locally.
+
+BoardUI, the licensed component library behind the interface, is not part of this repository. Its source, with the TodeX changes, lives in the private `youtonghy/TodeX_boardui` repository; the renderer still imports it as `@/components/base/…`, `@/components/application/…`, `@/components/foundations/…`, `@/utils/…` and `@/hooks/…`, and `electron.vite.config.ts` and `tsconfig.web.json` resolve those into `../TodeX_boardui/src`. CI checks it out with a read-only fine-grained personal access token that can read it (the `BOARDUI_REPO_TOKEN` secret); checkouts never persist the token in `.git/config`.
 
 The icons come in four styles the user picks in Settings > Appearance: the original Remix set and three HugeIcons Pro styles. Both come from BoardUI (`components/foundations/icons`), which carries the HugeIcons drawings it needs, so building needs no HugeIcons registry access.
 

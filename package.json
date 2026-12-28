@@ -20,7 +20,8 @@
     "test:electron": "electron-vite build && playwright test --project=electron",
     "bench:terminal": "playwright test --project=bench --workers=1",
     "typecheck": "node ./scripts/check-boardui.mjs && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.e2e.json",
-    "check:sync": "node ./scripts/check-shared-sync.mjs"
+    "check:sync": "node ./scripts/check-shared-sync.mjs",
+    "check:siblings": "node ./scripts/sibling-revisions.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
