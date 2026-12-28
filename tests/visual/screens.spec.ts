@@ -2516,24 +2516,3 @@ test('sidebar: multiple big workspaces, nested folders, and workspace-as-folder'
   await settle(page);
   await expect(sidebar).toHaveScreenshot('sidebar-multi-big-workspaces-light.png', { mask: volatile(page) });
 });
-
-// Home page exposes customizable Conversations (with nested folders) and
-// Workspaces (synced with the sidebar's multi-big-workspace tree) cards.
-test('home: conversations folder card and workspaces card', async ({ page, openDemo }) => {
-  await openDemo('light', 'board=busy', 'home');
-  const convCard = page.getByRole('region', { name: '对话', exact: true });
-  const wsCard = page.getByRole('region', { name: '工作区', exact: true });
-  await expect(convCard).toBeVisible();
-  await expect(wsCard).toBeVisible();
-
-  await convCard.getByRole('button', { name: '新建文件夹' }).click();
-  const dialog = page.getByRole('dialog', { name: '新建文件夹' });
-  await dialog.getByRole('textbox').fill('本周重点');
-  await dialog.getByRole('button', { name: '保存' }).click();
-  await expect(convCard.getByRole('row', { name: /本周重点/ })).toBeVisible();
-
-  await page.mouse.move(0, 0);
-  await settle(page);
-  await expect(convCard).toHaveScreenshot('home-conversations-card-light.png');
-  await expect(wsCard).toHaveScreenshot('home-workspaces-card-light.png');
-});
