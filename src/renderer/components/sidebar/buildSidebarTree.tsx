@@ -73,6 +73,7 @@ export function buildSidebarTree(props: Props, state: SidebarState) {
     statusSession,
     t,
     timelineInfoMap,
+    toggleBigWorkspaceCollapsed,
     toggleGroupCollapsed,
     toggleWorkspaceExpanded,
     workspaceById,
@@ -638,7 +639,11 @@ export function buildSidebarTree(props: Props, state: SidebarState) {
 
   /** Activates a picked row in a TreeView (or GridList in rail mode). */
   const activateTreeKey = (key: string) => {
-    if (key.startsWith('empty:') || key.startsWith('empty-folder:')) return;
+    if (key.startsWith('empty:') || key.startsWith('empty-folder:') || key.startsWith('empty-bigws:') || key.startsWith('bw-more:')) return;
+    if (key.startsWith('bigws:')) {
+      toggleBigWorkspaceCollapsed(key.slice('bigws:'.length));
+      return;
+    }
     if (key.startsWith('call:')) {
       const [parentId, childId] = key.slice('call:'.length).split(':');
       if (parentId && childId) openAgentCall(parentId, childId);

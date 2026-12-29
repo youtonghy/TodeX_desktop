@@ -1,3 +1,4 @@
+import { type KeyboardEvent, type SyntheticEvent } from 'react';
 import type { TodeXSession } from '../session/useTodeXSession';
 import { DashboardSidebar } from '@/components/application/dashboard/dashboard-sidebar';
 import { DashboardUserMenu } from '@/components/application/dashboard/dashboard-user-menu';
@@ -14,7 +15,8 @@ import { cx } from '@/utils/cx';
 import { IconAction } from '@/components/ui/icon-action';
 import { WorkspaceHoverTooltip } from './WorkspaceHoverTooltip';
 import { Dialog, GridList, GridListItem, SubmenuTrigger } from 'react-aria-components';
-import { TreeView } from '@/components/base/tree-view/tree-view';
+import { TreeView, TreeViewItem } from '@/components/base/tree-view/tree-view';
+import { ShortcutHint } from './ShortcutHint';
 import { Menu, MenuItem, MenuPopover, MenuSeparator } from '@/components/ui/menu';
 import { collectWorkspaceIds, WORKSPACE_TREE_NAME_MAX } from '@todex/protocol/workspaceTree';
 import { ringStyleKey, WORKSPACE_ICON_CHOICES, WORKSPACE_ICON_TINT, WORKSPACE_RING_STYLES } from './workspaceIcons';
@@ -164,6 +166,10 @@ export function AppSidebar(props: Props) {
 
   const multiBigWorkspaces = bigWorkspaces.length > 1;
   const draggingWsNode = Boolean(draggingKey?.startsWith('node:'));
+  const stopRowAction = (event: SyntheticEvent) => event.stopPropagation();
+  const stopRowActionKeys = (event: KeyboardEvent) => {
+    if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+  };
 
   return (
     <DashboardSidebar
@@ -276,7 +282,7 @@ export function AppSidebar(props: Props) {
 
               {/* Multiple independent Big Workspaces */}
               {query && matchedWorkspaceCount === 0 ? null : (
-                <div ref={setWorkspaceArea} className="flex flex-col gap-2.5">
+                <div ref={setWorkspaceArea} className={cx('flex flex-col', multiBigWorkspaces ? 'gap-1' : 'gap-2.5')}>
                   <WorkspaceHoverTooltip disabled={Boolean(draggingKey) || Boolean(contextMenu)} renderContent={workspaceTooltipContent}>
                     {rail ? (
                       ownWorkspaces.length > 0 ? (
@@ -295,7 +301,18 @@ export function AppSidebar(props: Props) {
                         const totalPages = pageCount(bw.items.length);
                         const currentPage = Math.min(bigWorkspacePages[bw.id] ?? 1, totalPages);
                         const displayedItems = query ? bw.items : pageSlice(bw.items, currentPage, paging);
-                        const branches = collectTreeBranches(displayedItems);
+                        const childBranches = collectTreeBranches(displayedItems);
+                        const branches = multiBigWorkspaces
+                          ? [
+                              {
+                                key: `bigws:${bw.id}`,
+                                foldId: `bigws:${bw.id}`,
+                                open: !collapsed,
+                                toggle: () => toggleBigWorkspaceCollapsed(bw.id),
+                              },
+                              ...childBranches,
+                            ]
+                          : childBranches;
                         const expandedKeys = new Set(branches.filter((branch) => branch.open).map((branch) => branch.key));
                         const selectedKeys = selectedKeysForBigWorkspace(bw);
                         const sectionDrop = dropTarget?.kind === 'bigws' && dropTarget.bigWorkspaceId === bw.id
@@ -304,13 +321,139 @@ export function AppSidebar(props: Props) {
                             ? DROP_CLASS.into
                             : undefined;
 
+                        if (multiBigWorkspaces) {
+                          const childItems = displayedItems.length === 0
+                            ? [(
+                                <TreeViewItem
+                                  key={`empty-bigws:${bw.id}`}
+                                  id={`empty-bigws:${bw.id}`}
+                                  label={ownWorkspaces.length === 0 ? t('sidebar.noWorkspaces') : t('sidebar.emptyBigWorkspace')}
+                                  icon={null}
+                                  className="cursor-default bg-transparent text-caption-1-regular text-text-tertiary"
+                                />
+                              )]
+                            : [
+                                ...displayedItems.map((node) => renderTreeNode(bw.id, node)),
+                                ...(!query && totalPages > 1 ? [(
+                                  <TreeViewItem
+                                    key={`bw-more:${bw.id}`}
+                                    id={`bw-more:${bw.id}`}
+                                    label={paging === 'more' ? (currentPage < totalPages ? t('sidebar.showMore') : t('sidebar.collapse')) : t('sidebar.pageOf', { n: currentPage, total: totalPages })}
+                                    icon={null}
+                                    className="cursor-default bg-transparent"
+                                    labelContent={(
+                                      <SidebarPagination
+                                        paging={paging}
+                                        className="px-0 pt-0"
+                                        page={currentPage}
+                                        totalPages={totalPages}
+                                        onChange={(nextPage) => setBigWorkspacePage(bw.id, nextPage)}
+                                      />
+                                    )}
+                                  />
+                                )] : []),
+                              ];
+
+                          return (
+                            <section
+                              key={bw.id}
+                              data-bigws-section={bw.id}
+                              className={cx(
+                                'relative flex flex-col rounded-xl transition-colors duration-150',
+                                draggingKey === `bigws:${bw.id}` && 'opacity-40',
+                                sectionDrop,
+                              )}
+                            >
+                              <TreeView
+                                key={`bw_${bw.id}_multi_${currentPage}_${showOfflineWorkspaces}`}
+                                aria-label={bw.name}
+                                className="rounded-none border-0 bg-transparent p-0"
+                                selectionMode="single"
+                                selectionBehavior="replace"
+                                selectedKeys={selectedKeys}
+                                expandedKeys={expandedKeys}
+                                onExpandedChange={(keys) => {
+                                  const toggled = new Set<string>();
+                                  for (const branch of branches) {
+                                    if (keys.has(branch.key) === expandedKeys.has(branch.key) || toggled.has(branch.foldId)) continue;
+                                    toggled.add(branch.foldId);
+                                    branch.toggle();
+                                  }
+                                }}
+                                onSelectionChange={(keys) => {
+                                  const key = keys === 'all' ? '' : String([...keys][0] ?? '');
+                                  if (key) activateTreeKey(key);
+                                }}
+                              >
+                                <TreeViewItem
+                                  key={`bigws:${bw.id}`}
+                                  id={`bigws:${bw.id}`}
+                                  label={bw.name}
+                                  leading={<IconFoldersFill aria-hidden className="size-3.5 shrink-0 text-accent-500" />}
+                                  labelContent={(
+                                    <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                                      <span className="truncate text-body-medium text-text-secondary"><bdi>{bw.name}</bdi></span>
+                                      <span className="shrink-0 text-caption-1-regular text-text-tertiary">({bwWorkspaceCount})</span>
+                                    </span>
+                                  )}
+                                  trailingContent={(
+                                    <span
+                                      className="flex shrink-0 items-center gap-0.5"
+                                      onPointerDown={stopRowAction}
+                                      onPointerUp={stopRowAction}
+                                      onMouseDown={stopRowAction}
+                                      onMouseUp={stopRowAction}
+                                      onClick={stopRowAction}
+                                      onKeyDown={stopRowActionKeys}
+                                      onKeyUp={stopRowActionKeys}
+                                    >
+                                      <IconAction
+                                        size="xs"
+                                        icon={IconFolderAddLine}
+                                        aria-label={t('sidebar.newWorkspaceFolder')}
+                                        tooltip
+                                        onClick={() => setCreatingFolder({ bigWorkspaceId: bw.id, parentNodeId: null })}
+                                      />
+                                      {index === 0 ? (
+                                        <IconAction
+                                          size="xs"
+                                          icon={IconFoldersLine}
+                                          aria-label={t('sidebar.newBigWorkspace')}
+                                          tooltip
+                                          onClick={() => setCreatingBigWorkspace(true)}
+                                        />
+                                      ) : null}
+                                      <span className="relative inline-flex shrink-0">
+                                        <IconAction
+                                          size="xs"
+                                          icon={IconAddLine}
+                                          aria-label={t('sidebar.newWorkspace')}
+                                          onClick={() => onCreateWorkspace()}
+                                        />
+                                        {index === 0 ? <ShortcutHint id="newWorkspace" className="absolute -top-1.5 -end-1.5 z-10" /> : null}
+                                      </span>
+                                    </span>
+                                  )}
+                                  className={({ isHovered, isPressed }) => cx(
+                                    isPressed ? 'bg-background-tertiary-default' : isHovered ? 'bg-background-secondary-hover' : 'bg-transparent',
+                                    'text-body-medium text-text-secondary',
+                                  )}
+                                  data-tree-drag={`bigws:${bw.id}`}
+                                  onContextMenu={(event) => openBigWsContextMenu(event, bw.id)}
+                                >
+                                  {childItems}
+                                </TreeViewItem>
+                              </TreeView>
+                            </section>
+                          );
+                        }
+
                         return (
                           <section
                             key={bw.id}
                             data-bigws-section={bw.id}
                             className={cx(
                               'relative flex flex-col gap-1 rounded-2xl transition-colors duration-150',
-                              multiBigWorkspaces && 'border border-separator-border bg-background-full/50 p-1.5',
                               draggingKey === `bigws:${bw.id}` && 'opacity-40',
                               sectionDrop,
                             )}
@@ -325,11 +468,7 @@ export function AppSidebar(props: Props) {
                               addLabel={t('sidebar.newWorkspace')}
                               onAdd={() => onCreateWorkspace()}
                               hint={index === 0 ? 'newWorkspace' : undefined}
-                              dragAttr={multiBigWorkspaces ? `bigws:${bw.id}` : undefined}
                               onContextMenu={(event) => openBigWsContextMenu(event, bw.id)}
-                              leading={multiBigWorkspaces ? (
-                                <IconFoldersFill aria-hidden className="size-3.5 shrink-0 text-accent-500" />
-                              ) : undefined}
                               actions={(
                                 <>
                                   <IconAction
@@ -360,7 +499,7 @@ export function AppSidebar(props: Props) {
                                   </p>
                                 ) : (
                                   <TreeView
-                                    key={`bw_${bw.id}_${currentPage}_${showOfflineWorkspaces}`}
+                                    key={`bw_${bw.id}_single_${currentPage}_${showOfflineWorkspaces}`}
                                     aria-label={bw.name}
                                     className="rounded-none border-0 bg-transparent p-0"
                                     selectionMode="single"
@@ -406,7 +545,7 @@ export function AppSidebar(props: Props) {
                       data-new-bigws-drop="true"
                       onClick={() => setCreatingBigWorkspace(true)}
                       className={cx(
-                        'flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed px-2 text-caption-1-medium transition-colors duration-150',
+                        'mt-1 flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed px-2 text-caption-1-medium transition-colors duration-150',
                         dropTarget?.kind === 'new-bigws'
                           ? 'border-accent-500 bg-badge-new-background text-badge-new-text'
                           : 'border-border-button-default text-text-tertiary hover:border-border-button-hover hover:bg-background-secondary-hover hover:text-text-primary',
