@@ -20,6 +20,7 @@ import { classifyPendingRequest, normalizeServerUrl, normalizeWorkspacePath, Pen
 import { useStoreSelector } from '../store/createStore';
 import { sameRecordValues } from '../conversationStore';
 import { normalizeBackendLabelColor } from '../backendColors';
+import { watchedReadConversationIds } from '../conversationAttention';
 import type { SessionCore } from '../useSessionCore';
 import type { SessionPersistence } from '../persistence/useSessionPersistence';
 import type { ProviderCatalog } from '../provider/useProviderCatalog';
@@ -53,6 +54,7 @@ export function useConversationRecoveryCoordinator({ core, persistence, catalog 
     linksRef,
     loadAgentPresetsFor,
     loadCheckpointsRef,
+    mainChatVisible,
     notifyTurnCompletedRef,
     patchLinkStatus,
     pendingV2SubmissionsRef,
@@ -902,7 +904,11 @@ export function useConversationRecoveryCoordinator({ core, persistence, catalog 
   // position; its version arriving (readSyncBackends) reports what is shown.
   const visiblePinnedKey = pinnedConversations.visibleIds.join('\n');
   useEffect(() => {
-    const watched = [...new Set([activeConversationId, ...(visiblePinnedKey ? visiblePinnedKey.split('\n') : [])])].filter(Boolean);
+    const watched = watchedReadConversationIds(
+      activeConversationId,
+      mainChatVisible,
+      visiblePinnedKey ? visiblePinnedKey.split('\n') : [],
+    );
     const stops = watched.map(watchConversationRead);
     return () => { for (const stop of stops) stop(); };
     // Marks `conversationId` read while it is on screen (see above).
@@ -929,19 +935,27 @@ export function useConversationRecoveryCoordinator({ core, persistence, catalog 
         else timer = setTimeout(markRead, wait);
       };
       markRead();
+      let lastApplied = stores.runtime.get()[conversationId]?.appliedSequence ?? 0;
+      const unsubscribeRuntime = stores.runtime.subscribe(() => {
+        const applied = stores.runtime.get()[conversationId]?.appliedSequence ?? 0;
+        if (applied === lastApplied) return;
+        lastApplied = applied;
+        markRead();
+      });
       const unsubscribeTimeline = stores.timeline.subscribeConversation(conversationId, scheduleMark);
       const unsubscribeConversations = stores.conversations.subscribe(markRead);
       window.addEventListener('focus', markRead);
       document.addEventListener('visibilitychange', markRead);
       return () => {
         if (timer !== undefined) clearTimeout(timer);
+        unsubscribeRuntime();
         unsubscribeTimeline();
         unsubscribeConversations();
         window.removeEventListener('focus', markRead);
         document.removeEventListener('visibilitychange', markRead);
       };
     }
-  }, [activeConversationId, markConversationRead, readSyncBackends, reportConversationRead, stores, visiblePinnedKey]);
+  }, [activeConversationId, mainChatVisible, markConversationRead, readSyncBackends, reportConversationRead, stores, visiblePinnedKey]);
   const appendTimeline = useCallback((entry: TimelineEntry) => {
     stores.timeline.prependEntry(entry);
   }, [stores]);

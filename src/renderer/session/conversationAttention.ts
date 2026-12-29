@@ -43,3 +43,30 @@ export function conversationAttention(
   const incomingAt = Math.max(latestIncomingAt ?? (latestEntry?.kind === 'incoming' ? latestEntry.at : 0), conversation.lastCompletedAt ?? 0);
   return incomingAt > lastReadAt ? 'unread' : null;
 }
+
+/** Whether a conversation's unread state follows the backend's shared
+ * `readSequence` rather than this device's local `lastReadAt`. Private
+ * (ephemeral) conversations never report shared read positions and stay local. */
+export function usesSharedReadPosition(
+  conversation: { ephemeral?: boolean; readSequence?: number; backendConnectionId?: string | null },
+  readSyncBackends?: Readonly<Record<string, boolean>>,
+): boolean {
+  if (conversation.ephemeral === true) return false;
+  return conversation.readSequence !== undefined
+    || Boolean(conversation.backendConnectionId && readSyncBackends?.[conversation.backendConnectionId]);
+}
+
+/** Conversations currently visible on screen whose read position should advance.
+ * `activeConversationId` stays set while Home, Kanban, Arrange, Profile, SSH,
+ * Settings, or a collapsed/covered chat is shown, so it only counts while the
+ * main chat view itself is visible. */
+export function watchedReadConversationIds(
+  activeConversationId: string,
+  mainChatVisible: boolean,
+  visiblePinnedIds: readonly string[],
+): string[] {
+  return [...new Set([
+    ...(mainChatVisible && activeConversationId ? [activeConversationId] : []),
+    ...visiblePinnedIds,
+  ])].filter(Boolean);
+}

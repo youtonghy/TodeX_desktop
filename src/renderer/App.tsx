@@ -511,6 +511,15 @@ export function App() {
 
   const insetChrome = platform.windowChrome === 'hidden-inset';
   const settingsOpen = panel === 'settings';
+  const drawerOpen = isMobile && mobileNavOpen;
+  // Main ChatPanel is unobstructed on screen: not replaced by a full page or
+  // SSH view, not covered by Settings/drawer/aside sheet, and not collapsed to
+  // the rail. Only then may the active conversation mark itself read.
+  const mainChatVisible = !pageActive && !sshActive && !settingsOpen && !drawerOpen && !(asideShown && (compactLayout || chatCollapsed));
+  useEffect(() => {
+    session.setMainChatVisible(mainChatVisible);
+    return () => session.setMainChatVisible(false);
+  }, [mainChatVisible, session.setMainChatVisible]);
   // The "no recovery key" notice opened settings to set one up.
   const [historyRecoverySetup, setHistoryRecoverySetup] = useState(false);
   useEffect(() => { if (!settingsOpen) setHistoryRecoverySetup(false); }, [settingsOpen]);
@@ -533,7 +542,7 @@ export function App() {
             onBack={() => setPanel(workbenchTab)}
           />
         ) : (
-          <WorkbenchPanel key={scopeKey} scopeKey={scopeKey} ephemeral={workbenchEphemeral} shown={asideShown} session={session} tab={workbenchTab} target={panelTarget} onTabChange={changeWorkbenchTab} onTargetConsumed={consumePanelTarget} closeRequestRef={workbenchCloseRef}
+          <WorkbenchPanel key={scopeKey} scopeKey={scopeKey} ephemeral={workbenchEphemeral} shown={asideShown && !settingsOpen} session={session} tab={workbenchTab} target={panelTarget} onTabChange={changeWorkbenchTab} onTargetConsumed={consumePanelTarget} closeRequestRef={workbenchCloseRef}
             sshMode={sshActive} sshBackendId={sshActive ? sshBackendId : undefined} requests={workbenchRequests} onRequestsHandled={workbenchRequestsHandled} onItemsChange={sshActive ? setWorkbenchItems : undefined} />
         )}
       </PanelBoundary>
@@ -680,7 +689,6 @@ export function App() {
       onSelectConversation={() => setPanel(current => current === 'ssh' || current === 'kanban' || current === 'arrange' || current === 'profile' || current === 'home' ? null : current)}
     />
   );
-  const drawerOpen = isMobile && mobileNavOpen;
 
   // Page ground with a 12px frame: floating sidebar panel, then the
   // conversation (beside the right panel on wide windows).

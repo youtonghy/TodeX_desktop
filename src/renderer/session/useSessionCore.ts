@@ -115,10 +115,19 @@ export function useSessionCore(openPanel: OpenPanelFn) {
   }, []);
   // Side conversations reading another conversation through a live file.
   const [liveTranscripts] = useState(() => new LiveTranscripts());
-  /** Whether the user is looking at `localId` right now: the main view or a
-   * visible side view, in a focused, visible window. */
+  // Whether the main ChatPanel is visible and unobstructed on screen. Starts
+  // false so mounting on Home never marks the restored activeConversationId
+  // read before App reports its visibility.
+  const mainChatVisibleRef = useRef(false);
+  const [mainChatVisible, setMainChatVisibleState] = useState(false);
+  const setMainChatVisible = useCallback((visible: boolean) => {
+    mainChatVisibleRef.current = visible;
+    setMainChatVisibleState(visible);
+  }, []);
+  /** Whether the user is looking at `localId` right now: the main view (when
+   * actually on screen) or a visible side view, in a focused, visible window. */
   const isViewingConversation = useCallback((localId: string) => (
-    (activeConversationRef.current === localId || isConversationPinned(localId, true))
+    ((mainChatVisibleRef.current && activeConversationRef.current === localId) || isConversationPinned(localId, true))
     && document.visibilityState === 'visible'
     && document.hasFocus()
   ), [isConversationPinned]);
@@ -1255,6 +1264,7 @@ export function useSessionCore(openPanel: OpenPanelFn) {
     liveTranscripts,
     loadAgentPresetsFor,
     loadCheckpointsRef,
+    mainChatVisible,
     manifestRunModes,
     memoryEntriesByConversation,
     mentionHistory,
@@ -1364,6 +1374,7 @@ export function useSessionCore(openPanel: OpenPanelFn) {
     setInstallableProviders,
     setLastError,
     setLinkStatusByBackend,
+    setMainChatVisible,
     setMemoryEntriesByConversation,
     setMentionHistory,
     setModelDiscoveryNonce,

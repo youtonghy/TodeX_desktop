@@ -31,7 +31,7 @@ import {
   type ProviderWarningKind,
 } from '@todex/protocol/mobileParity';
 import { matchesMessage, t } from '../../i18n';
-import { conversationAttention } from '../conversationAttention';
+import { conversationAttention, usesSharedReadPosition } from '../conversationAttention';
 import { isPermissionMode } from '../permissions';
 import { MAX_CONVERSATION_TIMELINE_ITEMS, MAX_TIMELINE_ITEMS_LIVE } from '../persistence/storageHelpers';
 import { createSessionId, isNoneWorkspaceId } from '../workspace/workspaceHelpers';
@@ -175,8 +175,8 @@ export function getConversationStatus(
   // Shared read position (TodeX_backend docs/API.md "已读位置"): a reply or
   // failure seen on any of the owner's devices is seen here too. A
   // conversation without a position predates read sync and counts as read.
-  const sharedRead = conversation.readSequence !== undefined
-    || Boolean(conversation.backendConnectionId && session.readSyncBackends?.[conversation.backendConnectionId]);
+  // Private conversations keep only this device's local lastReadAt.
+  const sharedRead = usesSharedReadPosition(conversation, session.readSyncBackends);
   const attention = conversationAttention(conversation, latestEntry, latestIncomingAt,
     sharedRead ? hasUnseenEvents(conversation.lastSequence, conversation.readSequence) : undefined);
   if (attention === 'issue') {
