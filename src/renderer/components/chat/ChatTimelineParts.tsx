@@ -710,9 +710,30 @@ export function permissionModeIcon(mode: PermissionMode): ReactNode {
   }
 }
 
+function runningToolGroupLabel(entry: TimelineEntry, agentCalls: readonly AgentCallSession[]): string | undefined {
+  if (entry.subagentId || !isChatToolEntry(entry)) return undefined;
+  if (entry.detailStub) return entry.phase === 'completed' ? undefined : t('chat.executing');
+  const tool = toolCardPresentation(entry, true);
+  const match = tool.action === 'agent' ? agentCallForTool(tool.name, tool.argsText, agentCalls) : null;
+  const activeAgentCall = Boolean(match && isActiveAgentCallStatus(match.turn.status));
+  if (tool.state !== 'running' && !activeAgentCall) return undefined;
+  if (tool.action === 'agent') {
+    const targetName = match
+      ? match.call.presetName
+        || (match.call.agent ? providerDisplayName(match.call.agent as ProviderKind, match.call.agent) : '')
+        || match.call.title
+        || ''
+      : agentCallingToolPreset(tool.argsText);
+    if (targetName) {
+      return t(match?.turn.status === 'waiting_permission' ? 'chat.waitingSubagentApproval' : 'chat.waitingSubagent', { name: targetName });
+    }
+  }
+  return runningActionLabel(tool) ?? t('chat.executing');
+}
+
 // Localized progressGroupLabel from @todex/protocol/mobileParity, naming the
 // running call and, once done, what the run did.
-function progressGroupLabel(
+export function progressGroupLabel(
   entries: readonly TimelineEntry[],
   active: boolean,
   pendingCount = 0,
@@ -724,23 +745,14 @@ function progressGroupLabel(
   // A subagent's step is not what the main agent is doing.
   if (latest?.subagentId) return t(ACTION_RUNNING_KEYS.agent);
   if (latest?.category === 'reasoning') return t('chat.thinking');
-  if (latest && isChatToolEntry(latest) && !latest.detailStub) {
-    const tool = toolCardPresentation(latest, true);
-    if (tool.action === 'agent') {
-      const match = agentCallForTool(tool.name, tool.argsText, agentCalls);
-      const targetName = match
-        ? match.call.presetName
-          || (match.call.agent ? providerDisplayName(match.call.agent as ProviderKind, match.call.agent) : '')
-          || match.call.title
-          || ''
-        : agentCallingToolPreset(tool.argsText);
-      if (targetName) {
-        return t(match?.turn.status === 'waiting_permission' ? 'chat.waitingSubagentApproval' : 'chat.waitingSubagent', { name: targetName });
-      }
-    }
-    return runningActionLabel(tool) ?? t('chat.executing');
+  // Show the newest step that is still running (including a tool that started
+  // an active child agent call); once every tool in the group has settled,
+  // fall back to generic working instead of labeling a finished command as running.
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    const running = runningToolGroupLabel(entries[index], agentCalls);
+    if (running) return running;
   }
-  if (latest?.category === 'tool' || latest?.category === 'approval') return t('chat.executing');
+  if (latest?.category === 'approval') return t('chat.executing');
   return t('chat.working');
 }
 
