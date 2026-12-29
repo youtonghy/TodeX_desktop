@@ -1243,8 +1243,11 @@ export const ChatTimelineItem = memo(function ChatTimelineItem({
       ? toolElapsed(lastEntry, true) : undefined;
     /** One step's content, on the group's guide or inside a subagent's row. */
     const renderStepBody = (entry: TimelineEntry): ReactNode => {
-      if (entry.providerNotice === 'auto_review') {
-        const label = t(AUTO_REVIEWS[entry.providerNoticeReviewStatus ?? 'approved'], { agent: agentName });
+      if (entry.providerNotice === 'auto_review'
+        || (entry.providerNotice === 'provider_warning' && entry.providerNoticeWarningKind === 'guardian')) {
+        const label = entry.providerNotice === 'auto_review'
+          ? t(AUTO_REVIEWS[entry.providerNoticeReviewStatus ?? 'approved'], { agent: agentName })
+          : t(PROVIDER_WARNINGS.guardian, { agent: agentName });
         const body = entry.subtitle || entry.providerNoticeDetail;
         return (
           <div className="flex min-w-0 flex-col gap-0.5 py-1" title={entry.providerNoticeDetail || undefined}>

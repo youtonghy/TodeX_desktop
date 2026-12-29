@@ -358,6 +358,10 @@ export const demoJournals: Journal[] = [
         provider: 'codex', providerMethod: 'auto_review', nativeMethod: 'item/autoApprovalReview/completed',
         metadata: { status: 'approved', reason: 'pnpm exec playwright test --project=webkit catalog', riskLevel: 'low', rationale: 'Runs the project\'s own tests; no writes outside the workspace.' },
       })
+      .event('provider.event', {
+        provider: 'codex', providerMethod: 'provider_warning', nativeMethod: 'guardianWarning',
+        metadata: { kind: 'guardian', reason: 'Automatic approval review approved (risk: low, authorization: high): Runs the project\'s own WebKit tests inside the workspace.' },
+      })
       .tool('shell', { command: ['pnpm', 'exec', 'playwright', 'test', '--project=webkit', 'catalog'] });
   }),
   journal('5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9', lumenWeb, 'pi', '为订单列表加分页', NOW - 2 * DAY, (j) => {
