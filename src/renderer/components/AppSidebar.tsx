@@ -317,7 +317,7 @@ export function AppSidebar(props: Props) {
                   ref={setWorkspaceArea}
                   className={cx('flex flex-col', multiBigWorkspaces ? 'gap-1' : 'gap-2.5')}
                   onPointerDownCapture={onTreePointerDownCapture}
-                  onClick={onTreeClick}
+                  onClickCapture={onTreeClick}
                 >
                   <WorkspaceHoverTooltip disabled={Boolean(draggingKey) || Boolean(contextMenu)} renderContent={workspaceTooltipContent}>
                     {rail ? (
