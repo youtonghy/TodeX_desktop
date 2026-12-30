@@ -12,6 +12,8 @@ import { platform } from '../../platform';
 import { readSequenceOf } from '@todex/protocol/readPositions';
 import { dropBackendRecords, ipcDaemonConflicts, isStandbyProfile, moveBackendRecords, ownerBackendId, sshPasswordDonors, strandedProfileHeirs, tagLegacyBackendRecords } from '../backendRouting';
 import { isIpcServerUrl } from '@todex/protocol/ipcServerUrl';
+import { parseWorkspaceTreeResponse, workspaceTreeEquals } from '@todex/protocol/workspaceTree';
+import { applyRemoteWorkspaceTree, getStoredWorkspaceTree, removeWorkspacesFromStoredTree, subscribeWorkspaceTreeChanges } from '../workspaceTreeStore';
 import { flagWorkspaceMissing, mergeWorkspaceDirectory } from '../workspaceDirectorySync';
 import { configureKanbanRouting, configureKanbanSync, syncKanbanTasksFromBackend } from '../kanbanTasks';
 import { copySshPasswords } from '../../lib/sshPasswordStore';
@@ -444,7 +446,8 @@ export function useSessionPersistence({ core }: UseSessionPersistenceDeps) {
     },
     [notifyRejectedWorkspaces],
   );
-  /** Push the workspaces of one backend to it. */
+  const workspaceTreeSupportRef = useRef(new Map<string, boolean>());
+  /** Push the workspaces (and persisted BigWorkspace tree when supported) of one backend to it. */
   const syncWorkspacesToBackend = useCallback(
     async (backendId: string, snapshot: WorkspaceRecord[] = stores.workspaces.get()) => {
       const profile = profileFor(backendId);
@@ -453,7 +456,11 @@ export function useSessionPersistence({ core }: UseSessionPersistenceDeps) {
       try {
         const scoped = snapshot.filter((workspace) =>
           !isNoneWorkspaceId(workspace.id) && workspace.backendConnectionId === backendId);
-        const body = JSON.stringify({ workspaces: prepareWorkspaceSyncPayload(scoped) });
+        const localTree = workspaceTreeSupportRef.current.get(backendId) ? getStoredWorkspaceTree() : null;
+        const body = JSON.stringify({
+          workspaces: prepareWorkspaceSyncPayload(scoped),
+          ...(localTree ? { workspaceTree: localTree } : {}),
+        });
         const response = await backendFetch(profile, {
           method: 'PUT',
           path: '/v2/workspaces',
@@ -465,6 +472,16 @@ export function useSessionPersistence({ core }: UseSessionPersistenceDeps) {
         if (etag) workspacesEtagRef.current.set(backendId, etag);
         const payload = await response.json().catch(() => null);
         applyWorkspaceSyncRejections(backendId, parseWorkspaceSyncRejected(payload));
+        const remoteTree = parseWorkspaceTreeResponse(payload);
+        if (remoteTree.supported) {
+          workspaceTreeSupportRef.current.set(backendId, true);
+          if (remoteTree.tree) {
+            const currentLocal = getStoredWorkspaceTree();
+            if (!currentLocal || remoteTree.tree.updatedAt > currentLocal.updatedAt) {
+              applyRemoteWorkspaceTree(remoteTree.tree);
+            }
+          }
+        }
         return true;
       } catch (error) {
         setLastError(error instanceof Error ? error.message : t('sess.workspaceSyncFailed'));
@@ -519,6 +536,7 @@ export function useSessionPersistence({ core }: UseSessionPersistenceDeps) {
       const syncBody = conditional.data;
       const remoteWorkspaces = parseWorkspaceSyncResponse(syncBody);
       const remoteRejections = parseWorkspaceSyncRejected(syncBody);
+      const backendDeleted = parseWorkspaceSyncDeleted(syncBody) ?? [];
       notifyRejectedWorkspaces(backendId, remoteRejections);
       const merge = mergeWorkspaceDirectory({
         backendId,
@@ -527,7 +545,7 @@ export function useSessionPersistence({ core }: UseSessionPersistenceDeps) {
         workspaces: stores.workspaces.get(),
         tombstones: stores.workspaceTombstones.get(),
         // Deleted on another device (TodeX_backend docs/API.md): drop the local copy instead of pushing it back.
-        backendDeleted: parseWorkspaceSyncDeleted(syncBody) ?? [],
+        backendDeleted,
       });
       // Deleted here while the backend still lists them: delete them again,
       // in case the first DELETE never reached it.
@@ -577,6 +595,31 @@ export function useSessionPersistence({ core }: UseSessionPersistenceDeps) {
       }
 
       link.workspaceReady = true;
+      // Reconcile the persisted BigWorkspace tree before deciding whether to push back.
+      const treeResponse = parseWorkspaceTreeResponse(syncBody);
+      workspaceTreeSupportRef.current.set(backendId, treeResponse.supported);
+      let shouldPushTree = false;
+      if (treeResponse.supported) {
+        const localTree = getStoredWorkspaceTree();
+        if (treeResponse.tree) {
+          if (!localTree || treeResponse.tree.updatedAt > localTree.updatedAt) {
+            applyRemoteWorkspaceTree(treeResponse.tree);
+          } else if (localTree.updatedAt > treeResponse.tree.updatedAt) {
+            shouldPushTree = true;
+          } else if (!workspaceTreeEquals(localTree.bigWorkspaces, treeResponse.tree.bigWorkspaces)) {
+            applyRemoteWorkspaceTree(treeResponse.tree);
+          }
+        } else if (localTree) {
+          shouldPushTree = true;
+        }
+      }
+      if (backendDeleted.length > 0) {
+        const survivingIds = new Set(nextWorkspaces.map((workspace) => workspace.id));
+        const deletedIds = backendDeleted.map((item) => item.id).filter((id) => !survivingIds.has(id));
+        if (deletedIds.length > 0 && removeWorkspacesFromStoredTree(deletedIds, { notifyLocalChange: false })) {
+          shouldPushTree = treeResponse.supported;
+        }
+      }
       // A disabled profile's daemon is listed by its enabled profile.
       if (listConversations && !profile.disabled) {
         try {
@@ -585,7 +628,7 @@ export function useSessionPersistence({ core }: UseSessionPersistenceDeps) {
           setLastError(error instanceof Error ? error.message : t('sess.conversationDirSyncFailed'));
         }
       }
-      if (!workspaceSyncPayloadEquals(keptRemoteWorkspaces, nextScopedWorkspaces)) {
+      if (shouldPushTree || !workspaceSyncPayloadEquals(keptRemoteWorkspaces, nextScopedWorkspaces)) {
         void syncWorkspacesToBackend(backendId, nextScopedWorkspaces);
       }
       return true;
@@ -661,6 +704,20 @@ export function useSessionPersistence({ core }: UseSessionPersistenceDeps) {
     }
     skipped.clear();
   }, [hydrated, scheduleJsonSave, scheduleWorkspaceBackendSave, workspaces]);
+  useEffect(() => {
+    if (!hydrated) {
+      return;
+    }
+    return subscribeWorkspaceTreeChanges(() => {
+      const snapshot = stores.workspaces.get();
+      for (const [backendId, link] of linksRef.current) {
+        if (!link.workspaceReady || !link.socket || !link.verified) continue;
+        if (!workspaceTreeSupportRef.current.get(backendId)) continue;
+        if (isStandbyProfile(backendConnectionsRef.current.find((profile) => profile.id === backendId))) continue;
+        scheduleWorkspaceBackendSave(backendId, snapshot);
+      }
+    });
+  }, [hydrated, scheduleWorkspaceBackendSave]);
   useEffect(() => {
     if (!hydrated) {
       return;

@@ -10,6 +10,7 @@ import type { CheckpointPreview, PermissionMode, ProviderKind, RollbackMode, Rol
 import { isSmartWorkModeProvider, smartPromptPhase, smartStages, smartWorkModeAvailable } from '../smartWorkMode';
 import { gitDiffUnsupported, readGitWorkingTreeDiff } from '../../lib/gitWorkspace';
 import { detachKanbanConversation } from '../kanbanTasks';
+import { removeWorkspacesFromStoredTree } from '../workspaceTreeStore';
 import { toast } from '../../components/ui/toast-store';
 import { conversationRollbackFrame } from '@todex/protocol/conversationCommands';
 import { ProtocolCommandError } from '../protocolCommands';
@@ -415,6 +416,8 @@ export function useConversationActions({ core, recovery, transport }: UseConvers
         }
       }
       setWorkspaces((current) => current.filter((workspace) => !scope.workspace(workspace)));
+      const sameIdElsewhere = workspaces.some((workspace) => workspace.id === workspaceId && !scope.workspace(workspace));
+      if (!sameIdElsewhere) removeWorkspacesFromStoredTree([workspaceId]);
       setConversations((current) => current.filter((conversation) => !removed.has(conversation.id)));
       // Entries of a kept conversation (another backend's) stay.
       stores.timeline.removeWhere((entry) => removed.has(entry.conversationId ?? '')

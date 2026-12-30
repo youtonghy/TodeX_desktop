@@ -60,6 +60,7 @@ const journals = new Map<string, Journal>(
     ...(new URLSearchParams(window.location.search).has('turn-outline') ? [fixtures.demoLongJournal()] : [])].map((journal) => [journal.manifest.id, { manifest: { ...journal.manifest }, events: [...journal.events] }]),
 );
 let workspaces = [...fixtures.demoWorkspaces];
+let workspaceTree: unknown = null;
 let kanbanTasks = [...fixtures.demoKanbanTasks];
 let demoUploadSeq = 0;
 let cleanupPolicy = { enabled: false, maxAgeDays: null as number | null, maxTotalBytes: null as number | null };
@@ -1194,7 +1195,7 @@ function route(request: SecureRequest): SecureResponse {
         });
       }
       case '/v2/workspaces':
-        return json({ workspaces });
+        return json({ workspaces, workspaceTree });
       case '/v2/conversations':
         // Agent Calling children are listed only on request, like the daemon.
         return json({ conversations: [...journals.values()].map((journal) => journal.manifest)
@@ -1318,7 +1319,8 @@ function route(request: SecureRequest): SecureResponse {
   }
   if (path === '/v2/workspaces' && method === 'PUT') {
     if (Array.isArray(body.workspaces)) workspaces = body.workspaces as typeof workspaces;
-    return json({ workspaces });
+    if (body.workspaceTree !== undefined) workspaceTree = body.workspaceTree;
+    return json({ workspaces, workspaceTree });
   }
   if (path === '/v2/kanban/tasks' && method === 'PUT') {
     if (Array.isArray(body.tasks)) kanbanTasks = body.tasks as typeof kanbanTasks;
