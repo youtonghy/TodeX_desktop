@@ -293,6 +293,7 @@ function initializeDebugLogging(): void {
   if (!DEBUG_BUILD) return;
   const userDataPath = app.getPath('userData');
   const configuredPath = readStore()[DEBUG_LOG_PATH_KEY];
+  const storeLoadedCleanly = storePersistence.state() === 'loaded' || storePersistence.state() === 'missing';
   const logPath = normalizeConfiguredLogPath(
     process.env.TODEX_DESKTOP_LOG_PATH?.trim() || configuredPath,
     userDataPath,
@@ -304,14 +305,12 @@ function initializeDebugLogging(): void {
     logPath,
     chromiumLogPath: chromiumLogPath(logPath),
   };
-  try {
-    const store = readStore();
-    if (store[DEBUG_LOG_PATH_KEY] !== logPath) {
-      store[DEBUG_LOG_PATH_KEY] = logPath;
-      writeStore(store);
+  if (storeLoadedCleanly) {
+    try {
+      setStoreKey(DEBUG_LOG_PATH_KEY, logPath);
+    } catch {
+      // The logger itself remains usable even when the store cannot be updated.
     }
-  } catch {
-    // The logger itself remains usable even when the store cannot be updated.
   }
   debugLogger = new DebugLogger(info);
   debugLogger.start();

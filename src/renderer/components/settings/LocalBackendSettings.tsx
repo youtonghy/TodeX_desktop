@@ -66,22 +66,33 @@ export function LocalBackendSettings({ session, deviceName }: { session: Managed
   const [error, setError] = useState('');
   const [log, setLog] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<LocalBackendPrefs>({});
+  const prefsHydratedRef = useRef(false);
   const sessionRef = useRef(session);
   sessionRef.current = session;
 
+  const loadPrefs = useCallback(() => {
+    void loadJson<LocalBackendPrefs>(LOCAL_BACKEND_PREFS_KEY, {}, { strict: true }).then((value) => {
+      prefsHydratedRef.current = true;
+      setPrefs(value && typeof value === 'object' ? value : {});
+    }).catch((cause: unknown) => {
+      console.warn('localBackendPrefs: initial read failed; persistence paused until recovery', cause);
+    });
+  }, []);
+
   const refresh = useCallback(async () => {
+    if (!prefsHydratedRef.current) loadPrefs();
     try {
       setDiscovery(await api.discover());
     } catch (cause) {
       setError(errorText(cause));
     }
-  }, [api]);
+  }, [api, loadPrefs]);
 
   useEffect(() => {
     void refresh();
-    void loadJson<LocalBackendPrefs>(LOCAL_BACKEND_PREFS_KEY, {}).then(setPrefs);
+    loadPrefs();
     return api.onProgress(({ received, total }) => setProgress({ received, total }));
-  }, [api, refresh]);
+  }, [api, loadPrefs, refresh]);
 
   const run = async (label: string, task: () => Promise<unknown>) => {
     setBusy(label);
@@ -130,7 +141,11 @@ export function LocalBackendSettings({ session, deviceName }: { session: Managed
   const updatePrefs = (patch: LocalBackendPrefs) => {
     const next = { ...prefs, ...patch };
     setPrefs(next);
-    void saveJson(LOCAL_BACKEND_PREFS_KEY, next);
+    if (prefsHydratedRef.current) {
+      void saveJson(LOCAL_BACKEND_PREFS_KEY, next).catch((cause: unknown) => {
+        console.warn('localBackendPrefs: save failed', cause);
+      });
+    }
   };
 
   if (!discovery) {

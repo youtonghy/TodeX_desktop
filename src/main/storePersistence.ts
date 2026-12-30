@@ -181,8 +181,11 @@ export function createJsonStorePersistence(options: JsonStorePersistenceOptions)
   const writeFileAtomic = options.io?.writeFileAtomic ?? defaultWriteFileAtomic;
 
   function enqueueWrite<T>(task: () => Promise<T>): Promise<T> {
+    const startImmediately = inFlightCount === 0;
     inFlightCount += 1;
-    const run = writeChain.then(task, task);
+    const run = startImmediately
+      ? (async () => await task())()
+      : writeChain.then(task, task);
     writeChain = run.then(
       () => { inFlightCount = Math.max(0, inFlightCount - 1); },
       () => { inFlightCount = Math.max(0, inFlightCount - 1); },
@@ -196,51 +199,26 @@ export function createJsonStorePersistence(options: JsonStorePersistenceOptions)
       writeTimer = null;
     }
     if (!dirty || !cache || (loadState !== 'loaded' && loadState !== 'missing')) return writeChain;
-    dirty = false;
-    const target = options.storePath();
-    const targetVersion = mutationVersion;
-    const snapshot = JSON.stringify(cache);
     return enqueueWrite(async () => {
+      if (writeTimer) {
+        clearTimeout(writeTimer);
+        writeTimer = null;
+      }
+      if (!dirty || !cache || (loadState !== 'loaded' && loadState !== 'missing')) return;
+      dirty = false;
+      const target = options.storePath();
+      const targetVersion = mutationVersion;
+      const snapshot = JSON.stringify(cache);
       try {
         await writeFileAtomic(target, snapshot);
         loadState = 'loaded';
         if (targetVersion > persistedVersion) persistedVersion = targetVersion;
+        if (mutationVersion > targetVersion) dirty = true;
       } catch (error) {
         dirty = true;
         options.logError?.('store.flush.error', { error });
       }
     });
-  }
-
-  /** Durable flush that propagates disk errors (used by `writeKeyNow`). */
-  async function flushStrict(): Promise<void> {
-    if (writeTimer) {
-      clearTimeout(writeTimer);
-      writeTimer = null;
-    }
-    if (!cache || (loadState !== 'loaded' && loadState !== 'missing')) {
-      throw unreadableError();
-    }
-    if (!dirty && persistedVersion >= mutationVersion) {
-      await writeChain;
-      if (persistedVersion >= mutationVersion && !dirty) return;
-    }
-    const target = options.storePath();
-    const targetVersion = mutationVersion;
-    const snapshot = JSON.stringify(cache);
-    dirty = false;
-    try {
-      await enqueueWrite(async () => {
-        await writeFileAtomic(target, snapshot);
-        loadState = 'loaded';
-        if (targetVersion > persistedVersion) persistedVersion = targetVersion;
-      });
-      if (mutationVersion === targetVersion) dirty = false;
-    } catch (error) {
-      dirty = true;
-      options.logError?.('store.flush.error', { error });
-      throw error;
-    }
   }
 
   function scheduleWrite(): void {
@@ -290,46 +268,74 @@ export function createJsonStorePersistence(options: JsonStorePersistenceOptions)
   }
 
   /** Sets (or removes with `undefined`) `key` and resolves only once the
-   * updated store file is durably on disk; rolls back `key` on failure. */
+   * updated store file is durably on disk; rolls back `key` on failure.
+   * Mutation, snapshotting, write, and rollback all execute inside the shared
+   * serial write queue so a concurrent caller never snapshots an uncommitted
+   * value that the previous write is about to roll back. */
   async function writeKeyNow(key: string, value: unknown): Promise<void> {
-    if (!tryLoad() || !cache) {
-      throw unreadableError();
-    }
-    const store = cache;
-    const had = Object.hasOwn(store, key);
-    const previous = store[key];
-    const unchanged = value === undefined ? !had : (had && sameJsonValue(previous, value));
-    if (unchanged) {
-      if (dirty || persistedVersion < mutationVersion || writeTimer !== null || inFlightCount > 0) {
-        await flushStrict();
+    return enqueueWrite(async () => {
+      if (!tryLoad() || !cache) {
+        throw unreadableError();
       }
-      return;
-    }
-    if (value === undefined) delete store[key];
-    else store[key] = value;
-    mutationVersion += 1;
-    const targetVersion = mutationVersion;
-    if (writeTimer) {
-      clearTimeout(writeTimer);
-      writeTimer = null;
-    }
-    const target = options.storePath();
-    const snapshot = JSON.stringify(store);
-    try {
-      await enqueueWrite(async () => {
+      if (writeTimer) {
+        clearTimeout(writeTimer);
+        writeTimer = null;
+      }
+      const store = cache;
+      const had = Object.hasOwn(store, key);
+      const previous = store[key];
+      const unchanged = value === undefined ? !had : (had && sameJsonValue(previous, value));
+      if (unchanged) {
+        if (!dirty && persistedVersion >= mutationVersion) return;
+        const target = options.storePath();
+        const targetVersion = mutationVersion;
+        const snapshot = JSON.stringify(store);
+        dirty = false;
+        try {
+          await writeFileAtomic(target, snapshot);
+          loadState = 'loaded';
+          if (targetVersion > persistedVersion) persistedVersion = targetVersion;
+          if (mutationVersion > targetVersion) dirty = true;
+        } catch (error) {
+          dirty = true;
+          options.logError?.('store.flush.error', { error });
+          throw error;
+        }
+        return;
+      }
+      const hadUnpersistedBefore = dirty || persistedVersion < mutationVersion;
+      if (value === undefined) delete store[key];
+      else store[key] = value;
+      mutationVersion += 1;
+      const targetVersion = mutationVersion;
+      dirty = false;
+      const target = options.storePath();
+      const snapshot = JSON.stringify(store);
+      try {
         await writeFileAtomic(target, snapshot);
         loadState = 'loaded';
         if (targetVersion > persistedVersion) persistedVersion = targetVersion;
-      });
-      // Only clear dirty if no newer mutation happened while this write was in flight.
-      if (mutationVersion === targetVersion) dirty = false;
-    } catch (error) {
-      if (had) store[key] = previous;
-      else delete store[key];
-      mutationVersion += 1;
-      scheduleWrite();
-      throw error;
-    }
+        if (mutationVersion > targetVersion) dirty = true;
+      } catch (error) {
+        // Restore only if no newer synchronous `setKey` overwrote this key while in flight.
+        const stillMatches = value === undefined
+          ? !Object.hasOwn(store, key)
+          : (Object.hasOwn(store, key) && sameJsonValue(store[key], value));
+        if (stillMatches) {
+          if (had) store[key] = previous;
+          else delete store[key];
+        }
+        if (hadUnpersistedBefore || mutationVersion > targetVersion) {
+          dirty = true;
+          scheduleWrite();
+        } else {
+          persistedVersion = Math.max(persistedVersion, targetVersion);
+          dirty = false;
+        }
+        options.logError?.('store.flush.error', { error });
+        throw error;
+      }
+    });
   }
 
   function hasPendingWork(): boolean {

@@ -298,3 +298,49 @@ test('STORE-09: writeKeyNow unchanged fast path propagates disk failure if prior
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('STORE-09: concurrent strict write B never snapshots or persists an uncommitted value from failing strict write A', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'todex-store-concurrent-rollback-'));
+  try {
+    const target = join(dir, 'store.json');
+    writeFileSync(target, JSON.stringify({ keep: 'ok' }), 'utf8');
+
+    let releaseA: (() => void) | null = null;
+    const gateA = new Promise<void>((resolve) => { releaseA = resolve; });
+    const writtenSnapshots: string[] = [];
+
+    const store = createJsonStorePersistence({
+      storePath: () => target,
+      mainOwnedKeys: new Set(),
+      appIdentity: 'test',
+      debounceMs: 500,
+      io: {
+        writeFileAtomic: async (path, contents) => {
+          writtenSnapshots.push(contents);
+          if (contents.includes('"secret":"bad"')) {
+            await gateA;
+            throw new Error('simulated A failure');
+          }
+          writeFileSync(path, contents, 'utf8');
+        },
+      },
+    });
+
+    // Strict write A mutates `secret` and blocks in writeFileAtomic before failing.
+    const writeA = store.writeKeyNow('secret', 'bad');
+    // Concurrently, B calls writeKeyNow with unchanged `keep: 'ok'` AND C writes `other: 'good'`.
+    const writeB = store.writeKeyNow('keep', 'ok');
+    const writeC = store.writeKeyNow('other', 'good');
+
+    releaseA?.();
+    await assert.rejects(() => writeA, /simulated A failure/);
+    await writeB;
+    await writeC;
+
+    // Neither B nor C may ever snapshot or write A's rolled-back `secret: "bad"` to disk.
+    assert.deepEqual(JSON.parse(readFileSync(target, 'utf8')), { keep: 'ok', other: 'good' });
+    assert.equal(writtenSnapshots.filter((s) => s.includes('"secret":"bad"')).length, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
