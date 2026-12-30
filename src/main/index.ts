@@ -287,7 +287,7 @@ const storePersistence = createJsonStorePersistence({
   logError: (event, data) => debugLog('error', event, data),
 });
 const assertRendererStoreKey: (key: unknown) => asserts key is string = storePersistence.assertRendererStoreKey;
-const { read: readStore, write: writeStore, writeKeyNow: writeStoreKeyNow } = storePersistence;
+const { read: readStore, write: writeStore, setKey: setStoreKey, writeKeyNow: writeStoreKeyNow } = storePersistence;
 
 function initializeDebugLogging(): void {
   if (!DEBUG_BUILD) return;
@@ -329,6 +329,7 @@ function initializeDebugLogging(): void {
   process.on('unhandledRejection', (reason) => debugLog('error', 'process.unhandledRejection', { reason }));
   process.on('uncaughtException', (error) => {
     debugLog('fatal', 'process.uncaughtException', { error });
+    debugLogger?.flushSync();
     setImmediate(() => process.exit(1));
   });
   app.commandLine.appendSwitch('enable-logging', 'file');
@@ -728,6 +729,9 @@ const quitCoordinator = createQuitCoordinator({
     if (storePersistence.hasPendingWork()) {
       tasks.push(storePersistence.drain().catch((error) => debugLog('error', 'store.drain.failed', { error })));
     }
+    if (debugLogger) {
+      tasks.push(debugLogger.flush().catch(() => undefined));
+    }
     if (localBackend && stopLocalBackendOnQuit()) {
       tasks.push(localBackend.stopForQuit().catch((error) => debugLog('error', 'localBackend.stopForQuit.failed', { error })));
     }
@@ -825,13 +829,7 @@ app.whenReady().then(() => {
 
   handleIpc('store:set', (_event, key: unknown, value: unknown) => {
     assertRendererStoreKey(key);
-    const next = readStore();
-    if (value === undefined) {
-      delete next[key];
-    } else {
-      next[key] = value;
-    }
-    writeStore(next);
+    setStoreKey(key, value);
   });
 
   // Secrets (history device keys) are sealed by the OS keychain and kept in the

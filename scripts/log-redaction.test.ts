@@ -35,3 +35,32 @@ test('main-process logs drop URL query values, tokens, signatures and verificati
   assert.equal(redactForLog('token=abc; signature: xyz'), 'token=[REDACTED]; signature: [REDACTED]');
   assert.equal(redactForLog('plain message with 3 tokens'), 'plain message with 3 tokens');
 });
+
+test('STORE-10: DebugLogger redacts once, batches async writes, and flushes cleanly', async () => {
+  const { mkdtempSync, readFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { DebugLogger } = await import('../src/main/debugLogger.ts');
+  const dir = mkdtempSync(join(tmpdir(), 'todex-debug-log-'));
+  try {
+    const logPath = join(dir, 'debug.log');
+    const logger = new DebugLogger({
+      enabled: true,
+      buildVersion: 'DEV0.0.0',
+      configPath: join(dir, 'store.json'),
+      logPath,
+      chromiumLogPath: '',
+    });
+    logger.start();
+    logger.write('info', 'ipc.call', { authToken: 'secret-1', url: 'https://host/ws?auth_sig=xyz&ok=1' });
+    logger.write('debug', 'ipc.done', { ok: true });
+    await logger.flush();
+    const lines = readFileSync(logPath, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+    assert.equal(lines.length, 3);
+    assert.equal(lines[1].data.authToken, '[REDACTED]');
+    assert.equal(lines[1].data.url, 'https://host/ws?auth_sig=[redacted]&ok=[redacted]');
+    assert.equal(lines[2].event, 'ipc.done');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

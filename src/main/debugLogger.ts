@@ -1,4 +1,5 @@
 import { appendFileSync, existsSync, mkdirSync, renameSync, statSync } from 'node:fs';
+import { appendFile, mkdir, rename } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 
 export const DEBUG_BUILD_VERSION = 'DEV0.0.0';
@@ -13,6 +14,8 @@ const MAX_RECORD_BYTES = 8 * 1024;
 const TRUNCATED_PREVIEW_BYTES = 1024;
 const MAX_STRING_LENGTH = 16 * 1024;
 const MAX_OBJECT_KEYS = 100;
+const MAX_QUEUED_LINES = 4096;
+const MAX_QUEUED_BYTES = 4 * 1024 * 1024;
 const SENSITIVE_KEY = /(authorization|access[_-]?token|refresh[_-]?token|api[_-]?key|password|passwd|secret|private[_-]?key|cookie|set-cookie|signature|verification[_-]?code|pairing[_-]?code)/i;
 /** Keys ending in a `token` or `sig` word (`token`, `authToken`, `auth_sig`),
  * but not counters such as `inputTokens` or words such as `signal`. */
@@ -104,9 +107,9 @@ export function redactForLog(value: unknown, depth = 0, seen = new WeakSet<objec
   return output;
 }
 
-function serialize(value: unknown): string {
+function serializeRedacted(value: unknown): string {
   try {
-    return JSON.stringify(redactForLog(value)) ?? 'null';
+    return JSON.stringify(value) ?? 'null';
   } catch {
     return '[unserializable]';
   }
@@ -122,6 +125,12 @@ export class DebugLogger {
   readonly info: DebugLogInfo;
   private sequence = 0;
   private bytesWritten = 0;
+  private dirReady = false;
+  private pendingLines: string[] = [];
+  private pendingBytes = 0;
+  private droppedCount = 0;
+  private flushScheduled = false;
+  private flushChain: Promise<void> = Promise.resolve();
 
   constructor(info: DebugLogInfo) {
     this.info = info;
@@ -131,6 +140,7 @@ export class DebugLogger {
     if (!this.info.enabled) return;
     try {
       mkdirSync(dirname(this.info.logPath), { recursive: true });
+      this.dirReady = true;
       rotateLogFile(this.info.logPath, MAX_LOG_FILE_BYTES);
       // Before any child process opens it: the switches are added after start().
       if (this.info.chromiumLogPath) rotateLogFile(this.info.chromiumLogPath, MAX_CHROMIUM_LOG_FILE_BYTES);
@@ -141,48 +151,134 @@ export class DebugLogger {
     }
   }
 
-  write(level: DebugLogLevel, event: string, data?: unknown): void {
-    if (!this.info.enabled) return;
+  private formatLine(level: DebugLogLevel, event: string, data?: unknown): string {
     const record = {
       timestamp: new Date().toISOString(),
       sequence: ++this.sequence,
       pid: process.pid,
       level,
-      event,
+      event: redactString(event),
       ...(data === undefined ? {} : { data: redactForLog(data) }),
     };
+    let line = serializeRedacted(record);
+    if (line.length > MAX_RECORD_BYTES) {
+      // Large payloads (IPC arguments, websocket frames) must not be
+      // mirrored verbatim: a busy session writes them faster than the disk
+      // budget allows. Keep a short preview instead.
+      line = serializeRedacted({
+        ...record,
+        data: `[truncated ${line.length} chars] ${line.slice(0, TRUNCATED_PREVIEW_BYTES)}…`,
+      });
+    }
+    return `${line}\n`;
+  }
+
+  write(level: DebugLogLevel, event: string, data?: unknown): void {
+    if (!this.info.enabled) return;
+    const entry = this.formatLine(level, event, data);
+    const entryBytes = Buffer.byteLength(entry);
+    if (this.pendingLines.length >= MAX_QUEUED_LINES || this.pendingBytes + entryBytes > MAX_QUEUED_BYTES) {
+      this.droppedCount += 1;
+      return;
+    }
+    this.pendingLines.push(entry);
+    this.pendingBytes += entryBytes;
+    this.scheduleFlush();
+  }
+
+  /** Flushes all queued log lines asynchronously (used on clean shutdown and tests). */
+  async flush(): Promise<void> {
+    if (!this.info.enabled) return;
+    this.drainToChain();
+    await this.flushChain;
+  }
+
+  /** Synchronous last-resort flush before `process.exit` on fatal crashes. */
+  flushSync(): void {
+    if (!this.info.enabled) return;
+    const batch = this.takeBatch();
+    if (!batch) return;
     try {
-      mkdirSync(dirname(this.info.logPath), { recursive: true });
-      let line = serialize(record);
-      if (line.length > MAX_RECORD_BYTES) {
-        // Large payloads (IPC arguments, websocket frames) must not be
-        // mirrored verbatim: a busy session writes them faster than the disk
-        // budget allows. Keep a short preview instead.
-        line = serialize({
-          ...record,
-          data: `[truncated ${line.length} chars] ${line.slice(0, TRUNCATED_PREVIEW_BYTES)}…`,
-        });
+      if (!this.dirReady) {
+        mkdirSync(dirname(this.info.logPath), { recursive: true });
+        this.dirReady = true;
       }
-      appendFileSync(this.info.logPath, `${line}\n`, 'utf8');
-      this.bytesWritten += Buffer.byteLength(line) + 1;
+      appendFileSync(this.info.logPath, batch.chunk, 'utf8');
+      this.bytesWritten += batch.bytes;
       if (this.bytesWritten > MAX_LOG_FILE_BYTES) {
-        this.rotate();
+        try {
+          renameSync(this.info.logPath, `${this.info.logPath}.previous`);
+        } catch {
+          // Next append recreates the file.
+        }
+        this.bytesWritten = 0;
       }
     } catch {
       // Do not recurse through console logging when the log file is unavailable.
     }
   }
 
-  private rotate(): void {
+  private scheduleFlush(): void {
+    if (this.flushScheduled) return;
+    this.flushScheduled = true;
+    setImmediate(() => {
+      this.flushScheduled = false;
+      this.drainToChain();
+    });
+  }
+
+  private takeBatch(): { chunk: string; bytes: number } | null {
+    if (this.pendingLines.length === 0 && this.droppedCount === 0) return null;
+    const lines = this.pendingLines;
+    let bytes = this.pendingBytes;
+    this.pendingLines = [];
+    this.pendingBytes = 0;
+    if (this.droppedCount > 0) {
+      const notice = this.formatLine('warn', 'debug.logger.dropped', { dropped: this.droppedCount });
+      this.droppedCount = 0;
+      lines.push(notice);
+      bytes += Buffer.byteLength(notice);
+    }
+    return { chunk: lines.join(''), bytes };
+  }
+
+  private drainToChain(): void {
+    const batch = this.takeBatch();
+    if (!batch) return;
+    this.flushChain = this.flushChain.then(async () => {
+      try {
+        if (!this.dirReady) {
+          await mkdir(dirname(this.info.logPath), { recursive: true });
+          this.dirReady = true;
+        }
+        await appendFile(this.info.logPath, batch.chunk, 'utf8');
+        this.bytesWritten += batch.bytes;
+        if (this.bytesWritten > MAX_LOG_FILE_BYTES) {
+          await this.rotateAsync();
+        }
+      } catch {
+        this.dirReady = false;
+        // Do not recurse through console logging when the log file is unavailable.
+      }
+    });
+  }
+
+  private async rotateAsync(): Promise<void> {
     // Rotation previously only ran at start(), so a single long session could
     // grow the file without bound. Rotate as soon as the cap is crossed.
     try {
-      renameSync(this.info.logPath, `${this.info.logPath}.previous`);
+      await rename(this.info.logPath, `${this.info.logPath}.previous`);
     } catch {
       // If the file vanished between writes the next append recreates it.
     }
     this.bytesWritten = 0;
-    this.write('info', 'debug.logger.rotated', { maxBytes: MAX_LOG_FILE_BYTES });
+    const notice = this.formatLine('info', 'debug.logger.rotated', { maxBytes: MAX_LOG_FILE_BYTES });
+    try {
+      await appendFile(this.info.logPath, notice, 'utf8');
+      this.bytesWritten += Buffer.byteLength(notice);
+    } catch {
+      // Best effort.
+    }
   }
 }
 

@@ -77,3 +77,150 @@ test('quarantines corrupt store files and recovers with an empty store', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('STORE-01: transient non-ENOENT read error never overwrites original file and recovers once readable', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'todex-store-transient-'));
+  try {
+    const target = join(dir, 'store.json');
+    const original = { a: 1, b: 'keep', nested: { ok: true } };
+    writeFileSync(target, JSON.stringify(original), 'utf8');
+
+    let failReads = true;
+    const errors: string[] = [];
+    const store = createJsonStorePersistence({
+      storePath: () => target,
+      mainOwnedKeys: new Set(),
+      appIdentity: 'test',
+      debounceMs: 10,
+      logError: (event) => errors.push(event),
+      io: {
+        readFileSync: ((path, encoding) => {
+          if (failReads) {
+            const err = new Error('transient EIO') as NodeJS.ErrnoException;
+            err.code = 'EIO';
+            throw err;
+          }
+          return readFileSync(path, encoding as BufferEncoding);
+        }) as typeof readFileSync,
+      },
+    });
+
+    // First read fails transiently: fallback is empty, state is read_failed.
+    const fallback = store.read();
+    assert.equal(store.state(), 'read_failed');
+    assert.deepEqual({ ...fallback }, {});
+
+    // Writes while unreadable must be blocked and must not overwrite disk.
+    fallback.theme = 'dark';
+    store.write(fallback);
+    assert.equal(store.setKey('theme', 'dark'), false);
+    await assert.rejects(() => store.writeKeyNow('secure:k', 'v'));
+    await store.drain();
+    assert.deepEqual(JSON.parse(readFileSync(target, 'utf8')), original);
+    assert.ok(errors.includes('store.write.blocked'));
+
+    // Once reading recovers, original fields are loaded; stale fallback writes
+    // are still refused, while new key updates preserve all original fields.
+    failReads = false;
+    assert.deepEqual({ ...store.read() }, original);
+    assert.equal(store.state(), 'loaded');
+    store.write(fallback); // detached fallback must not clobber loaded cache
+    assert.equal(store.setKey('theme', 'dark'), true);
+    await store.drain();
+    assert.deepEqual(JSON.parse(readFileSync(target, 'utf8')), { ...original, theme: 'dark' });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('STORE-01: failed quarantine of corrupt store blocks overwriting original file', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'todex-store-quarantine-fail-'));
+  try {
+    const target = join(dir, 'store.json');
+    writeFileSync(target, '{corrupt', 'utf8');
+    const store = createJsonStorePersistence({
+      storePath: () => target,
+      mainOwnedKeys: new Set(),
+      appIdentity: 'test',
+      debounceMs: 10,
+      io: {
+        renameSync: () => {
+          const err = new Error('EPERM') as NodeJS.ErrnoException;
+          err.code = 'EPERM';
+          throw err;
+        },
+      },
+    });
+
+    assert.deepEqual({ ...store.read() }, {});
+    assert.equal(store.state(), 'corrupt_unquarantined');
+    assert.equal(store.setKey('a', 1), false);
+    await assert.rejects(() => store.writeKeyNow('a', 1));
+    await store.drain();
+    assert.equal(readFileSync(target, 'utf8'), '{corrupt');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('STORE-09: setKey and writeKeyNow skip unchanged values and track concurrent mutations without double stringify', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'todex-store-version-'));
+  try {
+    const target = join(dir, 'store.json');
+    let writeCount = 0;
+
+    const store = createJsonStorePersistence({
+      storePath: () => target,
+      mainOwnedKeys: new Set(),
+      appIdentity: 'test',
+      debounceMs: 50,
+      io: {
+        writeFileAtomic: async (path, contents) => {
+          writeCount += 1;
+          writeFileSync(path, contents, 'utf8');
+        },
+      },
+    });
+
+    assert.equal(store.setKey('sel', { workspaceId: 'w1', conversationId: 'c1' }), true);
+    await store.drain();
+    assert.equal(writeCount, 1);
+
+    // Identical structural value skips scheduling any write.
+    assert.equal(store.setKey('sel', { workspaceId: 'w1', conversationId: 'c1' }), true);
+    assert.equal(store.hasPendingWork(), false);
+    await store.writeKeyNow('sel', { workspaceId: 'w1', conversationId: 'c1' });
+    assert.equal(writeCount, 1);
+
+    // Concurrent mutation while writeKeyNow is in flight keeps dirty=true so drain flushes it.
+    let release2: (() => void) | null = null;
+    const gate2 = new Promise<void>((resolve) => { release2 = resolve; });
+    const store2 = createJsonStorePersistence({
+      storePath: () => target,
+      mainOwnedKeys: new Set(),
+      appIdentity: 'test',
+      debounceMs: 500,
+      io: {
+        writeFileAtomic: async (path, contents) => {
+          if (contents.includes('"k1":"v1"') && !contents.includes('"k2":"v2"')) {
+            await gate2;
+          }
+          writeFileSync(path, contents, 'utf8');
+        },
+      },
+    });
+    const inFlight = store2.writeKeyNow('k1', 'v1');
+    store2.setKey('k2', 'v2');
+    release2?.();
+    await inFlight;
+    assert.equal(store2.hasPendingWork(), true);
+    await store2.drain();
+    assert.deepEqual(JSON.parse(readFileSync(target, 'utf8')), {
+      sel: { workspaceId: 'w1', conversationId: 'c1' },
+      k1: 'v1',
+      k2: 'v2',
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
