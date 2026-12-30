@@ -264,6 +264,13 @@ export function useSessionCore(openPanel: OpenPanelFn) {
         // Best effort: the next mark sends the position again.
         onError: (error) => console.warn('conversation.read failed', error instanceof Error ? error.message : error),
       });
+      // Seed server-confirmed read positions already received in manifests so
+      // removing the optimistic UI gate in `reportConversationRead` does not
+      // trigger redundant initial marks while still retrying failed sends.
+      const manifests = v2ConversationsByBackendRef.current[backendId];
+      if (manifests) {
+        for (const manifest of manifests) reporter.learn(manifest.id, readSequenceOf(manifest.readSequence));
+      }
       readReportersRef.current.set(backendId, reporter);
     }
     return reporter;
@@ -488,6 +495,8 @@ export function useSessionCore(openPanel: OpenPanelFn) {
   const [v2ProvidersByBackend, setV2ProvidersByBackend] = useState<Record<string, ProviderDescriptor[]>>({});
   // Conversation manifests as each backend last listed them.
   const [v2ConversationsByBackend, setV2ConversationsByBackend] = useState<Record<string, ConversationManifest[]>>({});
+  const v2ConversationsByBackendRef = useRef(v2ConversationsByBackend);
+  v2ConversationsByBackendRef.current = v2ConversationsByBackend;
   const v2Conversations = useMemo(() => Object.values(v2ConversationsByBackend).flat(), [v2ConversationsByBackend]);
   // Agent Calling children as each backend last listed them. They stay out
   // of `conversations` (and of everything that lists those); the sidebar
@@ -535,6 +544,9 @@ export function useSessionCore(openPanel: OpenPanelFn) {
   const setBackendManifests = useCallback((backendId: string, manifests: ConversationManifest[]) => {
     const reporter = readReportersRef.current.get(backendId);
     if (reporter) for (const manifest of manifests) reporter.learn(manifest.id, readSequenceOf(manifest.readSequence));
+    v2ConversationsByBackendRef.current = v2ConversationsByBackendRef.current[backendId] === manifests
+      ? v2ConversationsByBackendRef.current
+      : { ...v2ConversationsByBackendRef.current, [backendId]: manifests };
     setV2ConversationsByBackend((current) => (current[backendId] === manifests ? current : { ...current, [backendId]: manifests }));
   }, []);
   /** A complete conversation list of a backend: cached history of the
@@ -778,6 +790,7 @@ export function useSessionCore(openPanel: OpenPanelFn) {
   const manifestEpochsRef = useRef(new ManifestEpochs());
   const conversationListEtagRef = useRef(new Map<string, string>());
   const conversationListInFlightRef = useRef(new Map<string, Promise<void>>());
+  const conversationListRefreshVersionRef = useRef(new Map<string, number>());
   const conversationListUpdateTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const workspacesEtagRef = useRef(new Map<string, string>());
   const manifestEpoch = (backendId: string) => manifestEpochsRef.current.current(backendId);
@@ -786,7 +799,9 @@ export function useSessionCore(openPanel: OpenPanelFn) {
     return manifestEpochsRef.current.bump(backendId);
   };
   /** Conditional `/v2/conversations` refresh with `If-None-Match` and in-flight
-   * deduplication; `304 Not Modified` skips re-parsing and preserves references. */
+   * deduplication; `304 Not Modified` skips re-parsing and preserves references.
+   * Notifications arriving while a request is in flight bump the per-backend
+   * refresh version so one trailing conditional refresh runs after it settles. */
   const refreshConversationList = useCallback((
     backendId: string,
     options: { force?: boolean; providers?: ProviderDescriptor[]; throwOnError?: boolean } = {},
@@ -798,6 +813,7 @@ export function useSessionCore(openPanel: OpenPanelFn) {
       if (running) return running;
     }
     const epoch = manifestEpoch(backendId);
+    const startedVersion = conversationListRefreshVersionRef.current.get(backendId) ?? 0;
     const ifNoneMatch = options.force ? undefined : conversationListEtagRef.current.get(backendId);
     const run = backendApi(profile)
       .listConversationsConditional({ includeChildren: true, ifNoneMatch })
@@ -826,12 +842,23 @@ export function useSessionCore(openPanel: OpenPanelFn) {
       .finally(() => {
         if (conversationListInFlightRef.current.get(backendId) === run) {
           conversationListInFlightRef.current.delete(backendId);
+          // A `conversation.list.updated` notification fired while this
+          // request was in flight and its debounce timer already elapsed
+          // (coalescing into `run`). Run one trailing check now.
+          const latestVersion = conversationListRefreshVersionRef.current.get(backendId) ?? 0;
+          if (latestVersion > startedVersion && !conversationListUpdateTimersRef.current.has(backendId)) {
+            void refreshConversationList(backendId);
+          }
         }
       });
     conversationListInFlightRef.current.set(backendId, run);
     return run;
   }, [setBackendManifests, takeAgentCallChildren]);
   const scheduleConversationListRefresh = useCallback((backendId: string, delayMs = CONVERSATION_LIST_UPDATE_DEBOUNCE_MS) => {
+    conversationListRefreshVersionRef.current.set(
+      backendId,
+      (conversationListRefreshVersionRef.current.get(backendId) ?? 0) + 1,
+    );
     const existing = conversationListUpdateTimersRef.current.get(backendId);
     if (existing) clearTimeout(existing);
     const timer = setTimeout(() => {

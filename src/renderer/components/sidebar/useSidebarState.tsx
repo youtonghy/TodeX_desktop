@@ -343,7 +343,7 @@ export function useSidebarState(props: Props) {
     }
     return map;
   }, sameInfo);
-  const searchTimeline = useTimelineSelector(session.stores, (timeline) => (query ? timeline : NO_ROWS), Object.is);
+  const searchTimeline = useTimelineSelector(session.stores, (timeline) => (query ? timeline : NO_ROWS), Object.is, Boolean(query));
   const followUpsById = useRuntimeSelector(session.stores, (runtimes) => {
     const map: Record<string, ConversationRuntime['followUps']> = {};
     for (const [id, runtime] of Object.entries(runtimes)) if (runtime.followUps) map[id] = runtime.followUps;

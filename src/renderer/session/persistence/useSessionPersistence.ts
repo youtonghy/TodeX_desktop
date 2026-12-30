@@ -735,8 +735,24 @@ export function useSessionPersistence({ core }: UseSessionPersistenceDeps) {
     if (!hydrated) {
       return;
     }
+    let cachedConversations: ConversationRecord[] | null = null;
+    let cachedLocalIds = new Set<string>();
+    const localConversationIdsFor = () => {
+      const current = stores.conversations.get();
+      if (current !== cachedConversations) {
+        cachedConversations = current;
+        cachedLocalIds = new Set();
+        for (let i = 0; i < current.length; i++) {
+          const item = current[i];
+          if (!isV2Conversation(item) && !isPrivateConversation(item)) {
+            cachedLocalIds.add(item.id);
+          }
+        }
+      }
+      return cachedLocalIds;
+    };
     const persist = (meta?: { conversationId?: string }) => {
-      const localConversationIds = new Set(stores.conversations.get().filter((item) => !isV2Conversation(item) && !isPrivateConversation(item)).map((item) => item.id));
+      const localConversationIds = localConversationIdsFor();
       if (meta?.conversationId && !localConversationIds.has(meta.conversationId)) return;
       const local = stores.timeline.getLocalPersistable(localConversationIds, MAX_TIMELINE_ITEMS);
       const previous = persistedTimelineRef.current;

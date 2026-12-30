@@ -470,9 +470,20 @@ export function mergeManifestConversations(
   // and workspaces owned by another backend are out of scope. Untagged
   // records predate backend profiles and belong to the active backend.
   const inScope = (id: string | null | undefined) => !id || id === backendConnectionId;
-  const scopedWorkspaces = workspaces.filter((workspace) => inScope(workspace.backendConnectionId));
+  const workspaceById = new Map<string, WorkspaceRecord>();
+  const scopedWorkspaceById = new Map<string, WorkspaceRecord>();
+  const scopedWorkspaceByPath = new Map<string, WorkspaceRecord>();
+  let noneWorkspace: WorkspaceRecord | undefined;
+  for (let i = 0; i < workspaces.length; i++) {
+    const workspace = workspaces[i];
+    if (!workspaceById.has(workspace.id)) workspaceById.set(workspace.id, workspace);
+    if (!inScope(workspace.backendConnectionId)) continue;
+    if (!noneWorkspace && isNoneWorkspaceId(workspace.id)) noneWorkspace = workspace;
+    if (!scopedWorkspaceById.has(workspace.id)) scopedWorkspaceById.set(workspace.id, workspace);
+    if (!scopedWorkspaceByPath.has(workspace.path)) scopedWorkspaceByPath.set(workspace.path, workspace);
+  }
   const conversationInScope = (item: ConversationRecord) => inScope(
-    item.backendConnectionId ?? workspaces.find((workspace) => workspace.id === item.workspaceId)?.backendConnectionId,
+    item.backendConnectionId ?? workspaceById.get(item.workspaceId)?.backendConnectionId,
   );
   const manifestIds = new Set(manifests.map((manifest) => manifest.id));
   let changed = false;
@@ -488,15 +499,22 @@ export function mergeManifestConversations(
   if (next.length !== current.length) {
     changed = true;
   }
+  // Preserves first-match semantics of `next.findIndex(item => item.v2ConversationId === id || item.id === id)`.
+  const indexById = new Map<string, number>();
+  for (let i = 0; i < next.length; i++) {
+    const item = next[i];
+    if (item.v2ConversationId && !indexById.has(item.v2ConversationId)) indexById.set(item.v2ConversationId, i);
+    if (!indexById.has(item.id)) indexById.set(item.id, i);
+  }
   for (const manifest of manifests) {
     const workspace = manifest.scratchWorkspace
-      ? scopedWorkspaces.find((item) => isNoneWorkspaceId(item.id))
-      : (manifest.workspaceId ? scopedWorkspaces.find((item) => item.id === manifest.workspaceId) : undefined)
-        ?? scopedWorkspaces.find((item) => item.path === manifest.workspace);
+      ? noneWorkspace
+      : (manifest.workspaceId ? scopedWorkspaceById.get(manifest.workspaceId) : undefined)
+        ?? scopedWorkspaceByPath.get(manifest.workspace);
     if (!workspace) {
       continue;
     }
-    const existingIndex = next.findIndex((item) => item.v2ConversationId === manifest.id || item.id === manifest.id);
+    const existingIndex = indexById.get(manifest.id) ?? -1;
     if (existingIndex >= 0) {
       const existing = next[existingIndex];
       // Another backend's conversation (it listed the same id first) is
@@ -559,7 +577,12 @@ export function mergeManifestConversations(
       // Every listed conversation carries its backend: the None workspace
       // spans backends, and two backends' workspaces at the same path share
       // an id, so the workspace alone cannot tell whose it is.
-      next.unshift({ ...record, backendConnectionId });
+      const inserted = { ...record, backendConnectionId };
+      const insertedIndex = next.push(inserted) - 1;
+      if (inserted.v2ConversationId && !indexById.has(inserted.v2ConversationId)) {
+        indexById.set(inserted.v2ConversationId, insertedIndex);
+      }
+      if (!indexById.has(inserted.id)) indexById.set(inserted.id, insertedIndex);
       changed = true;
     }
   }

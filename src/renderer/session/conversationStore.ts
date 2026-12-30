@@ -58,7 +58,9 @@ export function createConversationStores(): ConversationStores {
 const projections = new WeakMap<TimelineEntry, Projection>();
 const visibleCache = new WeakMap<ConversationStores, { timeline: TimelineEntry[]; records: SentAttachmentRecord[]; visible: TimelineEntry[] }>();
 const attachmentsByConvCache = new WeakMap<SentAttachmentRecord[], Map<string, SentAttachmentRecord[]>>();
-const convVisibleCache = new WeakMap<ConversationStores, Map<string, { raw: TimelineEntry[]; records: SentAttachmentRecord[]; visible: TimelineEntry[] }>>();
+// Keyed by the immutable raw partition array so evicted conversations release
+// their projected timelines automatically when the partition is dropped.
+const convVisibleCache = new WeakMap<TimelineEntry[], { records: SentAttachmentRecord[]; visible: TimelineEntry[] }>();
 
 function attachmentsForConversation(records: SentAttachmentRecord[], conversationId: string): SentAttachmentRecord[] {
   if (!conversationId || records.length === 0) return EMPTY_ATTACHMENTS;
@@ -96,17 +98,11 @@ export function visibleConversationTimeline(stores: ConversationStores, conversa
   const raw = stores.timeline.forConversation(conversationId);
   if (raw.length === 0) return EMPTY_TIMELINE;
   const convRecords = attachmentsForConversation(stores.sentAttachments.get(), conversationId);
-  let storeMap = convVisibleCache.get(stores);
-  if (!storeMap) {
-    storeMap = new Map();
-    convVisibleCache.set(stores, storeMap);
-  }
-  const cached = storeMap.get(conversationId);
-  if (cached && cached.raw === raw && cached.records === convRecords) return cached.visible;
-  const visible = convRecords.length === 0
-    ? raw
-    : raw.map((entry) => projectRow(entry, convRecords));
-  storeMap.set(conversationId, { raw, records: convRecords, visible });
+  if (convRecords.length === 0) return raw;
+  const cached = convVisibleCache.get(raw);
+  if (cached && cached.records === convRecords) return cached.visible;
+  const visible = raw.map((entry) => projectRow(entry, convRecords));
+  convVisibleCache.set(raw, { records: convRecords, visible });
   return visible;
 }
 
@@ -139,21 +135,78 @@ function sameAttachmentList(left: readonly SentAttachmentRecord[], right: readon
 }
 
 /** Re-renders when the selected slice of the visible timeline changes; a
- * receipts change re-renders too, and the slice is then taken again. */
-function useVisibleSource<Slice>(stores: ConversationStores, select: (visible: TimelineEntry[]) => Slice, isEqual?: (left: Slice, right: Slice) => boolean): Slice {
-  useStoreSelector(stores.sentAttachments, (records) => records);
-  return useStoreSelector(stores.timeline, () => select(visibleTimeline(stores)), isEqual);
+ * receipts change re-renders too, and the slice is then taken again. When
+ * `enabled` is false, neither store is subscribed nor materialized. */
+function useVisibleSource<Slice>(
+  stores: ConversationStores,
+  select: (visible: TimelineEntry[]) => Slice,
+  isEqual?: (left: Slice, right: Slice) => boolean,
+  enabled = true,
+): Slice {
+  const selectRef = useRef(select);
+  selectRef.current = select;
+  const cacheRef = useRef<{
+    enabled: boolean;
+    timeline: TimelineEntry[] | null;
+    records: SentAttachmentRecord[] | null;
+    slice: Slice;
+    initialized: boolean;
+  }>({
+    enabled: false,
+    timeline: null,
+    records: null,
+    slice: undefined as unknown as Slice,
+    initialized: false,
+  });
+
+  const subscribe = useCallback((listener: () => void) => {
+    if (!enabled) return () => {};
+    const unsubTimeline = stores.timeline.subscribe(listener);
+    const unsubAttachments = stores.sentAttachments.subscribe(listener);
+    return () => {
+      unsubTimeline();
+      unsubAttachments();
+    };
+  }, [enabled, stores.sentAttachments, stores.timeline]);
+
+  const getSnapshot = useCallback(() => {
+    const prev = cacheRef.current;
+    if (!enabled) {
+      if (prev.initialized && !prev.enabled) return prev.slice;
+      const next = selectRef.current(EMPTY_TIMELINE);
+      const slice = prev.initialized && isEqual && isEqual(prev.slice, next) ? prev.slice : next;
+      cacheRef.current = { enabled: false, timeline: null, records: null, slice, initialized: true };
+      return slice;
+    }
+    const visible = visibleTimeline(stores);
+    const records = stores.sentAttachments.get();
+    if (prev.initialized && prev.enabled && prev.timeline === visible && prev.records === records) {
+      return prev.slice;
+    }
+    const next = selectRef.current(visible);
+    const slice = prev.initialized && isEqual && isEqual(prev.slice, next) ? prev.slice : next;
+    cacheRef.current = { enabled: true, timeline: visible, records, slice, initialized: true };
+    return slice;
+  }, [enabled, isEqual, stores]);
+
+  return useSyncExternalStore(subscribe, getSnapshot);
 }
 
 /** Every visible row; re-renders on any timeline change. */
-export function useVisibleTimeline(stores: ConversationStores): TimelineEntry[] {
-  return useVisibleSource(stores, (visible) => visible);
+export function useVisibleTimeline(stores: ConversationStores, enabled = true): TimelineEntry[] {
+  return useVisibleSource(stores, (visible) => visible, undefined, enabled);
 }
 
 /** A derived value of the visible timeline that re-renders only when
- * `isEqual` says it changed. */
-export function useTimelineSelector<Slice>(stores: ConversationStores, select: (visible: TimelineEntry[]) => Slice, isEqual: (left: Slice, right: Slice) => boolean): Slice {
-  return useVisibleSource(stores, select, isEqual);
+ * `isEqual` says it changed. Pass `enabled = false` to skip subscribing to
+ * and materializing the full timeline when inactive (e.g. empty search). */
+export function useTimelineSelector<Slice>(
+  stores: ConversationStores,
+  select: (visible: TimelineEntry[]) => Slice,
+  isEqual: (left: Slice, right: Slice) => boolean,
+  enabled = true,
+): Slice {
+  return useVisibleSource(stores, select, isEqual, enabled);
 }
 
 /** One conversation's rows; subscribes ONLY to that conversation's partition

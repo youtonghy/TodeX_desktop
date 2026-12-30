@@ -9,7 +9,7 @@ import { AGENT_BROWSER_UNWATCH_ID_PREFIX, AGENT_BROWSER_WATCH_ID_PREFIX, type Ag
 import { CONVERSATION_READ_EVENT, parseConversationReadPosition } from '@todex/protocol/readPositions';
 import { HISTORY_ENCRYPTION_UPDATED, HISTORY_KEY_REQUIRED } from '@todex/protocol/historyEncryption';
 import { MESH_UPDATED_EVENT, type MeshLink, useMeshGroups } from '../useMeshGroups';
-import { backendRemovalHeir, dropBackendRecords, isStandbyProfile, moveBackendRecords, moveProfileKeyedEntries, sameDaemonProfiles } from '../backendRouting';
+import { backendRemovalHeir, dropBackendRecords, isStandbyProfile, moveBackendRecords, moveProfileKeyedEntries, ownerBackendId, sameDaemonProfiles } from '../backendRouting';
 import { CONVERSATION_LIST_UPDATED, HISTORY_ENCRYPTION_CAPABILITY, normalizeConversationEvent, parseConversationListUpdate } from '@todex/protocol/v2';
 import { historyTailCache } from '../historyCache';
 import { IDLE_BACKEND_LINK, type LiveConversationControl, NO_DEVICES, SOCKET_OPEN_TIMEOUT_MS, V2_SUBSCRIBE_BACKFILL_LIMIT, V2_WS_SUBSCRIPTION_BUDGET, withEntry } from '../sessionInternals';
@@ -72,6 +72,7 @@ export function useBackendTransport({ core, persistence, catalog, recovery }: Us
     linksRef,
     manifestRunModes,
     meshGroupsRef,
+    noWorkspaceBackendIdRef,
     noteTerminalReplayRef,
     noteTerminalFeaturesRef,
     openPanel,
@@ -913,9 +914,11 @@ export function useBackendTransport({ core, persistence, catalog, recovery }: Us
           void openConversation(foregroundConversation.id);
         }
         // Side chats on this backend are on screen too.
+        const initialWorkspacesById = new Map(stores.workspaces.get().map((workspace) => [workspace.id, workspace]));
+        const fallbackBackendId = noWorkspaceBackendIdRef.current;
         for (const pinned of stores.conversations.get()) {
           if (pinned.id === foregroundConversation?.id || !pinned.v2ConversationId || !isConversationPinned(pinned.id)) continue;
-          if (backendIdForConversation(pinned.id) === backendId) void openConversation(pinned.id);
+          if (ownerBackendId(pinned, initialWorkspacesById.get(pinned.workspaceId), fallbackBackendId) === backendId) void openConversation(pinned.id);
         }
         // Prompt submissions whose ACK was lost are reconciled against the
         // journal: delivered ones resume tracking, the rest return to drafts.
@@ -925,9 +928,11 @@ export function useBackendTransport({ core, persistence, catalog, recovery }: Us
         void (async () => {
           await syncWorkspacesFromBackend(backendId);
           if (!isSocketCurrent()) return;
+          const workspacesById = new Map(stores.workspaces.get().map((workspace) => [workspace.id, workspace]));
+          const noneBackend = noWorkspaceBackendIdRef.current;
           const candidates = stores.conversations.get().filter((conversation) => (
             Boolean(conversation.v2ConversationId) && conversation.archived !== true
-            && backendIdForConversation(conversation.id) === backendId
+            && ownerBackendId(conversation, workspacesById.get(conversation.workspaceId), noneBackend) === backendId
           ));
           // The foreground conversation must keep its live subscription even
           // when the list exceeds the server's per-socket subscription cap.

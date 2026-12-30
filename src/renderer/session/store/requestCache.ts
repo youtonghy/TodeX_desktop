@@ -30,6 +30,9 @@ export class RequestCache<T> {
       this.values.delete(key);
       return undefined;
     }
+    // Refresh recency for LRU eviction while keeping original `fetchedAt` for TTL.
+    this.values.delete(key);
+    this.values.set(key, entry);
     return entry.value;
   }
 
