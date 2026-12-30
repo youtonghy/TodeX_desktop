@@ -798,23 +798,10 @@ for (const theme of ['light', 'dark'] as Theme[]) {
       await settingsSection(page, '外观').click();
       await page.getByRole('radio', { name: '统一' }).click();
       await page.getByRole('button', { name: '关闭', exact: true }).click();
-      // Every workspace with conversations starts expanded; empty workspaces render cleanly without a placeholder child row.
+      // The active workspace opens by itself; a second one opens on click.
+      await page.getByRole('row', { name: 'lumen-api' }).click();
       await expect(page.getByRole('row', { name: '支付回调幂等处理' })).toBeVisible();
-      await expect(page.getByRole('row', { name: /轮换部署密钥/ })).toBeVisible();
-      await expect(page.getByRole('row', { name: '这个工作区还没有对话。' })).toHaveCount(0);
       await expect(page.getByRole('grid', { name: '对话' })).toHaveCount(0);
-      // Clicking an expanded workspace collapses it; clicking again expands it back.
-      await page.getByRole('row', { name: 'lumen-api' }).click();
-      await expect(page.getByRole('row', { name: '支付回调幂等处理' })).toHaveCount(0);
-      await page.getByRole('row', { name: 'lumen-api' }).click();
-      await expect(page.getByRole('row', { name: '支付回调幂等处理' })).toBeVisible();
-      // Reset the sidebar scroll to top so the screenshot framing is deterministic
-      // after assertions on rows near the bottom of the expanded tree.
-      await page.getByRole('complementary').evaluate((aside) => {
-        for (const el of aside.querySelectorAll<HTMLElement>('*')) {
-          if (el.scrollTop > 0) el.scrollTop = 0;
-        }
-      });
       await page.mouse.move(900, 300);
       await settle(page);
       await expect(page).toHaveScreenshot(`unified-sidebar-${theme}.png`, { mask: volatile(page) });
@@ -2288,9 +2275,9 @@ test('sidebar: offline backend workspaces hidden, then revealed', async ({ page,
   await expect(page).toHaveScreenshot('sidebar-offline-revealed-light.png', { mask: volatile(page) });
 });
 
-// In split layout the standalone conversation list pages five rows at a time.
-// In unified layout every workspace defaults to expanded and shows all of its
-// conversations directly without pagination.
+// Sidebar lists page conversations five rows at a time with BoardUI's
+// pagination: the conversation list under it in split layout, and each
+// workspace's conversations in the unified tree.
 test('sidebar: conversation lists are paged', async ({ page, openDemo }) => {
   await openDemo('light', 'conversations=many');
   const sidebar = page.getByRole('complementary');
@@ -2309,10 +2296,9 @@ test('sidebar: conversation lists are paged', async ({ page, openDemo }) => {
   await page.getByRole('button', { name: '关闭', exact: true }).click();
   const tree = sidebar.getByRole('treegrid');
   await expect(tree.getByRole('row', { name: '补充购物车单元测试' })).toBeVisible();
+  await sidebar.getByRole('button', { name: '下一页' }).click();
   await expect(tree.getByRole('row', { name: '整理埋点事件命名' })).toBeVisible();
-  await expect(tree.getByRole('row', { name: '支付回调幂等处理' })).toBeVisible();
-  await expect(sidebar.getByRole('navigation', { name: '分页' })).toHaveCount(0);
-  await expect(sidebar.getByRole('button', { name: '下一页' })).toHaveCount(0);
+  await expect(tree.getByRole('row', { name: '补充购物车单元测试' })).toHaveCount(0);
   await page.mouse.move(900, 300);
   await settle(page);
   await expect(sidebar).toHaveScreenshot('sidebar-paging-tree-light.png', { mask: volatile(page) });

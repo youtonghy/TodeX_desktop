@@ -7,7 +7,7 @@ import { ProviderIcon } from '../ProviderIcon';
 import { cx } from '@/utils/cx';
 import type { TodeXSession } from '../../session/useTodeXSession';
 import { conversationDisplayTitle, formatResetInstant, getConversationStatus, isConversationHighlighted, isPrivateConversation, isReadOnlyConversation, noneWorkspaceRowBackendId, workspaceDisplayName } from '../../session/helpers';
-import { CHIP, DROP_CLASS, FOCUS_RING, HEALTH_DOT_CLASS, isNoneRowId, NONE_GROUP_ID, rowClassName, RowContent, SearchSnippet, STATUS_DOT_CLASS, workspaceIdOfRow } from './sidebarPrimitives';
+import { CHIP, DROP_CLASS, FOCUS_RING, HEALTH_DOT_CLASS, isNoneRowId, NONE_GROUP_ID, pageCount, pageSlice, rowClassName, RowContent, SearchSnippet, SidebarPagination, STATUS_DOT_CLASS, workspaceIdOfRow } from './sidebarPrimitives';
 import { IconAddCircleFill, IconAddLine, IconArrowDownSLine, IconCalendarTodoFill, IconErrorWarningLine, IconFolder3Fill, IconFolderOpenFill, IconHome5Fill, IconLockLine, IconMoreFill, IconPushpin2Fill, IconSettings3Fill, IconSpyLine, IconTerminalBoxFill, IconTimeFill, IconTimeLine } from '@/components/foundations/icons/icons';
 import { Tooltip, TooltipTrigger } from '@/components/base/tooltip/tooltip';
 import { Button as AriaButton, Focusable, GridListItem, type Key } from 'react-aria-components';
@@ -36,12 +36,12 @@ export function buildSidebarTree(props: Props, state: SidebarState) {
     animatedIcons,
     backgroundWaits,
     bigWorkspaces,
-    collapsedWorkspaces,
     conversationTaskMetaMap,
     conversationsByRow,
     draggingKey,
     dropTarget,
     duplicateWorkspaceNames,
+    expandedWorkspaces,
     features,
     featuresMoreOpen,
     folderStatusOf,
@@ -56,15 +56,18 @@ export function buildSidebarTree(props: Props, state: SidebarState) {
     openConversationContextMenu,
     openWorkspaceRow,
     openWsNodeContextMenu,
+    paging,
     pins,
     query,
     rail,
     rowById,
+    rowConversationPages,
     rowIdOf,
     rowSideChats,
     searchSnippets,
     selectedConversationId,
     selectedRowId,
+    setRowConversationPages,
     splitNone,
     statusLabel,
     statusSession,
@@ -257,20 +260,20 @@ export function buildSidebarTree(props: Props, state: SidebarState) {
   };
 
   const workspaceConversationItems = (rowId: string, conversations: TodeXSession['conversations'], unfolded: boolean): ReactNode[] => {
-    if (conversations.length === 0) return [];
-    if (!unfolded) {
-      // Keep a single lightweight placeholder child so React Aria renders the disclosure chevron while collapsed.
+    if (!unfolded || conversations.length === 0) {
       return [(
         <TreeViewItem
-          key={`collapsed:${rowId}`}
-          id={`collapsed:${rowId}`}
-          label=""
+          key={`empty:${rowId}`}
+          id={`empty:${rowId}`}
+          label={t('sidebar.noConversations')}
           icon={null}
-          className="cursor-default bg-transparent"
+          className="cursor-default bg-transparent text-caption-1-regular text-text-tertiary"
         />
       )];
     }
-    return conversations.flatMap((conversation) => {
+    const totalPages = pageCount(conversations.length);
+    const page = Math.min(rowConversationPages[rowId] ?? 1, totalPages);
+    const items: ReactNode[] = pageSlice(conversations, page, paging).flatMap((conversation) => {
       const row = conversationRow(conversation);
       const calls = agentCallsOf(conversation);
       const sideChats = sideChatsOf(conversation);
@@ -344,6 +347,27 @@ export function buildSidebarTree(props: Props, state: SidebarState) {
         />
       )] : [])];
     });
+    if (totalPages > 1) {
+      items.push(
+        <TreeViewItem
+          key={`more:${rowId}`}
+          id={`more:${rowId}`}
+          label={paging === 'more' ? (page < totalPages ? t('sidebar.showMore') : t('sidebar.collapse')) : t('sidebar.pageOf', { n: page, total: totalPages })}
+          icon={null}
+          className="cursor-default bg-transparent"
+          labelContent={(
+            <SidebarPagination
+              paging={paging}
+              className="px-0 pt-0"
+              page={page}
+              totalPages={totalPages}
+              onChange={(next) => setRowConversationPages((current) => ({ ...current, [rowId]: next }))}
+            />
+          )}
+        />,
+      );
+    }
+    return items;
   };
 
   /** Recursive BoardUI TreeViewItem renderer for workspaces, workspace-backed folders, and nested virtual folders. */
@@ -365,8 +389,7 @@ export function buildSidebarTree(props: Props, state: SidebarState) {
       const workspaceStatus = workspaceStatusMap[workspace.id];
       const WorkspaceGlyph = workspaceIconComponent(workspace.icon, true);
       const conversations = nested ? conversationsByRow.get(workspace.id) ?? [] : [];
-      const hasConversations = conversations.length > 0;
-      const unfolded = nested && hasConversations && !collapsedWorkspaces.includes(workspace.id);
+      const unfolded = nested && expandedWorkspaces.includes(workspace.id);
 
       return (
         <TreeViewItem
@@ -428,7 +451,7 @@ export function buildSidebarTree(props: Props, state: SidebarState) {
             </span>
           )}
         >
-          {nested && hasConversations ? workspaceConversationItems(workspace.id, conversations, unfolded) : null}
+          {nested ? workspaceConversationItems(workspace.id, conversations, unfolded) : null}
         </TreeViewItem>
       );
     }
@@ -542,11 +565,11 @@ export function buildSidebarTree(props: Props, state: SidebarState) {
             toggle: () => toggleGroupCollapsed(node.id),
           });
           if (node.children) visit(node.children);
-        } else if (nested && node.workspaceId && (conversationsByRow.get(node.workspaceId)?.length ?? 0) > 0) {
+        } else if (nested && node.workspaceId) {
           branches.push({
             key: node.id,
             foldId: `workspace:${node.workspaceId}`,
-            open: !collapsedWorkspaces.includes(node.workspaceId),
+            open: expandedWorkspaces.includes(node.workspaceId),
             toggle: () => toggleWorkspaceExpanded(node.workspaceId!),
           });
         }
@@ -616,7 +639,7 @@ export function buildSidebarTree(props: Props, state: SidebarState) {
 
   /** Activates a picked row in a TreeView (or GridList in rail mode). */
   const activateTreeKey = (key: string) => {
-    if (key.startsWith('empty:') || key.startsWith('collapsed:') || key.startsWith('empty-folder:') || key.startsWith('empty-bigws:')) return;
+    if (key.startsWith('empty:') || key.startsWith('empty-folder:') || key.startsWith('empty-bigws:') || key.startsWith('bw-more:')) return;
     if (key.startsWith('bigws:')) {
       toggleBigWorkspaceCollapsed(key.slice('bigws:'.length));
       return;
@@ -639,6 +662,13 @@ export function buildSidebarTree(props: Props, state: SidebarState) {
       if (!conversation) return;
       session.selectConversation(conversation.workspaceId, conversation.id);
       onSelectConversation?.();
+      return;
+    }
+    if (key.startsWith('more:')) {
+      const rowId = key.slice('more:'.length);
+      const totalPages = pageCount(conversationsByRow.get(rowId)?.length ?? 0);
+      const page = Math.min(rowConversationPages[rowId] ?? 1, totalPages);
+      setRowConversationPages((current) => ({ ...current, [rowId]: page < totalPages ? page + 1 : 1 }));
       return;
     }
 
@@ -666,12 +696,7 @@ export function buildSidebarTree(props: Props, state: SidebarState) {
     if (!node.workspaceId) return;
     if (session.workspaces.find((item) => item.id === workspaceIdOfRow(node.workspaceId!))?.pathMissing) return;
     if (nested) {
-      if ((conversationsByRow.get(node.workspaceId)?.length ?? 0) > 0) {
-        toggleWorkspaceExpanded(node.workspaceId);
-      } else {
-        openWorkspaceRow(node.workspaceId);
-        onSelectConversation?.();
-      }
+      toggleWorkspaceExpanded(node.workspaceId);
       return;
     }
     openWorkspaceRow(node.workspaceId);

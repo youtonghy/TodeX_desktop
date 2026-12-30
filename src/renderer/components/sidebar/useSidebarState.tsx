@@ -297,7 +297,8 @@ export function useSidebarState(props: Props) {
   const animatedIcons = useSidebarIconMotion() === 'animated';
   const paging = useSidebarPaging();
   const nested = unifiedLayout && !rail && !query;
-  const { collapsedWorkspaces, toggleWorkspaceExpanded, expandWorkspace } = useSidebarWorkspaceExpansion();
+  const { expandedWorkspaces, toggleWorkspaceExpanded, expandWorkspace } = useSidebarWorkspaceExpansion();
+  const [rowConversationPages, setRowConversationPages] = useState<Record<string, number>>({});
 
   useEffect(() => {
     if (unifiedLayout && activeRowId) expandWorkspace(activeRowId);
@@ -882,7 +883,6 @@ export function useSidebarState(props: Props) {
     closeContextMenu,
     collapsedBigWorkspaces,
     collapsedGroups,
-    collapsedWorkspaces,
     commitBigWorkspaces,
     confirmDelete,
     connectionLabel,
@@ -911,6 +911,7 @@ export function useSidebarState(props: Props) {
     draggingKey,
     dropTarget,
     duplicateWorkspaceNames,
+    expandedWorkspaces,
     features,
     featuresMoreOpen,
     feed,
@@ -950,6 +951,7 @@ export function useSidebarState(props: Props) {
     renamingBigWorkspace,
     renamingFolder,
     rowById,
+    rowConversationPages,
     rowIdOf,
     rowSideChats,
     runConversationContextAction,
@@ -968,6 +970,7 @@ export function useSidebarState(props: Props) {
     setRenaming,
     setRenamingBigWorkspace,
     setRenamingFolder,
+    setRowConversationPages,
     setSearchActive,
     setSearchQuery,
     setShowOfflineWorkspaces,
