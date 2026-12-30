@@ -221,7 +221,9 @@ export function useMeshGroups({
   const setGroups = useCallback((next: StoredMeshGroup[]) => {
     groupsRef.current = next;
     setGroupsState(next);
-    void saveJson(MESH_GROUPS_STORAGE_KEY, next);
+    void saveJson(MESH_GROUPS_STORAGE_KEY, next).catch((error: unknown) => {
+      console.warn('mesh: save groups failed', error);
+    });
   }, []);
   const replaceGroup = useCallback((group: StoredMeshGroup) => {
     setGroups(groupsRef.current.some((item) => item.groupId === group.groupId)
@@ -741,7 +743,9 @@ export function useMeshGroups({
   const setRelayEnabled = useCallback((relay: boolean) => {
     const next = { relay };
     setPrefsState(next);
-    void saveJson(MESH_PREFS_STORAGE_KEY, next);
+    void saveJson(MESH_PREFS_STORAGE_KEY, next).catch((error: unknown) => {
+      console.warn('mesh: save prefs failed', error);
+    });
   }, []);
 
   /** Tries a node again: every path races again at once. */

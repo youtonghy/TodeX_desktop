@@ -4,8 +4,8 @@ import { backendRateLimitState } from '../sessionRateLimit';
 import { t } from '../../i18n';
 import { type ConversationContext, type ConversationRecord, defaultConnectionHealth, formatResetInstant, hasBackendQueue, isPrivateConversation, MAX_USAGE_RECORDS, type MentionReference, type TimelineEntry, workspaceForConversation, type WorkspaceMentionHistory } from '../helpers';
 import { smartRunFinished } from '../smartWorkMode';
-import { historyRetryRequest, isHistoryEncryptedPayload } from '@todex/protocol/historyEncryption';
-import { attachmentsFromRequestContent, bindSentAttachmentEvents, groupAttachmentRefillRanges, type AttachmentRefillTarget } from '../sentAttachments';
+import { historyRetryRequest } from '@todex/protocol/historyEncryption';
+import { attachmentsFromRequestContent, bindSentAttachmentEvents, groupAttachmentRefillRanges, isAttachmentPayloadUnreadable, type AttachmentRefillTarget } from '../sentAttachments';
 import { piExtensionPlainText } from '../../components/piExtensionPresentation';
 import { toast } from '../../components/ui/toast-store';
 import { canApplyPluginDraft } from '../piExtensionEffects';
@@ -257,8 +257,10 @@ export function useConversationRecoveryCoordinator({ core, persistence, catalog 
               attachmentRefillFailedAt.current.set(target.eventId, failedNow);
               continue;
             }
-            if (isHistoryEncryptedPayload(event.payload)) {
-              // Detail still locked (key not yet available): remain retryable.
+            if (isAttachmentPayloadUnreadable(event.payload)) {
+              // Detail still locked or corrupt (either raw `$enc` or decrypted
+              // envelope flagged `detailLocked`/`detailCorrupt`): keep retryable
+              // with cooldown and never mark permanently settled.
               attachmentRefillFailedAt.current.set(target.eventId, failedNow);
               continue;
             }

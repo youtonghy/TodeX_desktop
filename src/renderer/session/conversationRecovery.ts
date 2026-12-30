@@ -99,6 +99,10 @@ export class ConversationRecovery {
   private readonly turnResolved = new Set<string>();
   private readonly turnScans = new Map<string, Promise<void>>();
   private readonly openStatuses = new Map<string, ConversationOpenStatus>();
+  /** Target high-water mark recorded from a `hasMore` subscribe ACK (or a
+   * concurrent `recover()` call) while an open/recovery was already in flight,
+   * so the conversation catches up automatically once the active pass finishes. */
+  private readonly pendingCatchUps = new Map<string, { workspaceId: string; sequence: number; forceOnce: boolean }>();
   /** Consecutive failed recoveries per conversation and the timer of the
    * next automatic retry; cleared by the first recovery that succeeds. */
   private readonly gapRetries = new Map<string, { attempt: number; timer: ReturnType<typeof setTimeout> | null }>();
@@ -148,6 +152,7 @@ export class ConversationRecovery {
     this.turnResolved.clear();
     this.turnScans.clear();
     this.openStatuses.clear();
+    this.pendingCatchUps.clear();
     for (const conversationId of [...this.gapRetries.keys()]) this.clearGapRetry(conversationId);
     if (this.flushTimer) {
       clearTimeout(this.flushTimer);
@@ -166,6 +171,7 @@ export class ConversationRecovery {
     this.liveSequences.delete(conversationId);
     this.turnResolved.delete(conversationId);
     this.openStatuses.delete(conversationId);
+    this.pendingCatchUps.delete(conversationId);
     this.clearGapRetry(conversationId);
     return true;
   }
@@ -469,6 +475,8 @@ export class ConversationRecovery {
         // The frames project from their own floor but may still sit above a
         // gap between them; close it forward from there.
         if (state.appliedSequence < state.highWaterSequence) void this.recover(conversationId, workspaceId);
+      } else if (!failed && this.triggerPendingCatchUp(conversationId, state)) {
+        // A `hasMore` subscribe ACK or higher watermark arrived while open() was in flight.
       } else if (options.turnActive) {
         // Past the projected window the running turn's start is searched for
         // without holding the conversation in recovery.
@@ -667,11 +675,55 @@ export class ConversationRecovery {
     return work;
   }
 
+  /** Records a capped WS subscribe backfill (`hasMore: true`) for a
+   * conversation that is already open or currently opening/recovering, without
+   * forcing unopened background conversations to replay. */
+  noteHasMore(conversationId: string, workspaceId: string, highWater = 0): void {
+    const isLoaded = this.states.has(conversationId);
+    const isOpeningOrRecovering = this.recovering.has(conversationId) || this.openStatuses.get(conversationId) === 'opening';
+    if (!isLoaded && !isOpeningOrRecovering) return;
+    const prev = this.pendingCatchUps.get(conversationId);
+    const sequence = Math.max(prev?.sequence ?? 0, highWater);
+    const forceOnce = (prev?.forceOnce ?? false) || sequence <= 0;
+    if (this.recovering.has(conversationId)) {
+      this.pendingCatchUps.set(conversationId, { workspaceId, sequence, forceOnce });
+      return;
+    }
+    const state = this.states.get(conversationId);
+    if (state && (forceOnce || state.appliedSequence < sequence)) {
+      this.pendingCatchUps.delete(conversationId);
+      void this.recover(conversationId, workspaceId, sequence);
+    }
+  }
+
+  private triggerPendingCatchUp(conversationId: string, state: ConversationRuntime): boolean {
+    const pending = this.pendingCatchUps.get(conversationId);
+    if (!pending) return false;
+    this.pendingCatchUps.delete(conversationId);
+    if (pending.forceOnce || state.appliedSequence < pending.sequence) {
+      void this.recover(conversationId, pending.workspaceId, pending.sequence);
+      return true;
+    }
+    return false;
+  }
+
   /** Catch a runtime up with the journal. `highWater` is the journal's
    * newest sequence when known (e.g. from the manifest). */
   recover(conversationId: string, workspaceId: string, highWater = 0): Promise<void> {
     const existing = this.recovering.get(conversationId);
-    if (existing) return existing;
+    if (existing) {
+      if (highWater > 0) {
+        const prev = this.pendingCatchUps.get(conversationId);
+        if (!prev || highWater > prev.sequence) {
+          this.pendingCatchUps.set(conversationId, {
+            workspaceId,
+            sequence: Math.max(prev?.sequence ?? 0, highWater),
+            forceOnce: prev?.forceOnce ?? false,
+          });
+        }
+      }
+      return existing;
+    }
     const tail = this.releaseLaggingRuntime(conversationId, highWater);
     if (tail) return this.open(conversationId, workspaceId, { highWater: tail, turnActive: true });
     const epoch = this.epoch;
@@ -691,7 +743,10 @@ export class ConversationRecovery {
       else this.clearGapRetry(conversationId);
       this.flushConversation(conversationId);
       const state = this.states.get(conversationId);
-      if (state) this.update(state, [], this.isRecovering(conversationId), NO_LIVE);
+      if (state) {
+        this.update(state, [], this.isRecovering(conversationId), NO_LIVE);
+        if (!failed) this.triggerPendingCatchUp(conversationId, state);
+      }
     });
     this.recovering.set(conversationId, work);
     const state = this.states.get(conversationId);

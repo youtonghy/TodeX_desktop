@@ -95,7 +95,9 @@ export function useSessionPersistence({ core }: UseSessionPersistenceDeps) {
     for (const [entryKey, pending] of entries) {
       clearTimeout(pending.timeoutId);
       pendingJsonSavesRef.current.delete(entryKey);
-      void saveJson(entryKey, pending.value);
+      void saveJson(entryKey, pending.value).catch((error: unknown) => {
+        console.warn('sessionPersistence: save failed', entryKey, error);
+      });
     }
   }, []);
   const scheduleJsonSave = useCallback(<T,>(key: string, value: T, delayMs = JSON_SAVE_DEBOUNCE_MS) => {
@@ -110,7 +112,9 @@ export function useSessionPersistence({ core }: UseSessionPersistenceDeps) {
         return;
       }
       pendingJsonSavesRef.current.delete(key);
-      void saveJson(key, pending.value);
+      void saveJson(key, pending.value).catch((error: unknown) => {
+        console.warn('sessionPersistence: save failed', key, error);
+      });
     }, delayMs);
 
     pendingJsonSavesRef.current.set(key, { timeoutId, value });
@@ -428,24 +432,32 @@ export function useSessionPersistence({ core }: UseSessionPersistenceDeps) {
     if (!hydrated) {
       return;
     }
-    void saveJson(SETTINGS_STORAGE_KEY, toPersistedSettings(settings));
+    void saveJson(SETTINGS_STORAGE_KEY, toPersistedSettings(settings)).catch((error: unknown) => {
+      console.warn('sessionPersistence: save failed', SETTINGS_STORAGE_KEY, error);
+    });
     saveSecret(DEVICE_SECRET_STORAGE_KEY, settings.deviceSecret).catch(reportSecretStoreError);
     saveSecret(DEVICE_ORIGIN_STORAGE_KEY, settings.deviceSecret ? normalizeServerUrl(settings.serverUrl) : '').catch(reportSecretStoreError);
   }, [hydrated, reportSecretStoreError, settings]);
   useEffect(() => {
     if (hydrated) {
-      void saveJson(BACKEND_CONNECTIONS_STORAGE_KEY, backendConnections.map(({ deviceSecret: _deviceSecret, ...profile }) => profile));
+      void saveJson(BACKEND_CONNECTIONS_STORAGE_KEY, backendConnections.map(({ deviceSecret: _deviceSecret, ...profile }) => profile)).catch((error: unknown) => {
+        console.warn('sessionPersistence: save failed', BACKEND_CONNECTIONS_STORAGE_KEY, error);
+      });
       for (const profile of backendConnections) saveSecret(`${DEVICE_SECRET_STORAGE_KEY}.${profile.id}`, profile.deviceSecret).catch(reportSecretStoreError);
     }
   }, [backendConnections, hydrated, reportSecretStoreError]);
   useEffect(() => {
     if (hydrated) {
-      void saveJson(PROVIDER_MODEL_PREFERENCES_STORAGE_KEY, providerModelPreferences);
+      void saveJson(PROVIDER_MODEL_PREFERENCES_STORAGE_KEY, providerModelPreferences).catch((error: unknown) => {
+        console.warn('sessionPersistence: save failed', PROVIDER_MODEL_PREFERENCES_STORAGE_KEY, error);
+      });
     }
   }, [hydrated, providerModelPreferences]);
   useEffect(() => {
     if (hydrated) {
-      void saveJson(WORKSPACE_TOMBSTONES_STORAGE_KEY, workspaceTombstones);
+      void saveJson(WORKSPACE_TOMBSTONES_STORAGE_KEY, workspaceTombstones).catch((error: unknown) => {
+        console.warn('sessionPersistence: save failed', WORKSPACE_TOMBSTONES_STORAGE_KEY, error);
+      });
     }
   }, [hydrated, workspaceTombstones]);
   // Paths already reported missing, per backend.
@@ -811,13 +823,17 @@ export function useSessionPersistence({ core }: UseSessionPersistenceDeps) {
     if (!hydrated) {
       return;
     }
-    void saveJson(MENTION_HISTORY_STORAGE_KEY, mentionHistory);
+    void saveJson(MENTION_HISTORY_STORAGE_KEY, mentionHistory).catch((error: unknown) => {
+      console.warn('sessionPersistence: save failed', MENTION_HISTORY_STORAGE_KEY, error);
+    });
   }, [hydrated, mentionHistory]);
   useEffect(() => {
     if (!hydrated) {
       return;
     }
-    void saveJson(EXPERIMENTAL_FEATURES_STORAGE_KEY, experimentalFeatures);
+    void saveJson(EXPERIMENTAL_FEATURES_STORAGE_KEY, experimentalFeatures).catch((error: unknown) => {
+      console.warn('sessionPersistence: save failed', EXPERIMENTAL_FEATURES_STORAGE_KEY, error);
+    });
   }, [experimentalFeatures, hydrated]);
   useEffect(() => {
     if (!hydrated) {
@@ -829,6 +845,8 @@ export function useSessionPersistence({ core }: UseSessionPersistenceDeps) {
       workspaceId: activeWorkspaceId,
       conversationId: isPrivateConversation(active) ? '' : activeConversationId,
       noneBackendId: noWorkspaceBackendId,
+    }).catch((error: unknown) => {
+      console.warn('sessionPersistence: save failed', ACTIVE_SELECTION_STORAGE_KEY, error);
     });
   }, [activeConversationId, activeWorkspaceId, hydrated, noWorkspaceBackendId, stores]);
   const activeWorkspace = useMemo(() => {

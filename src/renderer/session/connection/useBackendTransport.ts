@@ -189,12 +189,17 @@ export function useBackendTransport({ core, persistence, catalog, recovery }: Us
         const subscribedConversationId = link.pendingSubscribes.get(id);
         link.pendingSubscribes.delete(id);
         if (subscribedConversationId && payload.hasMore === true) {
-          // The capped backfill stopped short of the high-water mark. A loaded
-          // conversation pages the rest over HTTP; an unopened one loads its
-          // history lazily when it is opened.
+          // The capped backfill stopped short of the high-water mark. Record
+          // the target high-water mark for an open or opening conversation so
+          // it catches up over HTTP once any in-flight open/recovery settles,
+          // without forcing unopened background conversations to replay.
           const conversation = stores.conversations.get().find((item) => item.v2ConversationId === subscribedConversationId);
-          if (conversation && conversationRecoveryRef.current?.get(subscribedConversationId)) {
-            void conversationRecoveryRef.current.recover(subscribedConversationId, conversation.workspaceId, conversation.lastSequence ?? 0);
+          const ackLastSequence = typeof payload.lastSequence === 'number' && Number.isFinite(payload.lastSequence)
+            ? payload.lastSequence
+            : 0;
+          if (conversation) {
+            const targetHighWater = Math.max(conversation.lastSequence ?? 0, ackLastSequence);
+            conversationRecoveryRef.current?.noteHasMore(subscribedConversationId, conversation.workspaceId, targetHighWater);
           }
         }
         link.commands.resolve(id, payload);

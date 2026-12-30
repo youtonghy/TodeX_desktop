@@ -1,3 +1,4 @@
+import { isHistoryEncryptedPayload } from '@todex/protocol/historyEncryption';
 import { canonicalConversationEventType, type ConversationEvent } from '@todex/protocol/v2';
 import { t } from '../i18n';
 
@@ -203,6 +204,20 @@ export function projectSentAttachments<T extends TimelineIdentity>(
     const recovered = attachmentsFromMessageRaw(entry);
     return recovered.length ? { ...entry, sentAttachments: recovered } : entry;
   });
+}
+
+/** True when a replayed event payload cannot be trusted to conclude whether
+ * attachments existed: either still raw `$enc` ciphertext, or a decrypted
+ * envelope whose history key was missing (`detailLocked`) or failed AEAD
+ * authentication (`detailCorrupt`). Such events stay retryable instead of
+ * being marked permanently settled. */
+export function isAttachmentPayloadUnreadable(payload: unknown): boolean {
+  if (isHistoryEncryptedPayload(payload)) return true;
+  if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+    const rec = payload as Record<string, unknown>;
+    if (rec.detailLocked === true || rec.detailCorrupt === true) return true;
+  }
+  return false;
 }
 
 export type AttachmentRefillTarget = {

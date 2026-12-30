@@ -905,14 +905,20 @@ export function useSessionCore(openPanel: OpenPanelFn) {
       const firstEpoch = manifestEpoch(backendId);
       const requestSeq = nextConversationListRequestSeq(backendId);
       const ifNoneMatch = conversationListEtagRef.current.get(backendId);
-      void Promise.all([api.listProviders(), api.listConversationsConditional({ includeChildren: true, ifNoneMatch })])
-        .then(([providers, listed]) => {
-          if (!active) return;
-          setBackendProviders(backendId, providers.providers);
-          if (
-            manifestEpoch(backendId) === firstEpoch
-            && conversationListRequestSeqRef.current.get(backendId) === requestSeq
-          ) {
+      void Promise.allSettled([
+        api.listProviders(),
+        api.listConversationsConditional({ includeChildren: true, ifNoneMatch }),
+      ]).then(([providersResult, listedResult]) => {
+        if (!active) return;
+        const providersList = providersResult.status === 'fulfilled' ? providersResult.value.providers : undefined;
+        if (providersList) {
+          setBackendProviders(backendId, providersList);
+        }
+        const isLatestListRequest = manifestEpoch(backendId) === firstEpoch
+          && conversationListRequestSeqRef.current.get(backendId) === requestSeq;
+        if (listedResult.status === 'fulfilled') {
+          const listed = listedResult.value;
+          if (isLatestListRequest) {
             if (listed.notModified) {
               if (listed.etag) conversationListEtagRef.current.set(backendId, listed.etag);
             } else {
@@ -921,17 +927,27 @@ export function useSessionCore(openPanel: OpenPanelFn) {
               retainCachedHistory(backendId, listed.data.conversations);
               const conversations = { conversations: takeAgentCallChildren(backendId, listed.data.conversations) };
               setBackendManifests(backendId, conversations.conversations);
-              setConversations((current) => mergeManifestConversations(current, withDecryptedTitles(backendId, conversations.conversations), stores.workspaces.get(), backendId, manifestRunModes(backendId, providers.providers)));
+              setConversations((current) => mergeManifestConversations(
+                current,
+                withDecryptedTitles(backendId, conversations.conversations),
+                stores.workspaces.get(),
+                backendId,
+                manifestRunModes(backendId, providersList ?? v2ProvidersByBackendRef.current[backendId] ?? []),
+              ));
             }
+            setDirectorySyncByBackend((current) => ({
+              ...current,
+              [backendId]: providersResult.status === 'fulfilled' ? 'ready' : 'error',
+            }));
+          } else if (providersResult.status === 'fulfilled') {
+            setDirectorySyncByBackend((current) => (current[backendId] === 'loading' ? { ...current, [backendId]: 'ready' } : current));
           }
-          setDirectorySyncByBackend((current) => ({ ...current, [backendId]: 'ready' }));
-        })
-        .catch(() => {
-          if (!active) return;
-          // Keep this backend's last known agent catalog; the status flags the failure.
+        } else if (isLatestListRequest) {
+          // Only flag error and clear manifests if no newer list request superseded this initial load.
           setDirectorySyncByBackend((current) => ({ ...current, [backendId]: 'error' }));
           setBackendManifests(backendId, []);
-        });
+        }
+      });
       stops.push(() => {
         active = false;
         nextConversationListRequestSeq(backendId);

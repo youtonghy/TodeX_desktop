@@ -23,8 +23,12 @@ export const HISTORY_CACHE_MAX_BYTES = 200 * 1024 * 1024;
 export const HISTORY_CACHE_FLUSH_DELAY_MS = 5_000;
 /** Conversations whose capture buffer stays in memory. */
 const MAX_BUFFERS = HISTORY_CACHE_MAX_CONVERSATIONS;
-/** Maximum evicted dirty buffers allowed to flush concurrently in the background. */
-const MAX_EVICTING_BUFFERS = 16;
+/** Maximum evicted dirty buffers flushing concurrently; additional evicted
+ * dirty buffers wait in `evictionQueue` so none are silently dropped. */
+const MAX_CONCURRENT_EVICTION_FLUSHES = 4;
+/** Stop auto-rescheduling a buffer after this many consecutive write failures
+ * until a new mutation arrives or an explicit `flushAll()` runs. */
+const MAX_AUTO_FLUSH_RETRIES = 3;
 
 export type StoredHistoryTail = {
   key: string;
@@ -98,6 +102,7 @@ type Buffer = {
   touchedAt: number;
   savedAt?: number;
   bytes?: number;
+  consecutiveFailures: number;
   timer: ReturnType<typeof setTimeout> | null;
   discarded?: boolean;
 };
@@ -133,8 +138,15 @@ const warn = (action: string, error: unknown) => console.warn(`[history-cache] $
 
 export class HistoryTailCache {
   private readonly buffers = new Map<string, Buffer>();
-  /** Buffers evicted from the active LRU map while their final flush runs. */
+  /** Buffers evicted from the active LRU map while queued or flushing. */
   private readonly evicting = new Set<Buffer>();
+  /** FIFO queue of evicted dirty buffers waiting for a flush slot. */
+  private readonly evictionQueue: Buffer[] = [];
+  private activeEvictionFlushes = 0;
+  /** In-flight wrap fetches per backend -> conversationId -> refcount so
+   * `retainConversations` can invalidate first-time wrap fetches for removed
+   * conversations even before any local tail or wrap exists. */
+  private readonly inflightWrapConvs = new Map<string, Map<string, number>>();
   /** Deduplicates concurrent flushes of the same buffer instance. */
   private readonly inflightFlushes = new Map<Buffer, Promise<void>>();
   /** Serializes writes per `(backendId, conversationId)` so a re-opened buffer
@@ -299,6 +311,7 @@ export class HistoryTailCache {
     this.keepContiguousTail(buffer);
     buffer.dirty = true;
     buffer.mutationVersion += 1;
+    buffer.consecutiveFailures = 0;
     buffer.touchedAt = this.now();
     this.schedule(key, buffer);
   }
@@ -334,14 +347,15 @@ export class HistoryTailCache {
     buffer.outline = outline;
     buffer.dirty = true;
     buffer.mutationVersion += 1;
+    buffer.consecutiveFailures = 0;
     buffer.touchedAt = this.now();
     this.schedule(key, buffer);
   }
 
   /** The stored turn outline of a conversation (ciphertext), or `null`. */
   async readOutline(backendId: string, conversationId: string): Promise<StoredTurnOutline | null> {
-    await this.loaded;
     const epoch = this.snapshotEpoch(backendId, conversationId);
+    await this.loaded;
     const rid = await this.recipientFor(backendId).catch(() => undefined);
     const bKey = bufferKey(backendId, conversationId);
     if (!this.enabled || !rid || this.plaintext.has(bKey) || !this.isEpochCurrent(backendId, conversationId, epoch)) return null;
@@ -352,10 +366,28 @@ export class HistoryTailCache {
     try {
       const outline = (await this.readTailRecord(tailKey(backendId, rid, conversationId)))?.outline;
       if (!this.enabled || this.plaintext.has(bKey) || !this.isEpochCurrent(backendId, conversationId, epoch)) return null;
+      const currentRid = await this.recipientFor(backendId).catch(() => undefined);
+      if (currentRid !== rid || !this.enabled || !this.isEpochCurrent(backendId, conversationId, epoch)) return null;
       return outline?.sequences.length ? outline : null;
     } catch (error) {
       warn('read outline', error);
       return null;
+    }
+  }
+
+  private pumpEvictionQueue(): void {
+    while (this.activeEvictionFlushes < MAX_CONCURRENT_EVICTION_FLUSHES && this.evictionQueue.length > 0) {
+      const next = this.evictionQueue.shift()!;
+      if (next.discarded || !next.dirty) {
+        this.evicting.delete(next);
+        continue;
+      }
+      this.activeEvictionFlushes += 1;
+      void this.flushBuffer(next).finally(() => {
+        this.activeEvictionFlushes = Math.max(0, this.activeEvictionFlushes - 1);
+        this.evicting.delete(next);
+        this.pumpEvictionQueue();
+      });
     }
   }
 
@@ -366,17 +398,16 @@ export class HistoryTailCache {
       const [oldestKey, oldestBuffer] = oldest;
       // Immediately detach from the active map so concurrent opens evict the
       // next-oldest entry rather than repeatedly picking the same key, and
-      // never drop a newly created buffer with the same key when flush ends.
+      // enqueue dirty evicted buffers without silently dropping past the concurrency cap.
       if (oldestBuffer.timer) {
         clearTimeout(oldestBuffer.timer);
         oldestBuffer.timer = null;
       }
       this.buffers.delete(oldestKey);
-      if (oldestBuffer.dirty && !oldestBuffer.discarded && this.evicting.size < MAX_EVICTING_BUFFERS) {
+      if (oldestBuffer.dirty && !oldestBuffer.discarded) {
         this.evicting.add(oldestBuffer);
-        void this.flushBuffer(oldestBuffer).finally(() => {
-          this.evicting.delete(oldestBuffer);
-        });
+        this.evictionQueue.push(oldestBuffer);
+        this.pumpEvictionQueue();
       }
     }
     const buffer: Buffer = {
@@ -388,11 +419,25 @@ export class HistoryTailCache {
       mutationVersion: 0,
       flushingVersion: 0,
       persistedVersion: 0,
+      consecutiveFailures: 0,
       touchedAt: this.now(),
       timer: null,
     };
     for (const evicted of this.evicting) {
       if (bufferKey(evicted.backendId, evicted.conversationId) === key) {
+        // Adopt unsaved mutations from a recently evicted buffer of the same
+        // conversation before marking the evicted copy discarded, so fast
+        // reopen never loses dirty events.
+        if (!evicted.discarded && evicted.dirty && evicted.mutationVersion > evicted.persistedVersion) {
+          for (const [seq, ev] of evicted.events) {
+            if (!buffer.events.has(seq)) buffer.events.set(seq, ev);
+          }
+          buffer.frames = { ...evicted.frames, ...buffer.frames };
+          if (evicted.outline && !buffer.outline) buffer.outline = evicted.outline;
+          if (evicted.rid && !buffer.rid) buffer.rid = evicted.rid;
+          buffer.dirty = true;
+          buffer.mutationVersion += 1;
+        }
         evicted.discarded = true;
       }
     }
@@ -402,6 +447,7 @@ export class HistoryTailCache {
       this.pendingOutlines.delete(key);
     }
     this.buffers.set(key, buffer);
+    if (buffer.dirty) this.schedule(key, buffer);
     return buffer;
   }
 
@@ -413,12 +459,12 @@ export class HistoryTailCache {
     for (const sequence of buffer.events.keys()) if (sequence < oldest) buffer.events.delete(sequence);
   }
 
-  private schedule(key: string, buffer: Buffer): void {
+  private schedule(key: string, buffer: Buffer, delayMs = HISTORY_CACHE_FLUSH_DELAY_MS): void {
     if (buffer.timer) clearTimeout(buffer.timer);
     buffer.timer = setTimeout(() => {
       buffer.timer = null;
       if (this.buffers.get(key) === buffer) void this.flushBuffer(buffer);
-    }, HISTORY_CACHE_FLUSH_DELAY_MS);
+    }, delayMs);
   }
 
   private dropBuffer(key: string): void {
@@ -436,14 +482,34 @@ export class HistoryTailCache {
   }
 
   /** Writes every changed tail now (conversation switch, window hidden),
-   * guaranteeing all mutations present at call time are flushed. */
+   * guaranteeing all mutations present at call time — including queued evicted
+   * dirty buffers — are flushed. */
   async flushAll(): Promise<void> {
-    const active = [...this.buffers.values()].map((buffer) => this.flushBuffer(buffer, buffer.mutationVersion));
-    const pendingEvictions = [...this.evicting].map((buffer) => this.flushBuffer(buffer, buffer.mutationVersion));
-    await Promise.all([...active, ...pendingEvictions]);
+    const active = [...this.buffers.values()].map((buffer) => this.flushBuffer(buffer, buffer.mutationVersion, { resetBackoff: true }));
+    await Promise.all(active);
+    while (this.evictionQueue.length > 0 || this.evicting.size > 0) {
+      this.pumpEvictionQueue();
+      const running = [...this.evicting]
+        .map((buffer) => this.inflightFlushes.get(buffer))
+        .filter((promise): promise is Promise<void> => Boolean(promise));
+      if (!running.length) {
+        const queued = this.evictionQueue.splice(0, MAX_CONCURRENT_EVICTION_FLUSHES);
+        if (!queued.length) break;
+        await Promise.all(queued.map((buffer) => this.flushBuffer(buffer, buffer.mutationVersion, { resetBackoff: true }).finally(() => {
+          this.evicting.delete(buffer);
+        })));
+      } else {
+        await Promise.all(running);
+      }
+    }
   }
 
-  private flushBuffer(buffer: Buffer, requiredVersion = buffer.mutationVersion): Promise<void> {
+  private flushBuffer(
+    buffer: Buffer,
+    requiredVersion = buffer.mutationVersion,
+    options?: { resetBackoff?: boolean },
+  ): Promise<void> {
+    if (options?.resetBackoff) buffer.consecutiveFailures = 0;
     const existing = this.inflightFlushes.get(buffer);
     if (existing) {
       if (requiredVersion <= buffer.flushingVersion || buffer.discarded) return existing;
@@ -452,7 +518,8 @@ export class HistoryTailCache {
       // spinning on persistent disk errors).
       return existing.then(() => {
         if (buffer.discarded || buffer.persistedVersion >= requiredVersion || !buffer.dirty) return;
-        return this.flushBuffer(buffer, Math.max(requiredVersion, buffer.mutationVersion));
+        if (!options?.resetBackoff && buffer.consecutiveFailures > MAX_AUTO_FLUSH_RETRIES) return;
+        return this.flushBuffer(buffer, Math.max(requiredVersion, buffer.mutationVersion), options);
       });
     }
     if ((!buffer.dirty && buffer.persistedVersion >= requiredVersion) || buffer.discarded) return Promise.resolve();
@@ -470,6 +537,8 @@ export class HistoryTailCache {
       if (buffer.discarded || !this.isEpochCurrent(buffer.backendId, buffer.conversationId, epoch)) return;
       const rid = await this.recipientFor(buffer.backendId).catch(() => undefined);
       if (!this.enabled || !rid || !buffer.events.size || buffer.discarded || !this.isEpochCurrent(buffer.backendId, buffer.conversationId, epoch)) return;
+      // Refuse to write if this buffer was already bound to a different recipient id.
+      if (buffer.rid && buffer.rid !== rid) return;
       const writeVersion = buffer.mutationVersion;
       buffer.flushingVersion = writeVersion;
       buffer.dirty = false;
@@ -496,21 +565,32 @@ export class HistoryTailCache {
       try {
         if (buffer.discarded || !this.isEpochCurrent(buffer.backendId, buffer.conversationId, epoch)) return;
         await this.store.putTail(tail, meta);
+        buffer.consecutiveFailures = 0;
         buffer.persistedVersion = Math.max(buffer.persistedVersion, writeVersion);
         if (buffer.mutationVersion > writeVersion) buffer.dirty = true;
         await this.enforceQuota();
         this.changed();
       } catch (error) {
+        buffer.consecutiveFailures += 1;
         if (!buffer.discarded) buffer.dirty = true;
         warn('write', error);
       }
     }).finally(() => {
       if (this.inflightFlushes.get(buffer) === run) this.inflightFlushes.delete(buffer);
       if (this.keyFlushTail.get(bKey) === run) this.keyFlushTail.delete(bKey);
-      // If a newer mutation landed while this flush succeeded on an active
-      // buffer, ensure a debounced follow-up flush is scheduled.
-      if (!buffer.discarded && buffer.dirty && buffer.mutationVersion > buffer.persistedVersion && this.buffers.get(bKey) === buffer && !buffer.timer) {
-        this.schedule(bKey, buffer);
+      // Schedule follow-up flush with bounded exponential backoff on persistent failures.
+      if (
+        !buffer.discarded
+        && buffer.dirty
+        && buffer.mutationVersion > buffer.persistedVersion
+        && this.buffers.get(bKey) === buffer
+        && !buffer.timer
+      ) {
+        if (buffer.consecutiveFailures === 0) {
+          this.schedule(bKey, buffer, HISTORY_CACHE_FLUSH_DELAY_MS);
+        } else if (buffer.consecutiveFailures <= MAX_AUTO_FLUSH_RETRIES) {
+          this.schedule(bKey, buffer, HISTORY_CACHE_FLUSH_DELAY_MS * (2 ** (buffer.consecutiveFailures - 1)));
+        }
       }
     });
     this.inflightFlushes.set(buffer, run);
@@ -536,8 +616,8 @@ export class HistoryTailCache {
    * buffer so later events extend it. `null` when nothing usable is stored
    * or the cache cannot be read. */
   async read(backendId: string, conversationId: string): Promise<CachedHistoryTail | null> {
-    await this.loaded;
     const epoch = this.snapshotEpoch(backendId, conversationId);
+    await this.loaded;
     const rid = await this.recipientFor(backendId).catch(() => undefined);
     const bKey = bufferKey(backendId, conversationId);
     if (!this.enabled || !rid || this.plaintext.has(bKey) || !this.isEpochCurrent(backendId, conversationId, epoch)) return null;
@@ -645,6 +725,14 @@ export class HistoryTailCache {
         this.pendingOutlines.delete(key);
       }
     }
+    const inflightWraps = this.inflightWrapConvs.get(backendId);
+    if (inflightWraps) {
+      for (const conversationId of inflightWraps.keys()) {
+        if (!conversationIds.has(conversationId)) {
+          this.bumpConvEpoch(backendId, conversationId);
+        }
+      }
+    }
     try {
       const [metas, wrapKeys] = await Promise.all([
         this.store.listTailMeta(),
@@ -737,37 +825,63 @@ export class HistoryTailCache {
     };
   }
 
+  private trackInflightWraps(backendId: string, conversationIds: readonly string[]): () => void {
+    let map = this.inflightWrapConvs.get(backendId);
+    if (!map) {
+      map = new Map();
+      this.inflightWrapConvs.set(backendId, map);
+    }
+    for (const id of conversationIds) {
+      map.set(id, (map.get(id) ?? 0) + 1);
+    }
+    return () => {
+      const current = this.inflightWrapConvs.get(backendId);
+      if (!current) return;
+      for (const id of conversationIds) {
+        const count = (current.get(id) ?? 0) - 1;
+        if (count <= 0) current.delete(id);
+        else current.set(id, count);
+      }
+      if (current.size === 0) this.inflightWrapConvs.delete(backendId);
+    };
+  }
+
   /** Wraps the device's wrap fetcher: wraps already stored answer without a
    * round trip (and offline); fetched ones are stored for the next time. */
   wrapsFetcher(backendId: string, fetch: HistoryWrapsFetcher): HistoryWrapsFetcher {
     return async (request) => {
       if (!this.enabled) return fetch(request);
       const epoch = this.snapshotEpoch(backendId, request.conversationId);
-      const keyOf = (kid: string) => wrapKey(backendId, request.rid, request.conversationId, kid);
-      let stored: Record<string, HistoryWrappedKeyJson> = {};
+      const untrack = this.trackInflightWraps(backendId, [request.conversationId]);
       try {
-        stored = await this.store.getWraps(request.kids.map(keyOf));
-      } catch (error) {
-        warn('read wraps', error);
+        const keyOf = (kid: string) => wrapKey(backendId, request.rid, request.conversationId, kid);
+        let stored: Record<string, HistoryWrappedKeyJson> = {};
+        try {
+          stored = await this.store.getWraps(request.kids.map(keyOf));
+        } catch (error) {
+          warn('read wraps', error);
+        }
+        const result: Record<string, HistoryWrappedKeyJson> = {};
+        const missing: string[] = [];
+        for (const kid of request.kids) {
+          const wrap = stored[keyOf(kid)];
+          if (wrap) result[kid] = wrap;
+          else missing.push(kid);
+        }
+        if (!missing.length) return result;
+        const fetched = await fetch({ ...request, kids: missing });
+        Object.assign(result, fetched);
+        const entries = Object.entries(fetched).map(([kid, wrap]) => ({ key: keyOf(kid), wrap }));
+        if (this.enabled && entries.length && this.isEpochCurrent(backendId, request.conversationId, epoch)) {
+          void this.store.putWraps(entries).then(() => {
+            this.cachedWrapStats = null;
+            this.scheduleWrapChanged();
+          }, (error: unknown) => warn('write wraps', error));
+        }
+        return result;
+      } finally {
+        untrack();
       }
-      const result: Record<string, HistoryWrappedKeyJson> = {};
-      const missing: string[] = [];
-      for (const kid of request.kids) {
-        const wrap = stored[keyOf(kid)];
-        if (wrap) result[kid] = wrap;
-        else missing.push(kid);
-      }
-      if (!missing.length) return result;
-      const fetched = await fetch({ ...request, kids: missing });
-      Object.assign(result, fetched);
-      const entries = Object.entries(fetched).map(([kid, wrap]) => ({ key: keyOf(kid), wrap }));
-      if (this.enabled && entries.length && this.isEpochCurrent(backendId, request.conversationId, epoch)) {
-        void this.store.putWraps(entries).then(() => {
-          this.cachedWrapStats = null;
-          this.scheduleWrapChanged();
-        }, (error: unknown) => warn('write wraps', error));
-      }
-      return result;
     };
   }
 
@@ -779,55 +893,62 @@ export class HistoryTailCache {
       if (!this.enabled) return fetch(request);
       const baseEpoch = this.snapshotEpoch(backendId);
       const convEpochById = new Map<string, number>();
+      const convIds: string[] = [];
       for (const item of request.items) {
+        convIds.push(item.conversationId);
         convEpochById.set(item.conversationId, this.convEpochs.get(bufferKey(backendId, item.conversationId)) ?? 0);
       }
-      const keyOf = (conversationId: string, kid: string) => wrapKey(backendId, request.rid, conversationId, kid);
-      const allKeys: string[] = [];
-      for (const item of request.items) {
-        for (const kid of item.kids) allKeys.push(keyOf(item.conversationId, kid));
-      }
-      let stored: Record<string, HistoryWrappedKeyJson> = {};
-      if (allKeys.length) {
-        try {
-          stored = await this.store.getWraps(allKeys);
-        } catch (error) {
-          warn('read wraps batch', error);
+      const untrack = this.trackInflightWraps(backendId, convIds);
+      try {
+        const keyOf = (conversationId: string, kid: string) => wrapKey(backendId, request.rid, conversationId, kid);
+        const allKeys: string[] = [];
+        for (const item of request.items) {
+          for (const kid of item.kids) allKeys.push(keyOf(item.conversationId, kid));
         }
-      }
-      const result: Record<string, Record<string, HistoryWrappedKeyJson>> = {};
-      const missingItems: { conversationId: string; kids: string[] }[] = [];
-      for (const item of request.items) {
-        const found: Record<string, HistoryWrappedKeyJson> = {};
-        const missingKids: string[] = [];
-        for (const kid of item.kids) {
-          const wrap = stored[keyOf(item.conversationId, kid)];
-          if (wrap) found[kid] = wrap;
-          else missingKids.push(kid);
+        let stored: Record<string, HistoryWrappedKeyJson> = {};
+        if (allKeys.length) {
+          try {
+            stored = await this.store.getWraps(allKeys);
+          } catch (error) {
+            warn('read wraps batch', error);
+          }
         }
-        if (Object.keys(found).length) result[item.conversationId] = found;
-        if (missingKids.length) missingItems.push({ conversationId: item.conversationId, kids: missingKids });
-      }
-      if (!missingItems.length) return result;
-      const fetched = await fetch({ items: missingItems, rid: request.rid });
-      const entries: StoredHistoryWrap[] = [];
-      const stillValidBase = this.enabled && this.isEpochCurrent(backendId, undefined, baseEpoch);
-      for (const [conversationId, wraps] of Object.entries(fetched)) {
-        const target = result[conversationId] ?? (result[conversationId] = {});
-        const convValid = stillValidBase
-          && (this.convEpochs.get(bufferKey(backendId, conversationId)) ?? 0) === (convEpochById.get(conversationId) ?? 0);
-        for (const [kid, wrap] of Object.entries(wraps)) {
-          target[kid] = wrap;
-          if (convValid) entries.push({ key: keyOf(conversationId, kid), wrap });
+        const result: Record<string, Record<string, HistoryWrappedKeyJson>> = {};
+        const missingItems: { conversationId: string; kids: string[] }[] = [];
+        for (const item of request.items) {
+          const found: Record<string, HistoryWrappedKeyJson> = {};
+          const missingKids: string[] = [];
+          for (const kid of item.kids) {
+            const wrap = stored[keyOf(item.conversationId, kid)];
+            if (wrap) found[kid] = wrap;
+            else missingKids.push(kid);
+          }
+          if (Object.keys(found).length) result[item.conversationId] = found;
+          if (missingKids.length) missingItems.push({ conversationId: item.conversationId, kids: missingKids });
         }
+        if (!missingItems.length) return result;
+        const fetched = await fetch({ items: missingItems, rid: request.rid });
+        const entries: StoredHistoryWrap[] = [];
+        const stillValidBase = this.enabled && this.isEpochCurrent(backendId, undefined, baseEpoch);
+        for (const [conversationId, wraps] of Object.entries(fetched)) {
+          const target = result[conversationId] ?? (result[conversationId] = {});
+          const convValid = stillValidBase
+            && (this.convEpochs.get(bufferKey(backendId, conversationId)) ?? 0) === (convEpochById.get(conversationId) ?? 0);
+          for (const [kid, wrap] of Object.entries(wraps)) {
+            target[kid] = wrap;
+            if (convValid) entries.push({ key: keyOf(conversationId, kid), wrap });
+          }
+        }
+        if (stillValidBase && entries.length) {
+          void this.store.putWraps(entries).then(() => {
+            this.cachedWrapStats = null;
+            this.scheduleWrapChanged();
+          }, (error: unknown) => warn('write wraps batch', error));
+        }
+        return result;
+      } finally {
+        untrack();
       }
-      if (stillValidBase && entries.length) {
-        void this.store.putWraps(entries).then(() => {
-          this.cachedWrapStats = null;
-          this.scheduleWrapChanged();
-        }, (error: unknown) => warn('write wraps batch', error));
-      }
-      return result;
     };
   }
 }
