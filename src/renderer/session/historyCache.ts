@@ -57,14 +57,26 @@ export type HistoryCacheStore = {
   getTail: (key: string) => Promise<StoredHistoryTail | undefined>;
   putTail: (tail: StoredHistoryTail, meta: HistoryTailMeta) => Promise<void>;
   putTailMeta: (meta: HistoryTailMeta) => Promise<void>;
+  /** Lightweight `usedAt` touch preserving original `savedAt` and `bytes`. */
+  touchTailMeta?: (key: string, usedAt: number) => Promise<void>;
   listTailMeta: () => Promise<HistoryTailMeta[]>;
   deleteTails: (keys: string[]) => Promise<void>;
   getWraps: (keys: string[]) => Promise<Record<string, HistoryWrappedKeyJson>>;
   putWraps: (entries: StoredHistoryWrap[]) => Promise<void>;
   deleteWraps: (keys: string[]) => Promise<void>;
   listWrapKeys: (backendId: string) => Promise<string[]>;
+  /** Optional wrap count and logical byte estimate across all stored wraps. */
+  wrapUsage?: () => Promise<{ count: number; bytes: number }>;
   deleteBackend: (backendId: string) => Promise<void>;
   clear: () => Promise<void>;
+};
+
+export type HistoryCacheUsage = {
+  conversations: number;
+  bytes: number;
+  tailBytes: number;
+  wrapBytes: number;
+  wraps: number;
 };
 
 /** A cached tail ready to decrypt: ascending, contiguous sequences. */
@@ -73,12 +85,16 @@ export type CachedHistoryTail = { events: HistoryWireEvent[]; frames: Record<str
 type Buffer = {
   backendId: string;
   conversationId: string;
+  rid?: string;
   events: Map<number, HistoryWireEvent>;
   frames: Record<string, unknown>;
   outline?: OutlineBuffer;
   dirty: boolean;
   touchedAt: number;
+  savedAt?: number;
+  bytes?: number;
   timer: ReturnType<typeof setTimeout> | null;
+  discarded?: boolean;
 };
 
 type OutlineBuffer = { sequences: number[]; events: Map<number, HistoryWireEvent>; frames: Record<string, unknown> };
@@ -112,6 +128,15 @@ const warn = (action: string, error: unknown) => console.warn(`[history-cache] $
 
 export class HistoryTailCache {
   private readonly buffers = new Map<string, Buffer>();
+  /** Buffers evicted from the active LRU map while their final flush runs. */
+  private readonly evicting = new Set<Buffer>();
+  /** Deduplicates concurrent flushes of the same buffer instance. */
+  private readonly inflightFlushes = new Map<Buffer, Promise<void>>();
+  /** Serializes writes per `(backendId, conversationId)` so a re-opened buffer
+   * can never be overwritten by an older evicted buffer's slow `putTail`. */
+  private readonly keyFlushTail = new Map<string, Promise<void>>();
+  /** Deduplicates concurrent IDB tail reads (e.g. `read()` + `readOutline()`). */
+  private readonly inflightReads = new Map<string, Promise<StoredHistoryTail | undefined>>();
   /** Conversations that delivered plaintext (legacy history) or are
    * private (RAM-only): never cached. */
   private readonly plaintext = new Set<string>();
@@ -128,6 +153,27 @@ export class HistoryTailCache {
     private readonly settingsKey: string,
     private readonly now: () => number = Date.now,
   ) {}
+
+  /** Shared in-flight lookup so cold `read()` and `readOutline()` issue one IDB read. */
+  private readTailRecord(storeKey: string): Promise<StoredHistoryTail | undefined> {
+    const running = this.inflightReads.get(storeKey);
+    if (running) return running;
+    const promise = this.store.getTail(storeKey).finally(() => {
+      if (this.inflightReads.get(storeKey) === promise) this.inflightReads.delete(storeKey);
+    });
+    this.inflightReads.set(storeKey, promise);
+    return promise;
+  }
+
+  private snapshotOutline(outline: OutlineBuffer): StoredTurnOutline {
+    const outlineEvents = [...outline.events.entries()].sort((a, b) => a[0] - b[0]).map(([, event]) => event);
+    const outlineFrames: Record<string, unknown> = {};
+    for (const id of new Set(outlineEvents.flatMap(frameIdsOf))) {
+      if (id in outline.frames) outlineFrames[id] = outline.frames[id];
+    }
+    outline.frames = outlineFrames;
+    return { sequences: [...outline.sequences], events: outlineEvents, frames: outlineFrames };
+  }
 
   /** The switch loads on first use: the desktop store is not reachable yet
    * while modules load (the demo installs its bridge afterwards). */
@@ -236,9 +282,14 @@ export class HistoryTailCache {
   async readOutline(backendId: string, conversationId: string): Promise<StoredTurnOutline | null> {
     await this.loaded;
     const rid = await this.recipientFor(backendId).catch(() => undefined);
-    if (!this.enabled || !rid || this.plaintext.has(bufferKey(backendId, conversationId))) return null;
+    const bKey = bufferKey(backendId, conversationId);
+    if (!this.enabled || !rid || this.plaintext.has(bKey)) return null;
+    const active = this.buffers.get(bKey);
+    if (active?.outline?.sequences.length && (!active.rid || active.rid === rid)) {
+      return this.snapshotOutline(active.outline);
+    }
     try {
-      const outline = (await this.store.getTail(tailKey(backendId, rid, conversationId)))?.outline;
+      const outline = (await this.readTailRecord(tailKey(backendId, rid, conversationId)))?.outline;
       return outline?.sequences.length ? outline : null;
     } catch (error) {
       warn('read outline', error);
@@ -247,14 +298,31 @@ export class HistoryTailCache {
   }
 
   private createBuffer(key: string, backendId: string, conversationId: string): Buffer {
-    if (this.buffers.size >= MAX_BUFFERS) {
+    while (this.buffers.size >= MAX_BUFFERS) {
       const oldest = [...this.buffers.entries()].sort((a, b) => a[1].touchedAt - b[1].touchedAt)[0];
-      if (oldest) {
-        const [oldestKey] = oldest;
-        void this.flush(oldestKey).finally(() => this.dropBuffer(oldestKey));
+      if (!oldest) break;
+      const [oldestKey, oldestBuffer] = oldest;
+      // Immediately detach from the active map so concurrent opens evict the
+      // next-oldest entry rather than repeatedly picking the same key, and
+      // never drop a newly created buffer with the same key when flush ends.
+      if (oldestBuffer.timer) {
+        clearTimeout(oldestBuffer.timer);
+        oldestBuffer.timer = null;
+      }
+      this.buffers.delete(oldestKey);
+      if (oldestBuffer.dirty) {
+        this.evicting.add(oldestBuffer);
+        void this.flushBuffer(oldestBuffer).finally(() => {
+          this.evicting.delete(oldestBuffer);
+        });
       }
     }
     const buffer: Buffer = { backendId, conversationId, events: new Map(), frames: {}, dirty: false, touchedAt: this.now(), timer: null };
+    for (const evicted of this.evicting) {
+      if (bufferKey(evicted.backendId, evicted.conversationId) === key) {
+        evicted.discarded = true;
+      }
+    }
     const outline = this.pendingOutlines.get(key);
     if (outline) {
       buffer.outline = outline;
@@ -276,61 +344,83 @@ export class HistoryTailCache {
     if (buffer.timer) clearTimeout(buffer.timer);
     buffer.timer = setTimeout(() => {
       buffer.timer = null;
-      void this.flush(key);
+      if (this.buffers.get(key) === buffer) void this.flushBuffer(buffer);
     }, HISTORY_CACHE_FLUSH_DELAY_MS);
   }
 
   private dropBuffer(key: string): void {
     const buffer = this.buffers.get(key);
-    if (buffer?.timer) clearTimeout(buffer.timer);
-    this.buffers.delete(key);
+    if (buffer) {
+      buffer.discarded = true;
+      if (buffer.timer) clearTimeout(buffer.timer);
+      buffer.timer = null;
+      this.buffers.delete(key);
+    }
+    for (const evicted of this.evicting) {
+      if (bufferKey(evicted.backendId, evicted.conversationId) === key) evicted.discarded = true;
+    }
     this.pendingOutlines.delete(key);
   }
 
   /** Writes every changed tail now (conversation switch, window hidden). */
   async flushAll(): Promise<void> {
-    await Promise.all([...this.buffers.keys()].map((key) => this.flush(key)));
+    const active = [...this.buffers.values()].map((buffer) => this.flushBuffer(buffer));
+    const pendingEvictions = [...this.evicting].map((buffer) => this.inflightFlushes.get(buffer) ?? this.flushBuffer(buffer));
+    await Promise.all([...active, ...pendingEvictions]);
   }
 
-  private async flush(key: string): Promise<void> {
-    const buffer = this.buffers.get(key);
-    if (!buffer?.dirty) return;
+  private flushBuffer(buffer: Buffer): Promise<void> {
+    const existing = this.inflightFlushes.get(buffer);
+    if (existing) return existing;
+    if (!buffer.dirty || buffer.discarded) return Promise.resolve();
     if (buffer.timer) {
       clearTimeout(buffer.timer);
       buffer.timer = null;
     }
-    await this.loaded;
-    const rid = await this.recipientFor(buffer.backendId).catch(() => undefined);
-    if (!this.enabled || !rid || !buffer.events.size) return;
-    buffer.dirty = false;
-    const events = [...buffer.events.entries()].sort((a, b) => a[0] - b[0]).map(([, event]) => event);
-    const referenced = new Set(events.flatMap(frameIdsOf));
-    const frames: Record<string, unknown> = {};
-    for (const id of referenced) if (id in buffer.frames) frames[id] = buffer.frames[id];
-    buffer.frames = frames;
-    const storeKey = tailKey(buffer.backendId, rid, buffer.conversationId);
-    const tail: StoredHistoryTail = { key: storeKey, events, frames };
-    if (buffer.outline?.sequences.length) {
-      const outlineEvents = [...buffer.outline.events.entries()].sort((a, b) => a[0] - b[0]).map(([, event]) => event);
-      const outlineFrames: Record<string, unknown> = {};
-      for (const id of new Set(outlineEvents.flatMap(frameIdsOf))) if (id in buffer.outline.frames) outlineFrames[id] = buffer.outline.frames[id];
-      buffer.outline.frames = outlineFrames;
-      tail.outline = { sequences: [...buffer.outline.sequences], events: outlineEvents, frames: outlineFrames };
-    }
-    const at = this.now();
-    const meta: HistoryTailMeta = {
-      key: storeKey, backendId: buffer.backendId, rid, conversationId: buffer.conversationId,
-      firstSequence: sequenceOf(events[0]), lastSequence: sequenceOf(events[events.length - 1]),
-      savedAt: at, usedAt: at, bytes: JSON.stringify(tail).length,
-    };
-    try {
-      await this.store.putTail(tail, meta);
-      await this.enforceQuota();
-      this.changed();
-    } catch (error) {
-      buffer.dirty = true;
-      warn('write', error);
-    }
+    const bKey = bufferKey(buffer.backendId, buffer.conversationId);
+    const prior = this.keyFlushTail.get(bKey) ?? Promise.resolve();
+    const run = prior.catch(() => undefined).then(async () => {
+      await this.loaded;
+      if (buffer.discarded) return;
+      const rid = await this.recipientFor(buffer.backendId).catch(() => undefined);
+      if (!this.enabled || !rid || !buffer.events.size || buffer.discarded) return;
+      buffer.dirty = false;
+      buffer.rid = rid;
+      const events = [...buffer.events.entries()].sort((a, b) => a[0] - b[0]).map(([, event]) => event);
+      const referenced = new Set(events.flatMap(frameIdsOf));
+      const frames: Record<string, unknown> = {};
+      for (const id of referenced) if (id in buffer.frames) frames[id] = buffer.frames[id];
+      buffer.frames = frames;
+      const storeKey = tailKey(buffer.backendId, rid, buffer.conversationId);
+      const tail: StoredHistoryTail = { key: storeKey, events, frames };
+      if (buffer.outline?.sequences.length) {
+        tail.outline = this.snapshotOutline(buffer.outline);
+      }
+      const at = this.now();
+      const bytes = JSON.stringify(tail).length;
+      buffer.savedAt = at;
+      buffer.bytes = bytes;
+      const meta: HistoryTailMeta = {
+        key: storeKey, backendId: buffer.backendId, rid, conversationId: buffer.conversationId,
+        firstSequence: sequenceOf(events[0]), lastSequence: sequenceOf(events[events.length - 1]),
+        savedAt: at, usedAt: buffer.touchedAt, bytes,
+      };
+      try {
+        if (buffer.discarded) return;
+        await this.store.putTail(tail, meta);
+        await this.enforceQuota();
+        this.changed();
+      } catch (error) {
+        if (!buffer.discarded) buffer.dirty = true;
+        warn('write', error);
+      }
+    }).finally(() => {
+      if (this.inflightFlushes.get(buffer) === run) this.inflightFlushes.delete(buffer);
+      if (this.keyFlushTail.get(bKey) === run) this.keyFlushTail.delete(bKey);
+    });
+    this.inflightFlushes.set(buffer, run);
+    this.keyFlushTail.set(bKey, run);
+    return run;
   }
 
   private async enforceQuota(): Promise<void> {
@@ -350,16 +440,19 @@ export class HistoryTailCache {
   async read(backendId: string, conversationId: string): Promise<CachedHistoryTail | null> {
     await this.loaded;
     const rid = await this.recipientFor(backendId).catch(() => undefined);
-    if (!this.enabled || !rid || this.plaintext.has(bufferKey(backendId, conversationId))) return null;
+    const bKey = bufferKey(backendId, conversationId);
+    if (!this.enabled || !rid || this.plaintext.has(bKey)) return null;
     const key = tailKey(backendId, rid, conversationId);
     try {
-      const tail = await this.store.getTail(key);
+      const tail = await this.readTailRecord(key);
       if (!tail?.events.length) return null;
       const first = sequenceOf(tail.events[0]);
       const last = sequenceOf(tail.events[tail.events.length - 1]);
       if (!first || last - first + 1 !== tail.events.length) return null;
-      const buffer = this.buffers.get(bufferKey(backendId, conversationId))
-        ?? this.createBuffer(bufferKey(backendId, conversationId), backendId, conversationId);
+      const buffer = this.buffers.get(bKey)
+        ?? this.createBuffer(bKey, backendId, conversationId);
+      buffer.rid = rid;
+      buffer.touchedAt = this.now();
       for (const event of tail.events) {
         const sequence = sequenceOf(event);
         if (sequence && !buffer.events.has(sequence)) buffer.events.set(sequence, event);
@@ -373,10 +466,18 @@ export class HistoryTailCache {
         };
       }
       this.keepContiguousTail(buffer);
-      void this.store.putTailMeta({
-        key, backendId, rid, conversationId, firstSequence: first, lastSequence: last,
-        savedAt: this.now(), usedAt: this.now(), bytes: JSON.stringify(tail).length,
-      }).catch((error: unknown) => warn('touch', error));
+      const usedAt = this.now();
+      if (this.store.touchTailMeta) {
+        void this.store.touchTailMeta(key, usedAt).catch((error: unknown) => warn('touch', error));
+      } else {
+        const bytes = buffer.bytes ?? JSON.stringify(tail).length;
+        buffer.bytes = bytes;
+        const savedAt = buffer.savedAt ?? usedAt;
+        void this.store.putTailMeta({
+          key, backendId, rid, conversationId, firstSequence: first, lastSequence: last,
+          savedAt, usedAt, bytes,
+        }).catch((error: unknown) => warn('touch', error));
+      }
       return { events: tail.events, frames: tail.frames };
     } catch (error) {
       warn('read', error);
@@ -415,12 +516,46 @@ export class HistoryTailCache {
     }
   }
 
-  /** Keeps only conversations the backend still lists. */
+  /** Keeps only conversations the backend still lists (batched: one metadata
+   * scan and one wrap-key scan per backend, also pruning orphaned wraps whose
+   * tails were evicted earlier). */
   async retainConversations(backendId: string, conversationIds: ReadonlySet<string>): Promise<void> {
+    for (const [key, buffer] of [...this.buffers]) {
+      if (buffer.backendId === backendId && !conversationIds.has(buffer.conversationId)) {
+        this.dropBuffer(key);
+      }
+    }
+    for (const evicted of this.evicting) {
+      if (evicted.backendId === backendId && !conversationIds.has(evicted.conversationId)) {
+        evicted.discarded = true;
+      }
+    }
     try {
-      const metas = await this.store.listTailMeta();
-      const gone = [...new Set(metas.filter((meta) => meta.backendId === backendId && !conversationIds.has(meta.conversationId)).map((meta) => meta.conversationId))];
-      for (const conversationId of gone) await this.forgetConversation(backendId, conversationId);
+      const [metas, wrapKeys] = await Promise.all([
+        this.store.listTailMeta(),
+        this.store.listWrapKeys(backendId),
+      ]);
+      const staleTailKeys: string[] = [];
+      for (let i = 0; i < metas.length; i++) {
+        const meta = metas[i];
+        if (meta.backendId === backendId && !conversationIds.has(meta.conversationId)) {
+          staleTailKeys.push(meta.key);
+        }
+      }
+      const staleWrapKeys: string[] = [];
+      for (let i = 0; i < wrapKeys.length; i++) {
+        const key = wrapKeys[i];
+        const conversationId = key.split('\u0000')[2];
+        if (conversationId && !conversationIds.has(conversationId)) {
+          staleWrapKeys.push(key);
+        }
+      }
+      if (!staleTailKeys.length && !staleWrapKeys.length) return;
+      await Promise.all([
+        staleTailKeys.length ? this.store.deleteTails(staleTailKeys) : Promise.resolve(),
+        staleWrapKeys.length ? this.store.deleteWraps(staleWrapKeys) : Promise.resolve(),
+      ]);
+      this.changed();
     } catch (error) {
       warn('prune', error);
     }
@@ -430,6 +565,7 @@ export class HistoryTailCache {
    * removed: everything cached for it goes. */
   async forgetBackend(backendId: string): Promise<void> {
     for (const [key, buffer] of [...this.buffers]) if (buffer.backendId === backendId) this.dropBuffer(key);
+    for (const evicted of this.evicting) if (evicted.backendId === backendId) evicted.discarded = true;
     try {
       await this.store.deleteBackend(backendId);
       this.changed();
@@ -440,6 +576,7 @@ export class HistoryTailCache {
 
   async clearAll(): Promise<void> {
     for (const key of [...this.buffers.keys()]) this.dropBuffer(key);
+    for (const evicted of this.evicting) evicted.discarded = true;
     try {
       await this.store.clear();
     } finally {
@@ -447,9 +584,19 @@ export class HistoryTailCache {
     }
   }
 
-  async usage(): Promise<{ conversations: number; bytes: number }> {
-    const metas = await this.store.listTailMeta();
-    return { conversations: metas.length, bytes: metas.reduce((sum, meta) => sum + meta.bytes, 0) };
+  async usage(): Promise<HistoryCacheUsage> {
+    const [metas, wrapStats] = await Promise.all([
+      this.store.listTailMeta(),
+      this.store.wrapUsage ? this.store.wrapUsage().catch(() => ({ count: 0, bytes: 0 })) : Promise.resolve({ count: 0, bytes: 0 }),
+    ]);
+    const tailBytes = metas.reduce((sum, meta) => sum + meta.bytes, 0);
+    return {
+      conversations: metas.length,
+      bytes: tailBytes + wrapStats.bytes,
+      tailBytes,
+      wrapBytes: wrapStats.bytes,
+      wraps: wrapStats.count,
+    };
   }
 
   /** Wraps the device's wrap fetcher: wraps already stored answer without a

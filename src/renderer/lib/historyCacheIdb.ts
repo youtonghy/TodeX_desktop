@@ -64,6 +64,13 @@ export function createIndexedDbHistoryCacheStore(factory?: IDBFactory): HistoryC
       tx.objectStore(META).put(meta);
       await done(tx);
     },
+    async touchTailMeta(key, usedAt) {
+      const tx = await transaction([META], 'readwrite');
+      const store = tx.objectStore(META);
+      const existing = (await request(store.get(key))) as HistoryTailMeta | undefined;
+      if (existing) store.put({ ...existing, usedAt });
+      await done(tx);
+    },
     async listTailMeta() {
       const tx = await transaction([META], 'readonly');
       return (await request(tx.objectStore(META).getAll())) as HistoryTailMeta[];
@@ -100,6 +107,15 @@ export function createIndexedDbHistoryCacheStore(factory?: IDBFactory): HistoryC
     async listWrapKeys(backendId) {
       const tx = await transaction([WRAPS], 'readonly');
       return (await request(tx.objectStore(WRAPS).getAllKeys(backendRange(backendId)))).map(String);
+    },
+    async wrapUsage() {
+      const tx = await transaction([WRAPS], 'readonly');
+      const entries = (await request(tx.objectStore(WRAPS).getAll())) as StoredHistoryWrap[];
+      let bytes = 0;
+      for (let i = 0; i < entries.length; i++) {
+        bytes += entries[i].key.length + JSON.stringify(entries[i].wrap).length;
+      }
+      return { count: entries.length, bytes };
     },
     async deleteBackend(backendId) {
       const tx = await transaction([TAILS, META, WRAPS], 'readwrite');
