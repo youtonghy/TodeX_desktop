@@ -4,7 +4,7 @@ import { backendRateLimitState } from '../sessionRateLimit';
 import { t } from '../../i18n';
 import { type ConversationContext, type ConversationRecord, defaultConnectionHealth, formatResetInstant, hasBackendQueue, isPrivateConversation, MAX_USAGE_RECORDS, type MentionReference, type TimelineEntry, workspaceForConversation, type WorkspaceMentionHistory } from '../helpers';
 import { smartRunFinished } from '../smartWorkMode';
-import { historyRetryRequest } from '@todex/protocol/historyEncryption';
+import { historyRetryRequest, isHistoryEncryptedPayload } from '@todex/protocol/historyEncryption';
 import { attachmentsFromRequestContent, bindSentAttachmentEvents, groupAttachmentRefillRanges, type AttachmentRefillTarget } from '../sentAttachments';
 import { piExtensionPlainText } from '../../components/piExtensionPresentation';
 import { toast } from '../../components/ui/toast-store';
@@ -215,8 +215,104 @@ export function useConversationRecoveryCoordinator({ core, persistence, catalog 
   const refilledAttachmentEvents = useRef(new Set<string>());
   const refillingAttachmentEvents = useRef(new Set<string>());
   const attachmentRefillFailedAt = useRef(new Map<string, number>());
+  const attachmentRefillQueueRef = useRef<Array<{ localId: string; v2Id: string; afterSequence: number; limit: number; targets: AttachmentRefillTarget[]; pagesLeft: number }>>([]);
+  const attachmentRefillActiveRef = useRef(0);
   const ATTACHMENT_REFILL_RETRY_MS = 15_000;
   const ATTACHMENT_REFILL_CONCURRENCY = 2;
+  const ATTACHMENT_REFILL_MAX_CONTINUATIONS = 4;
+  const drainAttachmentRefillQueue = () => {
+    while (attachmentRefillActiveRef.current < ATTACHMENT_REFILL_CONCURRENCY && attachmentRefillQueueRef.current.length > 0) {
+      const task = attachmentRefillQueueRef.current.shift()!;
+      attachmentRefillActiveRef.current += 1;
+      void (async () => {
+        const queuedForContinuation = new Set<string>();
+        try {
+          const page = await decryptedHistoryReplay(
+            task.v2Id,
+            v2ApiForConversation(task.v2Id).replayEvents(task.v2Id, task.afterSequence, task.limit),
+            'full',
+          );
+          const eventsBySequence = new Map<number, ConversationEvent>();
+          let maxReturnedSeq = task.afterSequence;
+          for (const event of page.events) {
+            eventsBySequence.set(event.sequence, event);
+            if (event.sequence > maxReturnedSeq) maxReturnedSeq = event.sequence;
+          }
+          const updates = new Map<string, NonNullable<ReturnType<typeof historyRetryRequest>>>();
+          const missingBeyondPage: AttachmentRefillTarget[] = [];
+          const failedNow = Date.now();
+          for (const target of task.targets) {
+            const event = eventsBySequence.get(target.sequence);
+            if (!event) {
+              if (page.hasMore && target.sequence > maxReturnedSeq && maxReturnedSeq > task.afterSequence && task.pagesLeft > 0) {
+                missingBeyondPage.push(target);
+              } else {
+                // Missing from a complete page or continuation cap reached: cool down and retry on reopen.
+                attachmentRefillFailedAt.current.set(target.eventId, failedNow);
+              }
+              continue;
+            }
+            if (event.eventId && event.eventId !== target.eventId) {
+              // Event identity mismatch (e.g. history rewritten): do not mark settled.
+              attachmentRefillFailedAt.current.set(target.eventId, failedNow);
+              continue;
+            }
+            if (isHistoryEncryptedPayload(event.payload)) {
+              // Detail still locked (key not yet available): remain retryable.
+              attachmentRefillFailedAt.current.set(target.eventId, failedNow);
+              continue;
+            }
+            const request = historyRetryRequest(event.payload);
+            if (request) updates.set(target.eventId, request);
+            refilledAttachmentEvents.current.add(target.eventId);
+            attachmentRefillFailedAt.current.delete(target.eventId);
+          }
+          if (updates.size > 0) {
+            updateSentAttachmentRecords(sentAttachmentRecordsRef.current.map((item) => {
+              if (!item.restored || item.conversationId !== task.localId || !item.eventId) return item;
+              const request = updates.get(item.eventId);
+              if (!request) return item;
+              const attachments = attachmentsFromRequestContent(item.eventId, request.content);
+              return {
+                conversationId: item.conversationId,
+                requestId: item.requestId,
+                eventId: item.eventId,
+                ...(item.turnId ? { turnId: item.turnId } : {}),
+                text: request.text,
+                attachments,
+              };
+            }));
+          }
+          if (missingBeyondPage.length > 0) {
+            const maxTargetSeq = missingBeyondPage[missingBeyondPage.length - 1].sequence;
+            for (const target of missingBeyondPage) queuedForContinuation.add(target.eventId);
+            attachmentRefillQueueRef.current.push({
+              localId: task.localId,
+              v2Id: task.v2Id,
+              afterSequence: maxReturnedSeq,
+              limit: Math.max(1, maxTargetSeq - maxReturnedSeq),
+              targets: missingBeyondPage,
+              pagesLeft: task.pagesLeft - 1,
+            });
+          }
+        } catch (error: unknown) {
+          const failedNow = Date.now();
+          for (const target of task.targets) {
+            attachmentRefillFailedAt.current.set(target.eventId, failedNow);
+          }
+          console.warn('attachments: reading sent messages back failed', error);
+        } finally {
+          for (const target of task.targets) {
+            if (!queuedForContinuation.has(target.eventId)) {
+              refillingAttachmentEvents.current.delete(target.eventId);
+            }
+          }
+          attachmentRefillActiveRef.current = Math.max(0, attachmentRefillActiveRef.current - 1);
+          drainAttachmentRefillQueue();
+        }
+      })();
+    }
+  };
   const refillSentAttachments = (
     localId: string,
     v2Id: string,
@@ -255,7 +351,8 @@ export function useConversationRecoveryCoordinator({ core, persistence, catalog 
       }
     }
 
-    // 2. Collect remaining restored receipts visible in the timeline and batch nearby reads.
+    // 2. Collect remaining restored receipts visible in the timeline and enqueue dense ranges
+    // onto the shared session-level concurrency scheduler.
     let outgoingById: Map<string, TimelineEntry> | null = null;
     const targets: AttachmentRefillTarget[] = [];
     for (const record of sentAttachmentRecordsRef.current) {
@@ -278,61 +375,17 @@ export function useConversationRecoveryCoordinator({ core, persistence, catalog 
     if (targets.length === 0) return;
 
     const ranges = groupAttachmentRefillRanges(targets);
-    let cursor = 0;
-    const runWorker = async () => {
-      while (cursor < ranges.length) {
-        const range = ranges[cursor++];
-        try {
-          const page = await decryptedHistoryReplay(
-            v2Id,
-            v2ApiForConversation(v2Id).replayEvents(v2Id, range.afterSequence, range.limit),
-            'full',
-          );
-          const eventsBySequence = new Map<number, ConversationEvent>();
-          for (const event of page.events) eventsBySequence.set(event.sequence, event);
-          const updates = new Map<string, NonNullable<ReturnType<typeof historyRetryRequest>>>();
-          for (const target of range.targets) {
-            const event = eventsBySequence.get(target.sequence);
-            const request = event ? historyRetryRequest(event.payload) : undefined;
-            if (request) updates.set(target.eventId, request);
-            // Only mark settled when the backend actually returned this event
-            // cleanly; missing events stay retryable on later opens.
-            if (event) {
-              refilledAttachmentEvents.current.add(target.eventId);
-              attachmentRefillFailedAt.current.delete(target.eventId);
-            }
-          }
-          if (updates.size > 0) {
-            updateSentAttachmentRecords(sentAttachmentRecordsRef.current.map((item) => {
-              if (!item.restored || item.conversationId !== localId || !item.eventId) return item;
-              const request = updates.get(item.eventId);
-              if (!request) return item;
-              const attachments = attachmentsFromRequestContent(item.eventId, request.content);
-              return {
-                conversationId: item.conversationId,
-                requestId: item.requestId,
-                eventId: item.eventId,
-                ...(item.turnId ? { turnId: item.turnId } : {}),
-                text: request.text,
-                attachments,
-              };
-            }));
-          }
-        } catch (error: unknown) {
-          const failedNow = Date.now();
-          for (const target of range.targets) {
-            attachmentRefillFailedAt.current.set(target.eventId, failedNow);
-          }
-          console.warn('attachments: reading sent messages back failed', error);
-        } finally {
-          for (const target of range.targets) {
-            refillingAttachmentEvents.current.delete(target.eventId);
-          }
-        }
-      }
-    };
-    const workers = Math.min(ATTACHMENT_REFILL_CONCURRENCY, ranges.length);
-    for (let i = 0; i < workers; i++) void runWorker();
+    for (const range of ranges) {
+      attachmentRefillQueueRef.current.push({
+        localId,
+        v2Id,
+        afterSequence: range.afterSequence,
+        limit: range.limit,
+        targets: range.targets,
+        pagesLeft: ATTACHMENT_REFILL_MAX_CONTINUATIONS,
+      });
+    }
+    drainAttachmentRefillQueue();
   };
   runtimeUpdateRef.current = (state, appliedEvents, recovering, live) => {
     const conversation = stores.conversations.get().find((item) => item.v2ConversationId === state.conversationId || item.id === state.conversationId);
@@ -563,6 +616,8 @@ export function useConversationRecoveryCoordinator({ core, persistence, catalog 
     const conversation = stores.conversations.get().find((item) => item.id === conversationId || item.v2ConversationId === conversationId);
     const v2Id = conversation?.v2ConversationId;
     if (!v2Id || !conversation) return;
+    // Explicit recovery / reconnect invalidates any cached turn-outline freshness.
+    turnOutlineSyncMetaRef.current.delete(conversation.id);
     // Without a loaded runtime a forward replay would read the whole journal;
     // open lazily from the tail instead. A failed open retries as an open so
     // its status settles.
@@ -598,7 +653,13 @@ export function useConversationRecoveryCoordinator({ core, persistence, catalog 
     }
   }, []);
   const TURN_OUTLINE_FRESH_MS = 30_000;
-  const turnOutlineSyncMetaRef = useRef(new Map<string, { v2Id: string; highWater: number; checkedAt: number; complete: boolean }>());
+  const turnOutlineSyncMetaRef = useRef(new Map<string, { v2Id: string; highWater: number; checkedAt: number; complete: boolean; socket: unknown }>());
+  useEffect(() => {
+    const alive = new Set(conversations.map((item) => item.id));
+    for (const id of [...turnOutlineSyncMetaRef.current.keys()]) {
+      if (!alive.has(id)) turnOutlineSyncMetaRef.current.delete(id);
+    }
+  }, [conversations]);
   const sameTurnOutline = (left: TurnOutline | undefined, right: TurnOutline): boolean => {
     if (!left) return false;
     if (left.sequences.length !== right.sequences.length) return false;
@@ -624,7 +685,9 @@ export function useConversationRecoveryCoordinator({ core, persistence, catalog 
     const conversation = stores.conversations.get().find((item) => item.id === conversationId);
     const v2Id = conversation?.v2ConversationId;
     if (!conversation || !v2Id) return Promise.resolve();
-    const currentHighWater = Math.max(
+    const backendId = backendIdForConversation(v2Id);
+    const currentSocket = linksRef.current.get(backendId)?.socket ?? null;
+    const requestHighWater = Math.max(
       conversation.lastSequence ?? 0,
       stores.runtime.get()[conversationId]?.appliedSequence ?? 0,
     );
@@ -634,15 +697,15 @@ export function useConversationRecoveryCoordinator({ core, persistence, catalog 
       existingOutline
       && syncMeta
       && syncMeta.v2Id === v2Id
+      && syncMeta.socket === currentSocket
       && syncMeta.complete
-      && syncMeta.highWater === currentHighWater
+      && syncMeta.highWater === requestHighWater
       && Date.now() - syncMeta.checkedAt < TURN_OUTLINE_FRESH_MS
       && newestUnlabeledTurn(existingOutline) === 0
     ) {
       return Promise.resolve();
     }
     const cacheable = !isPrivateBackendConversation(v2Id);
-    const backendId = backendIdForConversation(v2Id);
     const publish = (outline: TurnOutline) => {
       if (sameTurnOutline(turnOutlinesRef.current[conversationId], outline)) return false;
       turnOutlinesRef.current = { ...turnOutlinesRef.current, [conversationId]: outline };
@@ -692,14 +755,24 @@ export function useConversationRecoveryCoordinator({ core, persistence, catalog 
           stores.conversations.get().find((item) => item.id === conversationId)?.lastSequence ?? 0,
           stores.runtime.get()[conversationId]?.appliedSequence ?? 0,
         );
-        turnOutlineSyncMetaRef.current.set(conversationId, {
-          v2Id,
-          highWater: latestHighWater,
-          checkedAt: Date.now(),
-          complete: newestUnlabeledTurn(outline) === 0,
-        });
+        const latestSocket = linksRef.current.get(backendId)?.socket ?? null;
+        // Only mark the outline fresh at the high-water confirmed when the
+        // request started; if new events landed or the socket changed while
+        // `/turns` was in flight, leave it uncached so the next open rechecks.
+        if (latestHighWater === requestHighWater && latestSocket === currentSocket && newestUnlabeledTurn(outline) === 0) {
+          turnOutlineSyncMetaRef.current.set(conversationId, {
+            v2Id,
+            highWater: requestHighWater,
+            checkedAt: Date.now(),
+            complete: true,
+            socket: currentSocket,
+          });
+        } else {
+          turnOutlineSyncMetaRef.current.delete(conversationId);
+        }
       }
     })().catch((error: unknown) => {
+      turnOutlineSyncMetaRef.current.delete(conversationId);
       console.warn('[turn-outline] load failed', error);
     }).finally(() => {
       turnOutlineLoadsRef.current.delete(conversationId);

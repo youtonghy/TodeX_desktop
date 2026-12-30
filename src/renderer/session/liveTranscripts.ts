@@ -56,18 +56,34 @@ function transcriptDigest(bytes: Uint8Array): string {
   return `${bytes.length}:${(h1 >>> 0).toString(16)}:${(h2 >>> 0).toString(16)}`;
 }
 
+function bytesEqual(left: Uint8Array, right: Uint8Array): boolean {
+  if (left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i++) {
+    if (left[i] !== right[i]) return false;
+  }
+  return true;
+}
+
 export class LiveTranscripts {
   private links: Record<string, LiveTranscriptLink> = {};
   private readonly listeners = new Set<() => void>();
-  private readonly inflight = new Map<string, Promise<LiveTranscriptLink | undefined>>();
-  /** Shares concurrent exports for the same `(sourceId, sequence)` across sibling side chats. */
+  /** Strict FIFO tail promise per sideId so 1 running + N waiters serialize cleanly. */
+  private readonly inflight = new Map<string, Promise<unknown>>();
+  /** Monotonic link generation per sideId; bumped on link/unlink/prune so stale
+   * exports never trigger uploads or overwrite a relinked/unlinked side chat. */
+  private readonly linkGenerations = new Map<string, number>();
+  /** Shares concurrent exports for the exact `(backendId, sourceId, sequence, title)` across sibling side chats. */
   private readonly inflightExports = new Map<string, Promise<{ bytes: Uint8Array<ArrayBuffer>; digest: string }>>();
-  /** Short-lived cache of the latest exported payload per source conversation. */
-  private readonly recentExports = new Map<string, { sequence: number; bytes: Uint8Array<ArrayBuffer>; digest: string }>();
-  /** Last uploaded content digest per side chat so identical renders skip replace/upload. */
-  private readonly uploadedDigests = new Map<string, { backendId: string; uploadId: string; digest: string }>();
+  /** Short-lived cache of the latest exported payload per source conversation version key. */
+  private readonly recentExports = new Map<string, { versionKey: string; bytes: Uint8Array<ArrayBuffer>; digest: string }>();
+  /** Last uploaded payload per side chat (digest + exact bytes) so unchanged renders skip replace/upload without hash-collision risk. */
+  private readonly uploadedDigests = new Map<string, { backendId: string; uploadId: string; digest: string; bytes: Uint8Array<ArrayBuffer> }>();
   private refreshTimer: ReturnType<typeof setTimeout> | undefined;
   private deps: LiveTranscriptDeps | undefined;
+
+  private bumpLinkGeneration(sideId: string): void {
+    this.linkGenerations.set(sideId, (this.linkGenerations.get(sideId) ?? 0) + 1);
+  }
 
   setDeps(deps: LiveTranscriptDeps) {
     this.deps = deps;
@@ -105,6 +121,7 @@ export class LiveTranscripts {
     if (current?.sourceConversationId === sourceId) return null;
     // A new source starts a new file: the side agent must not read the old
     // conversation under a path it was told is another.
+    this.bumpLinkGeneration(sideId);
     this.uploadedDigests.delete(sideId);
     this.update(sideId, { sourceConversationId: sourceId, sourceTitle: source.title });
     return null;
@@ -112,6 +129,7 @@ export class LiveTranscripts {
 
   unlink(sideId: string) {
     if (!(sideId in this.links)) return;
+    this.bumpLinkGeneration(sideId);
     this.uploadedDigests.delete(sideId);
     const { [sideId]: _removed, ...rest } = this.links;
     this.links = rest;
@@ -122,23 +140,25 @@ export class LiveTranscripts {
   prune(existingIds: ReadonlySet<string>) {
     const stale = Object.keys(this.links).filter((id) => !existingIds.has(id));
     if (!stale.length) return;
-    for (const id of stale) this.uploadedDigests.delete(id);
+    for (const id of stale) {
+      this.bumpLinkGeneration(id);
+      this.uploadedDigests.delete(id);
+    }
     this.links = Object.fromEntries(Object.entries(this.links).filter(([id]) => existingIds.has(id)));
     this.persist();
   }
 
   /** Brings the file of `sideId` up to date with its source (a no-op when
    * it already is). Resolves the link, or undefined without one; rejects
-   * when the source cannot be exported or uploaded. One sync per side
-   * conversation runs at a time; a caller during one waits for it and then
-   * checks again. */
-  async sync(sideId: string): Promise<LiveTranscriptLink | undefined> {
-    const running = this.inflight.get(sideId);
-    if (running) await running.catch(() => undefined);
-    const next = this.syncOnce(sideId).finally(() => {
-      if (this.inflight.get(sideId) === next) this.inflight.delete(sideId);
+   * when the source cannot be exported or uploaded. Calls for the same
+   * `sideId` queue strictly one at a time in FIFO order. */
+  sync(sideId: string): Promise<LiveTranscriptLink | undefined> {
+    const prior = this.inflight.get(sideId) ?? Promise.resolve();
+    const next = prior.then(() => this.syncOnce(sideId));
+    const tail = next.then(() => undefined, () => undefined).finally(() => {
+      if (this.inflight.get(sideId) === tail) this.inflight.delete(sideId);
     });
-    this.inflight.set(sideId, next);
+    this.inflight.set(sideId, tail);
     return next;
   }
 
@@ -172,19 +192,25 @@ export class LiveTranscripts {
     this.recentExports.clear();
   }
 
-  private exportSource(deps: LiveTranscriptDeps, sourceId: string, sequence: number): Promise<{ bytes: Uint8Array<ArrayBuffer>; digest: string }> {
+  private exportSource(
+    deps: LiveTranscriptDeps,
+    backendId: string,
+    sourceId: string,
+    sequence: number,
+    title: string,
+  ): Promise<{ bytes: Uint8Array<ArrayBuffer>; digest: string }> {
+    const versionKey = `${backendId}\u0000${sourceId}\u0000${sequence}\u0000${title}`;
     const cached = this.recentExports.get(sourceId);
-    if (cached && cached.sequence === sequence) {
+    if (cached && cached.versionKey === versionKey) {
       return Promise.resolve({ bytes: cached.bytes, digest: cached.digest });
     }
-    const key = `${sourceId}\u0000${sequence}`;
-    const running = this.inflightExports.get(key);
+    const running = this.inflightExports.get(versionKey);
     if (running) return running;
     const promise = deps.exportMarkdown(sourceId, LIVE_TRANSCRIPT_MAX_BYTES).then((markdown) => {
       const bytes = new TextEncoder().encode(markdown);
       const digest = transcriptDigest(bytes);
       this.recentExports.delete(sourceId);
-      this.recentExports.set(sourceId, { sequence, bytes, digest });
+      this.recentExports.set(sourceId, { versionKey, bytes, digest });
       while (this.recentExports.size > MAX_RECENT_EXPORTS) {
         const oldest = this.recentExports.keys().next().value;
         if (oldest === undefined) break;
@@ -192,9 +218,9 @@ export class LiveTranscripts {
       }
       return { bytes, digest };
     }).finally(() => {
-      if (this.inflightExports.get(key) === promise) this.inflightExports.delete(key);
+      if (this.inflightExports.get(versionKey) === promise) this.inflightExports.delete(versionKey);
     });
-    this.inflightExports.set(key, promise);
+    this.inflightExports.set(versionKey, promise);
     return promise;
   }
 
@@ -215,6 +241,7 @@ export class LiveTranscripts {
 
   private async syncOnce(sideId: string): Promise<LiveTranscriptLink | undefined> {
     const deps = this.requireDeps();
+    const generation = this.linkGenerations.get(sideId) ?? 0;
     const link = this.links[sideId];
     if (!link) return undefined;
     const source = deps.conversation(link.sourceConversationId);
@@ -222,9 +249,15 @@ export class LiveTranscripts {
     if (!source) return link;
     const backendId = deps.backendId(sideId);
     const sequence = source.lastSequence ?? 0;
-    if (!liveTranscriptStale(link, sequence) && link.upload?.backendId === backendId) return link;
-    const { bytes, digest } = await this.exportSource(deps, source.id, sequence);
-    const existingUpload = link.upload && link.upload.backendId === backendId ? link.upload : undefined;
+    const title = source.title ?? '';
+    if (!liveTranscriptStale(link, sequence) && link.upload?.backendId === backendId && link.sourceTitle === title) return link;
+    const { bytes, digest } = await this.exportSource(deps, backendId, source.id, sequence, title);
+    // Abort BEFORE any upload/replace if this side chat was unlinked or relinked while exporting.
+    const afterExport = this.links[sideId];
+    if ((this.linkGenerations.get(sideId) ?? 0) !== generation || !afterExport || afterExport.sourceConversationId !== link.sourceConversationId) {
+      return afterExport;
+    }
+    const existingUpload = afterExport.upload && afterExport.upload.backendId === backendId ? afterExport.upload : undefined;
     const previousDigest = this.uploadedDigests.get(sideId);
     if (
       existingUpload
@@ -232,12 +265,11 @@ export class LiveTranscripts {
       && previousDigest.backendId === backendId
       && previousDigest.uploadId === existingUpload.uploadId
       && previousDigest.digest === digest
+      && bytesEqual(previousDigest.bytes, bytes)
     ) {
-      const current = this.links[sideId];
-      if (!current || current.sourceConversationId !== link.sourceConversationId) return current;
       const next: LiveTranscriptLink = {
-        ...current,
-        sourceTitle: source.title,
+        ...afterExport,
+        sourceTitle: title,
         syncedSequence: sequence,
       };
       this.update(sideId, next);
@@ -261,14 +293,23 @@ export class LiveTranscripts {
         }
       }
     }
-    stored ??= await deps.upload(sideId, liveTranscriptFileName(source.title), new Blob([bytes], { type: 'text/markdown' }));
+    // Check generation again before falling back to a brand-new upload.
+    if (!stored) {
+      const beforeUpload = this.links[sideId];
+      if ((this.linkGenerations.get(sideId) ?? 0) !== generation || !beforeUpload || beforeUpload.sourceConversationId !== link.sourceConversationId) {
+        return beforeUpload;
+      }
+      stored = await deps.upload(sideId, liveTranscriptFileName(title), new Blob([bytes], { type: 'text/markdown' }));
+    }
     const current = this.links[sideId];
-    // Unlinked or pointed elsewhere while the export ran.
-    if (!current || current.sourceConversationId !== link.sourceConversationId) return current;
-    this.uploadedDigests.set(sideId, { backendId, uploadId: stored.uploadId, digest });
+    // Unlinked or pointed elsewhere while the upload/replace ran.
+    if ((this.linkGenerations.get(sideId) ?? 0) !== generation || !current || current.sourceConversationId !== link.sourceConversationId) {
+      return current;
+    }
+    this.uploadedDigests.set(sideId, { backendId, uploadId: stored.uploadId, digest, bytes });
     const next: LiveTranscriptLink = {
       ...current,
-      sourceTitle: source.title,
+      sourceTitle: title,
       upload: { backendId, uploadId: stored.uploadId, path: stored.path, name: stored.name },
       syncedSequence: sequence,
     };

@@ -583,6 +583,7 @@ export const ko: Messages = {
   'configSync.block.passwordAuth': '비밀번호 인증 호스트는 동기화하지 않습니다.',
   'configSync.block.unknownIdentity': '이 호스트가 쓰는 키를 알 수 없습니다: {path}',
   'configSync.block.missingKey': '대상에 지문이 {fingerprint}인 개인 키가 없습니다. 먼저 키를 옮겨 둔 뒤 동기화하세요.',
+  'configSync.block.targetUnreadable': '대상 백엔드의 현재 설정을 읽지 못했습니다: {error}',
   'configSync.hint.targetChanged': '마지막 동기화 후 대상에서 수정되거나 삭제되었습니다. 선택하면 원본 내용으로 덮어씁니다.',
   'configSync.hint.conflict': '마지막 동기화 후 양쪽 모두 바뀌었습니다. 선택하면 원본 내용으로 덮어씁니다.',
   'configSync.warning.absolutePath': '홈 폴더 아래의 절대 경로가 들어 있어 대상에 없을 수 있습니다.',

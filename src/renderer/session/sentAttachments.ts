@@ -216,14 +216,18 @@ export type AttachmentRefillRange = {
   targets: AttachmentRefillTarget[];
 };
 
-export const ATTACHMENT_REFILL_MAX_SPAN = 20;
+export const ATTACHMENT_REFILL_MAX_SPAN = 16;
+/** Maximum gap between consecutive targets to merge into a single range read,
+ * avoiding over-fetching large intervening assistant/tool outputs. */
+export const ATTACHMENT_REFILL_MAX_GAP = 6;
 
-/** Groups restored attachment receipt targets into bounded contiguous replay
- * ranges so nearby sent messages share one `/events` read instead of issuing
- * individual point reads while avoiding over-fetching wide gaps. */
+/** Groups restored attachment receipt targets into dense, bounded contiguous
+ * replay ranges so nearby sent messages share one `/events` read while sparse
+ * targets stay separate instead of pulling unrelated large events in between. */
 export function groupAttachmentRefillRanges(
   targets: readonly AttachmentRefillTarget[],
   maxSpan = ATTACHMENT_REFILL_MAX_SPAN,
+  maxGap = ATTACHMENT_REFILL_MAX_GAP,
 ): AttachmentRefillRange[] {
   if (targets.length === 0) return [];
   const sorted = [...targets].sort((left, right) => left.sequence - right.sequence);
@@ -233,7 +237,8 @@ export function groupAttachmentRefillRanges(
   let currentTargets: AttachmentRefillTarget[] = [sorted[0]];
   for (let i = 1; i < sorted.length; i++) {
     const target = sorted[i];
-    if (target.sequence - currentStart + 1 <= maxSpan) {
+    const gap = target.sequence - currentEnd;
+    if (gap <= maxGap && target.sequence - currentStart + 1 <= maxSpan) {
       currentEnd = Math.max(currentEnd, target.sequence);
       currentTargets.push(target);
     } else {

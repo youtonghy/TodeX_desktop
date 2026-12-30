@@ -790,18 +790,26 @@ export function useSessionCore(openPanel: OpenPanelFn) {
   const manifestEpochsRef = useRef(new ManifestEpochs());
   const conversationListEtagRef = useRef(new Map<string, string>());
   const conversationListInFlightRef = useRef(new Map<string, Promise<void>>());
+  const conversationListRequestSeqRef = useRef(new Map<string, number>());
   const conversationListRefreshVersionRef = useRef(new Map<string, number>());
   const conversationListUpdateTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const workspacesEtagRef = useRef(new Map<string, string>());
   const manifestEpoch = (backendId: string) => manifestEpochsRef.current.current(backendId);
+  const nextConversationListRequestSeq = (backendId: string) => {
+    const seq = (conversationListRequestSeqRef.current.get(backendId) ?? 0) + 1;
+    conversationListRequestSeqRef.current.set(backendId, seq);
+    return seq;
+  };
   const bumpManifestEpoch = (backendId: string) => {
     conversationListEtagRef.current.delete(backendId);
+    nextConversationListRequestSeq(backendId);
     return manifestEpochsRef.current.bump(backendId);
   };
-  /** Conditional `/v2/conversations` refresh with `If-None-Match` and in-flight
-   * deduplication; `304 Not Modified` skips re-parsing and preserves references.
-   * Notifications arriving while a request is in flight bump the per-backend
-   * refresh version so one trailing conditional refresh runs after it settles. */
+  /** Conditional `/v2/conversations` refresh with `If-None-Match`, per-backend
+   * request sequence guard, and in-flight deduplication; `304 Not Modified`
+   * skips re-parsing and preserves references. Notifications arriving while a
+   * request is in flight bump the per-backend refresh version so one trailing
+   * conditional refresh runs after it settles. */
   const refreshConversationList = useCallback((
     backendId: string,
     options: { force?: boolean; providers?: ProviderDescriptor[]; throwOnError?: boolean } = {},
@@ -813,21 +821,25 @@ export function useSessionCore(openPanel: OpenPanelFn) {
       if (running) return running;
     }
     const epoch = manifestEpoch(backendId);
+    const requestSeq = nextConversationListRequestSeq(backendId);
     const startedVersion = conversationListRefreshVersionRef.current.get(backendId) ?? 0;
     const ifNoneMatch = options.force ? undefined : conversationListEtagRef.current.get(backendId);
     const run = backendApi(profile)
       .listConversationsConditional({ includeChildren: true, ifNoneMatch })
       .then((listed) => {
         if (manifestEpoch(backendId) !== epoch) return;
+        if (conversationListRequestSeqRef.current.get(backendId) !== requestSeq) return;
         if (listed.notModified) {
           if (listed.etag) conversationListEtagRef.current.set(backendId, listed.etag);
           return;
         }
         if (listed.etag) conversationListEtagRef.current.set(backendId, listed.etag);
         else conversationListEtagRef.current.delete(backendId);
+        // Pass the complete unfiltered listing (including child conversations)
+        // to cache retention BEFORE splitting children out for sidebar merge.
+        retainCachedHistory(backendId, listed.data.conversations);
         const response = { conversations: takeAgentCallChildren(backendId, listed.data.conversations) };
         setBackendManifests(backendId, response.conversations);
-        retainCachedHistory(backendId, response.conversations);
         setConversations((current) => mergeManifestConversations(
           current,
           withDecryptedTitles(backendId, response.conversations),
@@ -891,20 +903,24 @@ export function useSessionCore(openPanel: OpenPanelFn) {
       let active = true;
       setDirectorySyncByBackend((current) => ({ ...current, [backendId]: 'loading' }));
       const firstEpoch = manifestEpoch(backendId);
+      const requestSeq = nextConversationListRequestSeq(backendId);
       const ifNoneMatch = conversationListEtagRef.current.get(backendId);
       void Promise.all([api.listProviders(), api.listConversationsConditional({ includeChildren: true, ifNoneMatch })])
         .then(([providers, listed]) => {
           if (!active) return;
           setBackendProviders(backendId, providers.providers);
-          if (manifestEpoch(backendId) === firstEpoch) {
+          if (
+            manifestEpoch(backendId) === firstEpoch
+            && conversationListRequestSeqRef.current.get(backendId) === requestSeq
+          ) {
             if (listed.notModified) {
               if (listed.etag) conversationListEtagRef.current.set(backendId, listed.etag);
             } else {
               if (listed.etag) conversationListEtagRef.current.set(backendId, listed.etag);
               else conversationListEtagRef.current.delete(backendId);
+              retainCachedHistory(backendId, listed.data.conversations);
               const conversations = { conversations: takeAgentCallChildren(backendId, listed.data.conversations) };
               setBackendManifests(backendId, conversations.conversations);
-              retainCachedHistory(backendId, conversations.conversations);
               setConversations((current) => mergeManifestConversations(current, withDecryptedTitles(backendId, conversations.conversations), stores.workspaces.get(), backendId, manifestRunModes(backendId, providers.providers)));
             }
           }
@@ -918,6 +934,7 @@ export function useSessionCore(openPanel: OpenPanelFn) {
         });
       stops.push(() => {
         active = false;
+        nextConversationListRequestSeq(backendId);
         conversationListEtagRef.current.delete(backendId);
       });
     }

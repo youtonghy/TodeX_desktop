@@ -330,6 +330,8 @@ export function useMeshGroups({
   /** Reads one node's group state and join requests and merges them. */
   const syncing = useRef(new Map<string, Promise<void>>());
   const notified = useRef(new Set<string>());
+  /** Profiles whose current connection rejected filtered `stateGet(groupId)`. */
+  const legacyStateGetProfiles = useRef(new Set<string>());
   const syncProfile = useCallback((profileId: string): Promise<void> => {
     const running = syncing.current.get(profileId);
     if (running) return running;
@@ -346,21 +348,35 @@ export function useMeshGroups({
         return;
       }
       let state;
-      try {
-        state = parseMeshNodeState(await live.current.send(profileId, meshCommands.stateGet(stored.groupId)));
-      } catch (error) {
-        const commandError = error as { state?: unknown; code?: unknown };
-        if (commandError?.state === 'rejected' && commandError.code === 'NOT_FOUND') {
-          // The node is not yet in `stored.groupId`: fetch only its identity
-          // and signed node info without copying other groups' chains, so
-          // `mergeNodeState` pushes this group's chain below.
-          const node = await live.current.send(profileId, meshCommands.nodeGet());
-          state = parseMeshNodeState({ nodeId: node.nodeId, nodeInfo: node.nodeInfo, groups: [] });
-        } else if (commandError?.state === 'rejected') {
-          // Compatibility fallback for older nodes that reject `groupId`.
-          state = parseMeshNodeState(await live.current.send(profileId, meshCommands.stateGet()));
-        } else {
-          throw error;
+      if (legacyStateGetProfiles.current.has(profileId)) {
+        state = parseMeshNodeState(await live.current.send(profileId, meshCommands.stateGet()));
+      } else {
+        try {
+          state = parseMeshNodeState(await live.current.send(profileId, meshCommands.stateGet(stored.groupId)));
+        } catch (error) {
+          const commandError = error as { state?: unknown; code?: unknown; message?: unknown };
+          const code = typeof commandError?.code === 'string' ? commandError.code : '';
+          const message = typeof commandError?.message === 'string' ? commandError.message : '';
+          const isUnsupportedFilter = commandError?.state === 'rejected' && (
+            code === 'INVALID_REQUEST'
+            || code === 'BAD_REQUEST'
+            || code === 'UNSUPPORTED'
+            || /unknown field|groupId/i.test(message)
+          );
+          if (commandError?.state === 'rejected' && code === 'NOT_FOUND') {
+            // The node is not yet in `stored.groupId`: fetch only its identity
+            // and signed node info without copying other groups' chains, so
+            // `mergeNodeState` pushes this group's chain below.
+            const node = await live.current.send(profileId, meshCommands.nodeGet());
+            state = parseMeshNodeState({ nodeId: node.nodeId, nodeInfo: node.nodeInfo, groups: [] });
+          } else if (isUnsupportedFilter) {
+            // Compatibility fallback cached for this connection when an older
+            // node rejects the `groupId` parameter.
+            legacyStateGetProfiles.current.add(profileId);
+            state = parseMeshNodeState(await live.current.send(profileId, meshCommands.stateGet()));
+          } else {
+            throw error;
+          }
         }
       }
       if (state.nodeId !== profile.mesh.nodeId) {
@@ -409,6 +425,7 @@ export function useMeshGroups({
       const ready = Boolean(profile.mesh) && link?.state === 'open' && link.mesh === true;
       if (!ready) {
         synced.current.delete(profile.id);
+        legacyStateGetProfiles.current.delete(profile.id);
         continue;
       }
       if (synced.current.has(profile.id)) continue;

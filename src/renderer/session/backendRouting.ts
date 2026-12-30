@@ -24,6 +24,17 @@ export function resolveNoWorkspaceBackendId(profiles: readonly ProfileLike[], ..
   return first?.id ?? '';
 }
 
+/** First-match workspace lookup by id, matching `Array.prototype.find`
+ * semantics when multiple backends own workspaces sharing the same id. */
+export function buildWorkspaceById<W extends WorkspaceLike>(workspaces: readonly W[]): Map<string, W> {
+  const byId = new Map<string, W>();
+  for (let i = 0; i < workspaces.length; i++) {
+    const workspace = workspaces[i];
+    if (!byId.has(workspace.id)) byId.set(workspace.id, workspace);
+  }
+  return byId;
+}
+
 /** Backend serving a conversation: its own tag, then its workspace's, then
  * (None workspace or nothing known) the no-workspace backend. */
 export function ownerBackendId(

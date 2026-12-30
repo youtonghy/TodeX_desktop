@@ -149,12 +149,14 @@ function useVisibleSource<Slice>(
     enabled: boolean;
     timeline: TimelineEntry[] | null;
     records: SentAttachmentRecord[] | null;
+    select: ((visible: TimelineEntry[]) => Slice) | null;
     slice: Slice;
     initialized: boolean;
   }>({
     enabled: false,
     timeline: null,
     records: null,
+    select: null,
     slice: undefined as unknown as Slice,
     initialized: false,
   });
@@ -171,21 +173,25 @@ function useVisibleSource<Slice>(
 
   const getSnapshot = useCallback(() => {
     const prev = cacheRef.current;
+    const sel = selectRef.current;
     if (!enabled) {
-      if (prev.initialized && !prev.enabled) return prev.slice;
-      const next = selectRef.current(EMPTY_TIMELINE);
+      // Release any prior session-wide projected timeline snapshot when
+      // search/global viewing transitions to disabled.
+      if (prev.enabled) visibleCache.delete(stores);
+      if (prev.initialized && !prev.enabled && prev.select === sel) return prev.slice;
+      const next = sel(EMPTY_TIMELINE);
       const slice = prev.initialized && isEqual && isEqual(prev.slice, next) ? prev.slice : next;
-      cacheRef.current = { enabled: false, timeline: null, records: null, slice, initialized: true };
+      cacheRef.current = { enabled: false, timeline: null, records: null, select: sel, slice, initialized: true };
       return slice;
     }
     const visible = visibleTimeline(stores);
     const records = stores.sentAttachments.get();
-    if (prev.initialized && prev.enabled && prev.timeline === visible && prev.records === records) {
+    if (prev.initialized && prev.enabled && prev.timeline === visible && prev.records === records && prev.select === sel) {
       return prev.slice;
     }
-    const next = selectRef.current(visible);
+    const next = sel(visible);
     const slice = prev.initialized && isEqual && isEqual(prev.slice, next) ? prev.slice : next;
-    cacheRef.current = { enabled: true, timeline: visible, records, slice, initialized: true };
+    cacheRef.current = { enabled: true, timeline: visible, records, select: sel, slice, initialized: true };
     return slice;
   }, [enabled, isEqual, stores]);
 

@@ -77,8 +77,9 @@ function rowNotes(t: Translate, row: ConfigSyncRow): Array<{ text: string; tone:
     const detail = entry.blocked.detail ?? '';
     const text = entry.blocked.code === 'passwordAuth' ? t('configSync.block.passwordAuth')
       : entry.blocked.code === 'unknownIdentity' ? t('configSync.block.unknownIdentity', { path: detail })
-        : t('configSync.block.missingKey', { fingerprint: detail });
-    notes.push({ text, tone: 'muted' });
+        : entry.blocked.code === 'targetUnreadable' ? t('configSync.block.targetUnreadable', { error: detail })
+          : t('configSync.block.missingKey', { fingerprint: detail });
+    notes.push({ text, tone: entry.blocked.code === 'targetUnreadable' ? 'warning' : 'muted' });
   }
   if (entry.status === 'targetChanged') notes.push({ text: t('configSync.hint.targetChanged'), tone: 'warning' });
   if (entry.status === 'conflict') notes.push({ text: t('configSync.hint.conflict'), tone: 'warning' });

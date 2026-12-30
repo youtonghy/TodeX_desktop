@@ -12,6 +12,7 @@ import {
 import type { ConversationEvent, ConversationManifest, ConversationSchedule, PermissionMode, ProviderKind } from '@todex/protocol/v2';
 import { parseConversationSchedule, providerDisplayName } from '@todex/protocol/v2';
 import { hasUnseenEvents, readSequenceOf } from '@todex/protocol/readPositions';
+import { buildWorkspaceById } from '../backendRouting';
 import {
   cursorFromEvent as transportCursorFromEvent,
   sessionIdFromEvent as transportSessionIdFromEvent,
@@ -470,13 +471,12 @@ export function mergeManifestConversations(
   // and workspaces owned by another backend are out of scope. Untagged
   // records predate backend profiles and belong to the active backend.
   const inScope = (id: string | null | undefined) => !id || id === backendConnectionId;
-  const workspaceById = new Map<string, WorkspaceRecord>();
+  const workspaceById = buildWorkspaceById(workspaces);
   const scopedWorkspaceById = new Map<string, WorkspaceRecord>();
   const scopedWorkspaceByPath = new Map<string, WorkspaceRecord>();
   let noneWorkspace: WorkspaceRecord | undefined;
   for (let i = 0; i < workspaces.length; i++) {
     const workspace = workspaces[i];
-    if (!workspaceById.has(workspace.id)) workspaceById.set(workspace.id, workspace);
     if (!inScope(workspace.backendConnectionId)) continue;
     if (!noneWorkspace && isNoneWorkspaceId(workspace.id)) noneWorkspace = workspace;
     if (!scopedWorkspaceById.has(workspace.id)) scopedWorkspaceById.set(workspace.id, workspace);
@@ -552,6 +552,7 @@ export function mergeManifestConversations(
         && existing.backendConnectionId === backendConnectionId;
       if (!same) {
         changed = true;
+        const previousV2Id = existing.v2ConversationId;
         next[existingIndex] = {
           ...existing,
           title,
@@ -570,6 +571,19 @@ export function mergeManifestConversations(
           updatedAt,
           backendConnectionId,
         };
+        if (previousV2Id && previousV2Id !== manifest.id && indexById.get(previousV2Id) === existingIndex && existing.id !== previousV2Id) {
+          indexById.delete(previousV2Id);
+          for (let i = existingIndex + 1; i < next.length; i++) {
+            if (next[i].v2ConversationId === previousV2Id || next[i].id === previousV2Id) {
+              indexById.set(previousV2Id, i);
+              break;
+            }
+          }
+        }
+        const currentManifestIdx = indexById.get(manifest.id);
+        if (currentManifestIdx === undefined || existingIndex < currentManifestIdx) {
+          indexById.set(manifest.id, existingIndex);
+        }
       }
     } else {
       const base = conversationFromManifest(manifest, workspace.id);

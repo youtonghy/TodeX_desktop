@@ -583,6 +583,7 @@ export const en: Messages = {
   'configSync.block.passwordAuth': 'Password-auth hosts are not synced.',
   'configSync.block.unknownIdentity': "This host's key isn't recognized: {path}",
   'configSync.block.missingKey': 'The target has no private key with fingerprint {fingerprint}. Put the key there first, then sync.',
+  'configSync.block.targetUnreadable': 'Could not read the current target state: {error}',
   'configSync.hint.targetChanged': "This was edited or deleted on the target since the last sync; selecting it overwrites the target with the source's version.",
   'configSync.hint.conflict': "Both sides changed since the last sync; selecting it overwrites the target with the source's version.",
   'configSync.warning.absolutePath': 'Contains an absolute path in a home folder that may not exist on the target.',

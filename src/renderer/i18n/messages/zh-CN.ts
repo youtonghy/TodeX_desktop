@@ -583,6 +583,7 @@ export const zhCN = {
   'configSync.block.passwordAuth': '使用密码认证的主机不会同步。',
   'configSync.block.unknownIdentity': '无法识别这台主机使用的密钥：{path}',
   'configSync.block.missingKey': '目标后端没有指纹为 {fingerprint} 的私钥，请先手动放置后再同步。',
+  'configSync.block.targetUnreadable': '无法读取目标后端当前配置，已阻止写入：{error}',
   'configSync.hint.targetChanged': '上次同步后，目标上的这项被修改或删除过；勾选后会用源后端的内容覆盖。',
   'configSync.hint.conflict': '上次同步后，两边都修改过；勾选后会用源后端的内容覆盖。',
   'configSync.warning.absolutePath': '包含用户目录下的绝对路径，目标后端上可能不存在。',

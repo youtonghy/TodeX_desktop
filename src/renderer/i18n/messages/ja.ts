@@ -583,6 +583,7 @@ export const ja: Messages = {
   'configSync.block.passwordAuth': 'パスワード認証のホストは同期しません。',
   'configSync.block.unknownIdentity': 'このホストが使う鍵を特定できません：{path}',
   'configSync.block.missingKey': '同期先にフィンガープリント {fingerprint} の秘密鍵がありません。先に鍵を配置してから同期してください。',
+  'configSync.block.targetUnreadable': '同期先の現在の状態を読み取れませんでした：{error}',
   'configSync.hint.targetChanged': '前回の同期以降、同期先で変更または削除されています。選択すると同期元の内容で上書きします。',
   'configSync.hint.conflict': '前回の同期以降、両方で変更されています。選択すると同期元の内容で上書きします。',
   'configSync.warning.absolutePath': 'ホームフォルダ内の絶対パスを含みます。同期先に存在しない可能性があります。',
