@@ -224,3 +224,77 @@ test('STORE-09: setKey and writeKeyNow skip unchanged values and track concurren
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('STORE-01: getKey throws when unreadable so IPC/renderer never confuses read failure with missing key, and recovery preserves original values', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'todex-store-ipc-chain-'));
+  try {
+    const target = join(dir, 'store.json');
+    const original = { settings: { serverUrl: 'https://real.example' }, workspaces: [{ id: 'w-real' }] };
+    writeFileSync(target, JSON.stringify(original), 'utf8');
+
+    let failReads = true;
+    const store = createJsonStorePersistence({
+      storePath: () => target,
+      mainOwnedKeys: new Set(),
+      appIdentity: 'test',
+      debounceMs: 10,
+      io: {
+        readFileSync: ((path, encoding) => {
+          if (failReads) {
+            const err = new Error('transient EIO') as NodeJS.ErrnoException;
+            err.code = 'EIO';
+            throw err;
+          }
+          return readFileSync(path, encoding as BufferEncoding);
+        }) as typeof readFileSync,
+      },
+    });
+
+    // Simulate IPC store:get & store:set while unreadable: both must fail observably.
+    assert.throws(() => store.getKey('settings'), /unreadable/);
+    assert.equal(store.setKey('settings', { serverUrl: 'http://default' }), false);
+
+    // Once disk recovers, getKey loads original values; only then does a user edit persist on top.
+    failReads = false;
+    assert.deepEqual(store.getKey('settings'), original.settings);
+    assert.equal(store.getKey('nonexistent'), null);
+    assert.equal(store.setKey('theme', 'dark'), true);
+    await store.drain();
+    assert.deepEqual(JSON.parse(readFileSync(target, 'utf8')), { ...original, theme: 'dark' });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('STORE-09: writeKeyNow unchanged fast path propagates disk failure if prior mutation has not been persisted', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'todex-store-unchanged-fail-'));
+  try {
+    const target = join(dir, 'store.json');
+    let failWrites = true;
+    const store = createJsonStorePersistence({
+      storePath: () => target,
+      mainOwnedKeys: new Set(),
+      appIdentity: 'test',
+      debounceMs: 500,
+      io: {
+        writeFileAtomic: async (path, contents) => {
+          if (failWrites) throw new Error('disk full');
+          writeFileSync(path, contents, 'utf8');
+        },
+      },
+    });
+
+    // Key exists only in memory because disk writes are failing.
+    assert.equal(store.setKey('token', 'v1'), true);
+    await store.flush(); // debounced flush catches error and leaves dirty=true, persistedVersion=0
+    // Calling writeKeyNow with the same in-memory value MUST reject while disk write fails.
+    await assert.rejects(() => store.writeKeyNow('token', 'v1'), /disk full/);
+
+    // Once disk recovers, writeKeyNow flushes durably and resolves.
+    failWrites = false;
+    await store.writeKeyNow('token', 'v1');
+    assert.deepEqual(JSON.parse(readFileSync(target, 'utf8')), { token: 'v1' });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

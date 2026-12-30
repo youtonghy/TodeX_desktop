@@ -287,7 +287,7 @@ const storePersistence = createJsonStorePersistence({
   logError: (event, data) => debugLog('error', event, data),
 });
 const assertRendererStoreKey: (key: unknown) => asserts key is string = storePersistence.assertRendererStoreKey;
-const { read: readStore, write: writeStore, setKey: setStoreKey, writeKeyNow: writeStoreKeyNow } = storePersistence;
+const { read: readStore, getKey: getStoreKey, write: writeStore, setKey: setStoreKey, writeKeyNow: writeStoreKeyNow } = storePersistence;
 
 function initializeDebugLogging(): void {
   if (!DEBUG_BUILD) return;
@@ -729,9 +729,6 @@ const quitCoordinator = createQuitCoordinator({
     if (storePersistence.hasPendingWork()) {
       tasks.push(storePersistence.drain().catch((error) => debugLog('error', 'store.drain.failed', { error })));
     }
-    if (debugLogger) {
-      tasks.push(debugLogger.flush().catch(() => undefined));
-    }
     if (localBackend && stopLocalBackendOnQuit()) {
       tasks.push(localBackend.stopForQuit().catch((error) => debugLog('error', 'localBackend.stopForQuit.failed', { error })));
     }
@@ -740,7 +737,14 @@ const quitCoordinator = createQuitCoordinator({
     }
     if (webAccess?.running) tasks.push(webAccess.stop());
     if (kindlePanel?.running) tasks.push(kindlePanel.stop());
-    return tasks;
+    if (!debugLogger) return tasks;
+    // Drain debug logs AFTER all other shutdown tasks finish (with a deadline)
+    // so any errors emitted while stopping services are captured on disk.
+    const logger = debugLogger;
+    return [Promise.allSettled(tasks).then(() => Promise.race([
+      logger.flush().catch(() => undefined),
+      new Promise<void>((resolve) => { setTimeout(resolve, 1500).unref?.(); }),
+    ]))];
   },
   quit: () => app.quit(),
 });
@@ -823,13 +827,14 @@ app.whenReady().then(() => {
   });
   handleIpc('store:get', (_event, key: unknown) => {
     if (typeof key !== 'string') return null;
-    const store = readStore();
-    return Object.hasOwn(store, key) ? store[key] ?? null : null;
+    return getStoreKey(key);
   });
 
   handleIpc('store:set', (_event, key: unknown, value: unknown) => {
     assertRendererStoreKey(key);
-    setStoreKey(key, value);
+    if (!setStoreKey(key, value)) {
+      throw new Error(`settings store is unreadable (${storePersistence.state()}); refusing to overwrite`);
+    }
   });
 
   // Secrets (history device keys) are sealed by the OS keychain and kept in the

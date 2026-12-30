@@ -64,3 +64,33 @@ test('STORE-10: DebugLogger redacts once, batches async writes, and flushes clea
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('STORE-10: DebugLogger reserves capacity for error/fatal under trace burst and flushes fatal synchronously', async () => {
+  const { mkdtempSync, readFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { DebugLogger } = await import('../src/main/debugLogger.ts');
+  const dir = mkdtempSync(join(tmpdir(), 'todex-debug-burst-'));
+  try {
+    const logPath = join(dir, 'debug.log');
+    const logger = new DebugLogger({
+      enabled: true,
+      buildVersion: 'DEV0.0.0',
+      configPath: join(dir, 'store.json'),
+      logPath,
+      chromiumLogPath: '',
+    });
+    // Saturate normal line budget (> 4096 lines) with trace logs.
+    for (let i = 0; i < 4200; i += 1) {
+      logger.write('trace', 'burst.trace', { i });
+    }
+    // Fatal entry must still be accepted via reserved critical capacity and flushed synchronously.
+    logger.write('fatal', 'process.uncaughtException', { reason: 'boom' });
+    logger.flushSync();
+    const content = readFileSync(logPath, 'utf8');
+    assert.ok(content.includes('"event":"process.uncaughtException"'));
+    assert.ok(content.includes('"event":"debug.logger.dropped"'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

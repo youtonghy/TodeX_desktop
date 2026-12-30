@@ -16,6 +16,10 @@ const MAX_STRING_LENGTH = 16 * 1024;
 const MAX_OBJECT_KEYS = 100;
 const MAX_QUEUED_LINES = 4096;
 const MAX_QUEUED_BYTES = 4 * 1024 * 1024;
+/** Additional headroom reserved exclusively for `error`/`fatal` entries so
+ * bursts of verbose trace/debug logs can never drop critical diagnostics. */
+const RESERVED_CRITICAL_BYTES = 512 * 1024;
+const MAX_BATCH_BYTES = 256 * 1024;
 const SENSITIVE_KEY = /(authorization|access[_-]?token|refresh[_-]?token|api[_-]?key|password|passwd|secret|private[_-]?key|cookie|set-cookie|signature|verification[_-]?code|pairing[_-]?code)/i;
 /** Keys ending in a `token` or `sig` word (`token`, `authToken`, `auth_sig`),
  * but not counters such as `inputTokens` or words such as `signal`. */
@@ -128,9 +132,12 @@ export class DebugLogger {
   private dirReady = false;
   private pendingLines: string[] = [];
   private pendingBytes = 0;
+  private inFlightBytes = 0;
   private droppedCount = 0;
-  private flushScheduled = false;
-  private flushChain: Promise<void> = Promise.resolve();
+  private scheduled = false;
+  private writing = false;
+  private syncDrained = false;
+  private flushWaiters: Array<() => void> = [];
 
   constructor(info: DebugLogInfo) {
     this.info = info;
@@ -177,26 +184,37 @@ export class DebugLogger {
     if (!this.info.enabled) return;
     const entry = this.formatLine(level, event, data);
     const entryBytes = Buffer.byteLength(entry);
-    if (this.pendingLines.length >= MAX_QUEUED_LINES || this.pendingBytes + entryBytes > MAX_QUEUED_BYTES) {
+    const critical = level === 'error' || level === 'fatal';
+    const totalBytes = this.pendingBytes + this.inFlightBytes;
+    const byteCap = critical ? MAX_QUEUED_BYTES + RESERVED_CRITICAL_BYTES : MAX_QUEUED_BYTES;
+    const lineCap = critical ? MAX_QUEUED_LINES + 512 : MAX_QUEUED_LINES;
+    if (this.pendingLines.length >= lineCap || totalBytes + entryBytes > byteCap) {
       this.droppedCount += 1;
       return;
     }
     this.pendingLines.push(entry);
     this.pendingBytes += entryBytes;
-    this.scheduleFlush();
+    this.scheduleWrite();
   }
 
-  /** Flushes all queued log lines asynchronously (used on clean shutdown and tests). */
+  /** Flushes all queued and in-flight log lines asynchronously (used on clean shutdown and tests). */
   async flush(): Promise<void> {
     if (!this.info.enabled) return;
-    this.drainToChain();
-    await this.flushChain;
+    if (!this.writing && (this.pendingLines.length > 0 || this.droppedCount > 0)) {
+      this.startWriter();
+    }
+    if (!this.writing) return;
+    await new Promise<void>((resolve) => {
+      this.flushWaiters.push(resolve);
+    });
   }
 
   /** Synchronous last-resort flush before `process.exit` on fatal crashes. */
   flushSync(): void {
     if (!this.info.enabled) return;
-    const batch = this.takeBatch();
+    // Prevent any pending async rotation from racing with the synchronous crash write.
+    this.syncDrained = true;
+    const batch = this.takeBatch(Number.MAX_SAFE_INTEGER);
     if (!batch) return;
     try {
       if (!this.dirReady) {
@@ -205,62 +223,78 @@ export class DebugLogger {
       }
       appendFileSync(this.info.logPath, batch.chunk, 'utf8');
       this.bytesWritten += batch.bytes;
-      if (this.bytesWritten > MAX_LOG_FILE_BYTES) {
-        try {
-          renameSync(this.info.logPath, `${this.info.logPath}.previous`);
-        } catch {
-          // Next append recreates the file.
-        }
-        this.bytesWritten = 0;
-      }
     } catch {
       // Do not recurse through console logging when the log file is unavailable.
     }
   }
 
-  private scheduleFlush(): void {
-    if (this.flushScheduled) return;
-    this.flushScheduled = true;
+  private scheduleWrite(): void {
+    if (this.scheduled || this.writing || this.syncDrained) return;
+    this.scheduled = true;
     setImmediate(() => {
-      this.flushScheduled = false;
-      this.drainToChain();
+      this.scheduled = false;
+      if (!this.syncDrained) this.startWriter();
     });
   }
 
-  private takeBatch(): { chunk: string; bytes: number } | null {
+  private takeBatch(maxBytes = MAX_BATCH_BYTES): { chunk: string; bytes: number } | null {
     if (this.pendingLines.length === 0 && this.droppedCount === 0) return null;
-    const lines = this.pendingLines;
-    let bytes = this.pendingBytes;
-    this.pendingLines = [];
-    this.pendingBytes = 0;
-    if (this.droppedCount > 0) {
+    const taken: string[] = [];
+    let bytes = 0;
+    while (this.pendingLines.length > 0) {
+      const next = this.pendingLines[0];
+      const nextBytes = Buffer.byteLength(next);
+      if (taken.length > 0 && bytes + nextBytes > maxBytes) break;
+      this.pendingLines.shift();
+      this.pendingBytes = Math.max(0, this.pendingBytes - nextBytes);
+      taken.push(next);
+      bytes += nextBytes;
+    }
+    if (this.droppedCount > 0 && this.pendingLines.length === 0) {
       const notice = this.formatLine('warn', 'debug.logger.dropped', { dropped: this.droppedCount });
       this.droppedCount = 0;
-      lines.push(notice);
+      taken.push(notice);
       bytes += Buffer.byteLength(notice);
     }
-    return { chunk: lines.join(''), bytes };
+    return taken.length > 0 ? { chunk: taken.join(''), bytes } : null;
   }
 
-  private drainToChain(): void {
-    const batch = this.takeBatch();
-    if (!batch) return;
-    this.flushChain = this.flushChain.then(async () => {
+  private startWriter(): void {
+    if (this.writing || this.syncDrained) return;
+    this.writing = true;
+    void (async () => {
       try {
-        if (!this.dirReady) {
-          await mkdir(dirname(this.info.logPath), { recursive: true });
-          this.dirReady = true;
+        while (!this.syncDrained) {
+          const batch = this.takeBatch();
+          if (!batch) break;
+          this.inFlightBytes = batch.bytes;
+          try {
+            if (!this.dirReady) {
+              await mkdir(dirname(this.info.logPath), { recursive: true });
+              this.dirReady = true;
+            }
+            await appendFile(this.info.logPath, batch.chunk, 'utf8');
+            this.bytesWritten += batch.bytes;
+            if (!this.syncDrained && this.bytesWritten > MAX_LOG_FILE_BYTES) {
+              await this.rotateAsync();
+            }
+          } catch {
+            this.dirReady = false;
+            // Do not recurse through console logging when the log file is unavailable.
+          } finally {
+            this.inFlightBytes = 0;
+          }
         }
-        await appendFile(this.info.logPath, batch.chunk, 'utf8');
-        this.bytesWritten += batch.bytes;
-        if (this.bytesWritten > MAX_LOG_FILE_BYTES) {
-          await this.rotateAsync();
+      } finally {
+        this.writing = false;
+        const waiters = this.flushWaiters;
+        this.flushWaiters = [];
+        for (const resolve of waiters) resolve();
+        if (!this.syncDrained && (this.pendingLines.length > 0 || this.droppedCount > 0)) {
+          this.scheduleWrite();
         }
-      } catch {
-        this.dirReady = false;
-        // Do not recurse through console logging when the log file is unavailable.
       }
-    });
+    })();
   }
 
   private async rotateAsync(): Promise<void> {

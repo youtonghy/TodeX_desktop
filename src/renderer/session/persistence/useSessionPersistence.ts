@@ -159,46 +159,56 @@ export function useSessionPersistence({ core }: UseSessionPersistenceDeps) {
   }, []);
   useEffect(() => {
     let alive = true;
+    let retrying = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let retryAttempt = 0;
     const loadSecretOrReport = (key: string) => loadSecret(key).catch((error: unknown) => {
       if (alive) reportSecretStoreError(error);
       return '';
     });
-    (async () => {
-      const [
-        storedSettings,
-        storedWorkspaces,
-        storedConversations,
-        storedTimeline,
-        storedSentAttachments,
-        storedActiveSelection,
-        storedMentionHistory,
-        storedExperimentalFeatures,
-        storedUsageRecords,
-        storedBackendConnections,
-        storedProviderModelPreferences,
-        storedWorkspaceTombstones,
-        storedDeviceSecret,
-        storedDeviceOrigin,
-      ] = await Promise.all([
-        loadJson<PersistedSettings | null>(SETTINGS_STORAGE_KEY, null),
-        loadJson<WorkspaceRecord[]>(WORKSPACES_STORAGE_KEY, []),
-        loadJson<ConversationRecord[]>(CONVERSATIONS_STORAGE_KEY, []),
-        loadJson<TimelineEntry[]>(TIMELINE_STORAGE_KEY, []),
-        loadJson<unknown>(SENT_ATTACHMENTS_STORAGE_KEY, []),
-        loadJson<{ workspaceId?: string; conversationId?: string; noneBackendId?: string } | null>(ACTIVE_SELECTION_STORAGE_KEY, null),
-        loadJson<WorkspaceMentionHistory[]>(MENTION_HISTORY_STORAGE_KEY, []),
-        loadJson<Partial<ExperimentalFeatureSettings> | null>(EXPERIMENTAL_FEATURES_STORAGE_KEY, null),
-        loadJson<unknown>(USAGE_RECORDS_STORAGE_KEY, []),
-        loadJson<BackendConnectionProfile[]>(BACKEND_CONNECTIONS_STORAGE_KEY, []),
-        loadJson<unknown>(PROVIDER_MODEL_PREFERENCES_STORAGE_KEY, {}),
-        loadJson<unknown>(WORKSPACE_TOMBSTONES_STORAGE_KEY, []),
-        loadSecretOrReport(DEVICE_SECRET_STORAGE_KEY),
-        loadSecretOrReport(DEVICE_ORIGIN_STORAGE_KEY),
-      ]);
-
-      if (!alive) {
-        return;
+    const hydrate = async () => {
+      if (!alive || retrying) return;
+      retrying = true;
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
       }
+      try {
+        const [
+          storedSettings,
+          storedWorkspaces,
+          storedConversations,
+          storedTimeline,
+          storedSentAttachments,
+          storedActiveSelection,
+          storedMentionHistory,
+          storedExperimentalFeatures,
+          storedUsageRecords,
+          storedBackendConnections,
+          storedProviderModelPreferences,
+          storedWorkspaceTombstones,
+          storedDeviceSecret,
+          storedDeviceOrigin,
+        ] = await Promise.all([
+          loadJson<PersistedSettings | null>(SETTINGS_STORAGE_KEY, null, { strict: true }),
+          loadJson<WorkspaceRecord[]>(WORKSPACES_STORAGE_KEY, [], { strict: true }),
+          loadJson<ConversationRecord[]>(CONVERSATIONS_STORAGE_KEY, [], { strict: true }),
+          loadJson<TimelineEntry[]>(TIMELINE_STORAGE_KEY, [], { strict: true }),
+          loadJson<unknown>(SENT_ATTACHMENTS_STORAGE_KEY, [], { strict: true }),
+          loadJson<{ workspaceId?: string; conversationId?: string; noneBackendId?: string } | null>(ACTIVE_SELECTION_STORAGE_KEY, null, { strict: true }),
+          loadJson<WorkspaceMentionHistory[]>(MENTION_HISTORY_STORAGE_KEY, [], { strict: true }),
+          loadJson<Partial<ExperimentalFeatureSettings> | null>(EXPERIMENTAL_FEATURES_STORAGE_KEY, null, { strict: true }),
+          loadJson<unknown>(USAGE_RECORDS_STORAGE_KEY, [], { strict: true }),
+          loadJson<BackendConnectionProfile[]>(BACKEND_CONNECTIONS_STORAGE_KEY, [], { strict: true }),
+          loadJson<unknown>(PROVIDER_MODEL_PREFERENCES_STORAGE_KEY, {}, { strict: true }),
+          loadJson<unknown>(WORKSPACE_TOMBSTONES_STORAGE_KEY, [], { strict: true }),
+          loadSecretOrReport(DEVICE_SECRET_STORAGE_KEY),
+          loadSecretOrReport(DEVICE_ORIGIN_STORAGE_KEY),
+        ]);
+
+        if (!alive) {
+          return;
+        }
 
       const nextSettings = fromPersistedSettings(
         storedSettings,
@@ -369,11 +379,30 @@ export function useSessionPersistence({ core }: UseSessionPersistenceDeps) {
       setNoneBackendSelection(restoredNoneBackendId);
       // Where another program signs for this client, no pairing comes first.
       setAutoConnectEnabled(hydratedProfiles.length > 0 || Boolean(storedSettings?.serverUrl?.trim()) || Boolean(platform.deviceIds));
+      window.removeEventListener('focus', onFocusRetry);
       setHydrated(true);
-    })();
+      } catch (error) {
+        // Store read failed (e.g. transient disk error): stay unhydrated so
+        // auto-save effects never write defaults over the real store file, and
+        // retry reading once storage recovers.
+        if (!alive) return;
+        console.error('[storage] initial settings hydration failed; keeping auto-save paused', error);
+        setLastError(error instanceof Error ? error.message : String(error));
+        retryAttempt += 1;
+        const delayMs = Math.min(10_000, 1_500 * retryAttempt);
+        retryTimer = setTimeout(() => { void hydrate(); }, delayMs);
+      } finally {
+        retrying = false;
+      }
+    };
+    const onFocusRetry = () => { void hydrate(); };
+    window.addEventListener('focus', onFocusRetry);
+    void hydrate();
 
     return () => {
       alive = false;
+      if (retryTimer) clearTimeout(retryTimer);
+      window.removeEventListener('focus', onFocusRetry);
       for (const backendId of linksRef.current.keys()) closeSocket(backendId, false);
     };
   }, [closeSocket, reportSecretStoreError]);

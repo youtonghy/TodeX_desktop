@@ -72,6 +72,7 @@ export function createJsonStorePersistence(options: JsonStorePersistenceOptions)
   let cache: StoreShape | null = null;
   let dirty = false;
   let mutationVersion = 0;
+  let persistedVersion = 0;
   let writeTimer: ReturnType<typeof setTimeout> | null = null;
   let writeChain: Promise<void> = Promise.resolve();
   let inFlightCount = 0;
@@ -137,6 +138,11 @@ export function createJsonStorePersistence(options: JsonStorePersistenceOptions)
     }
   }
 
+  function unreadableError(): Error {
+    const cause = lastReadError instanceof Error ? lastReadError.message : String(lastReadError ?? loadState);
+    return new Error(`settings store is unreadable (${loadState}): ${cause}`);
+  }
+
   function read(): StoreShape {
     if (tryLoad() && cache) return cache;
     // Return an unattached empty object when disk cannot be read so callers
@@ -144,6 +150,14 @@ export function createJsonStorePersistence(options: JsonStorePersistenceOptions)
     const fallback = emptyStore();
     detachedFallbacks.add(fallback);
     return fallback;
+  }
+
+  /** Strict single-key read for renderer IPC (`store:get`): throws when the
+   * store file could not be loaded (`read_failed` / `corrupt_unquarantined`)
+   * so callers distinguish an I/O failure from a genuinely missing key. */
+  function getKey(key: string): unknown {
+    if (!tryLoad() || !cache) throw unreadableError();
+    return Object.hasOwn(cache, key) ? cache[key] ?? null : null;
   }
 
   async function defaultWriteFileAtomic(target: string, contents: string): Promise<void> {
@@ -190,11 +204,43 @@ export function createJsonStorePersistence(options: JsonStorePersistenceOptions)
       try {
         await writeFileAtomic(target, snapshot);
         loadState = 'loaded';
+        if (targetVersion > persistedVersion) persistedVersion = targetVersion;
       } catch (error) {
         dirty = true;
         options.logError?.('store.flush.error', { error });
       }
     });
+  }
+
+  /** Durable flush that propagates disk errors (used by `writeKeyNow`). */
+  async function flushStrict(): Promise<void> {
+    if (writeTimer) {
+      clearTimeout(writeTimer);
+      writeTimer = null;
+    }
+    if (!cache || (loadState !== 'loaded' && loadState !== 'missing')) {
+      throw unreadableError();
+    }
+    if (!dirty && persistedVersion >= mutationVersion) {
+      await writeChain;
+      if (persistedVersion >= mutationVersion && !dirty) return;
+    }
+    const target = options.storePath();
+    const targetVersion = mutationVersion;
+    const snapshot = JSON.stringify(cache);
+    dirty = false;
+    try {
+      await enqueueWrite(async () => {
+        await writeFileAtomic(target, snapshot);
+        loadState = 'loaded';
+        if (targetVersion > persistedVersion) persistedVersion = targetVersion;
+      });
+      if (mutationVersion === targetVersion) dirty = false;
+    } catch (error) {
+      dirty = true;
+      options.logError?.('store.flush.error', { error });
+      throw error;
+    }
   }
 
   function scheduleWrite(): void {
@@ -247,17 +293,15 @@ export function createJsonStorePersistence(options: JsonStorePersistenceOptions)
    * updated store file is durably on disk; rolls back `key` on failure. */
   async function writeKeyNow(key: string, value: unknown): Promise<void> {
     if (!tryLoad() || !cache) {
-      const cause = lastReadError instanceof Error ? lastReadError.message : String(lastReadError ?? loadState);
-      throw new Error(`settings store is unreadable (${loadState}): ${cause}`);
+      throw unreadableError();
     }
     const store = cache;
     const had = Object.hasOwn(store, key);
     const previous = store[key];
     const unchanged = value === undefined ? !had : (had && sameJsonValue(previous, value));
     if (unchanged) {
-      if (dirty || writeTimer !== null || inFlightCount > 0) {
-        await flush();
-        await writeChain;
+      if (dirty || persistedVersion < mutationVersion || writeTimer !== null || inFlightCount > 0) {
+        await flushStrict();
       }
       return;
     }
@@ -275,6 +319,7 @@ export function createJsonStorePersistence(options: JsonStorePersistenceOptions)
       await enqueueWrite(async () => {
         await writeFileAtomic(target, snapshot);
         loadState = 'loaded';
+        if (targetVersion > persistedVersion) persistedVersion = targetVersion;
       });
       // Only clear dirty if no newer mutation happened while this write was in flight.
       if (mutationVersion === targetVersion) dirty = false;
@@ -303,6 +348,7 @@ export function createJsonStorePersistence(options: JsonStorePersistenceOptions)
   return {
     assertRendererStoreKey,
     read,
+    getKey,
     write,
     setKey,
     writeKeyNow,
