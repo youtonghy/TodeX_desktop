@@ -23,6 +23,8 @@ export const HISTORY_CACHE_MAX_BYTES = 200 * 1024 * 1024;
 export const HISTORY_CACHE_FLUSH_DELAY_MS = 5_000;
 /** Conversations whose capture buffer stays in memory. */
 const MAX_BUFFERS = HISTORY_CACHE_MAX_CONVERSATIONS;
+/** Maximum evicted dirty buffers allowed to flush concurrently in the background. */
+const MAX_EVICTING_BUFFERS = 16;
 
 export type StoredHistoryTail = {
   key: string;
@@ -90,6 +92,9 @@ type Buffer = {
   frames: Record<string, unknown>;
   outline?: OutlineBuffer;
   dirty: boolean;
+  mutationVersion: number;
+  flushingVersion: number;
+  persistedVersion: number;
   touchedAt: number;
   savedAt?: number;
   bytes?: number;
@@ -137,6 +142,15 @@ export class HistoryTailCache {
   private readonly keyFlushTail = new Map<string, Promise<void>>();
   /** Deduplicates concurrent IDB tail reads (e.g. `read()` + `readOutline()`). */
   private readonly inflightReads = new Map<string, Promise<StoredHistoryTail | undefined>>();
+  /** Monotonic invalidation epochs so in-flight reads and wrap writes never
+   * resurrect cleared, disabled, or forgotten data. */
+  private globalEpoch = 0;
+  private readonly backendEpochs = new Map<string, number>();
+  private readonly convEpochs = new Map<string, number>();
+  /** Cached wrap usage estimate (invalidated on any wrap write/delete). */
+  private cachedWrapStats: { count: number; bytes: number } | null = null;
+  /** Coalesced notification timer for background wrap writes. */
+  private wrapChangedTimer: ReturnType<typeof setTimeout> | null = null;
   /** Conversations that delivered plaintext (legacy history) or are
    * private (RAM-only): never cached. */
   private readonly plaintext = new Set<string>();
@@ -153,6 +167,50 @@ export class HistoryTailCache {
     private readonly settingsKey: string,
     private readonly now: () => number = Date.now,
   ) {}
+
+  private snapshotEpoch(backendId: string, conversationId?: string) {
+    return {
+      global: this.globalEpoch,
+      backend: this.backendEpochs.get(backendId) ?? 0,
+      conv: conversationId ? (this.convEpochs.get(bufferKey(backendId, conversationId)) ?? 0) : 0,
+    };
+  }
+
+  private isEpochCurrent(
+    backendId: string,
+    conversationId: string | undefined,
+    snap: { global: number; backend: number; conv: number },
+  ): boolean {
+    if (this.globalEpoch !== snap.global) return false;
+    if ((this.backendEpochs.get(backendId) ?? 0) !== snap.backend) return false;
+    if (conversationId && (this.convEpochs.get(bufferKey(backendId, conversationId)) ?? 0) !== snap.conv) return false;
+    return true;
+  }
+
+  private bumpConvEpoch(backendId: string, conversationId: string): void {
+    const key = bufferKey(backendId, conversationId);
+    this.convEpochs.set(key, (this.convEpochs.get(key) ?? 0) + 1);
+    for (const readKey of [...this.inflightReads.keys()]) {
+      if (readKey.startsWith(`${backendId}\u0000`) && readKey.endsWith(`\u0000${conversationId}`)) {
+        this.inflightReads.delete(readKey);
+      }
+    }
+  }
+
+  private bumpBackendEpoch(backendId: string): void {
+    this.backendEpochs.set(backendId, (this.backendEpochs.get(backendId) ?? 0) + 1);
+    for (const readKey of [...this.inflightReads.keys()]) {
+      if (readKey.startsWith(`${backendId}\u0000`)) this.inflightReads.delete(readKey);
+    }
+  }
+
+  private scheduleWrapChanged(): void {
+    if (this.wrapChangedTimer) return;
+    this.wrapChangedTimer = setTimeout(() => {
+      this.wrapChangedTimer = null;
+      this.changed();
+    }, 100);
+  }
 
   /** Shared in-flight lookup so cold `read()` and `readOutline()` issue one IDB read. */
   private readTailRecord(storeKey: string): Promise<StoredHistoryTail | undefined> {
@@ -240,6 +298,7 @@ export class HistoryTailCache {
     if (frames && typeof frames === 'object') Object.assign(buffer.frames, frames);
     this.keepContiguousTail(buffer);
     buffer.dirty = true;
+    buffer.mutationVersion += 1;
     buffer.touchedAt = this.now();
     this.schedule(key, buffer);
   }
@@ -274,6 +333,7 @@ export class HistoryTailCache {
     }
     buffer.outline = outline;
     buffer.dirty = true;
+    buffer.mutationVersion += 1;
     buffer.touchedAt = this.now();
     this.schedule(key, buffer);
   }
@@ -281,15 +341,17 @@ export class HistoryTailCache {
   /** The stored turn outline of a conversation (ciphertext), or `null`. */
   async readOutline(backendId: string, conversationId: string): Promise<StoredTurnOutline | null> {
     await this.loaded;
+    const epoch = this.snapshotEpoch(backendId, conversationId);
     const rid = await this.recipientFor(backendId).catch(() => undefined);
     const bKey = bufferKey(backendId, conversationId);
-    if (!this.enabled || !rid || this.plaintext.has(bKey)) return null;
+    if (!this.enabled || !rid || this.plaintext.has(bKey) || !this.isEpochCurrent(backendId, conversationId, epoch)) return null;
     const active = this.buffers.get(bKey);
     if (active?.outline?.sequences.length && (!active.rid || active.rid === rid)) {
       return this.snapshotOutline(active.outline);
     }
     try {
       const outline = (await this.readTailRecord(tailKey(backendId, rid, conversationId)))?.outline;
+      if (!this.enabled || this.plaintext.has(bKey) || !this.isEpochCurrent(backendId, conversationId, epoch)) return null;
       return outline?.sequences.length ? outline : null;
     } catch (error) {
       warn('read outline', error);
@@ -310,14 +372,25 @@ export class HistoryTailCache {
         oldestBuffer.timer = null;
       }
       this.buffers.delete(oldestKey);
-      if (oldestBuffer.dirty) {
+      if (oldestBuffer.dirty && !oldestBuffer.discarded && this.evicting.size < MAX_EVICTING_BUFFERS) {
         this.evicting.add(oldestBuffer);
         void this.flushBuffer(oldestBuffer).finally(() => {
           this.evicting.delete(oldestBuffer);
         });
       }
     }
-    const buffer: Buffer = { backendId, conversationId, events: new Map(), frames: {}, dirty: false, touchedAt: this.now(), timer: null };
+    const buffer: Buffer = {
+      backendId,
+      conversationId,
+      events: new Map(),
+      frames: {},
+      dirty: false,
+      mutationVersion: 0,
+      flushingVersion: 0,
+      persistedVersion: 0,
+      touchedAt: this.now(),
+      timer: null,
+    };
     for (const evicted of this.evicting) {
       if (bufferKey(evicted.backendId, evicted.conversationId) === key) {
         evicted.discarded = true;
@@ -362,28 +435,43 @@ export class HistoryTailCache {
     this.pendingOutlines.delete(key);
   }
 
-  /** Writes every changed tail now (conversation switch, window hidden). */
+  /** Writes every changed tail now (conversation switch, window hidden),
+   * guaranteeing all mutations present at call time are flushed. */
   async flushAll(): Promise<void> {
-    const active = [...this.buffers.values()].map((buffer) => this.flushBuffer(buffer));
-    const pendingEvictions = [...this.evicting].map((buffer) => this.inflightFlushes.get(buffer) ?? this.flushBuffer(buffer));
+    const active = [...this.buffers.values()].map((buffer) => this.flushBuffer(buffer, buffer.mutationVersion));
+    const pendingEvictions = [...this.evicting].map((buffer) => this.flushBuffer(buffer, buffer.mutationVersion));
     await Promise.all([...active, ...pendingEvictions]);
   }
 
-  private flushBuffer(buffer: Buffer): Promise<void> {
+  private flushBuffer(buffer: Buffer, requiredVersion = buffer.mutationVersion): Promise<void> {
     const existing = this.inflightFlushes.get(buffer);
-    if (existing) return existing;
-    if (!buffer.dirty || buffer.discarded) return Promise.resolve();
+    if (existing) {
+      if (requiredVersion <= buffer.flushingVersion || buffer.discarded) return existing;
+      // A newer mutation arrived while an earlier flush was in flight: wait
+      // for the active flush, then persist the newer version once (without
+      // spinning on persistent disk errors).
+      return existing.then(() => {
+        if (buffer.discarded || buffer.persistedVersion >= requiredVersion || !buffer.dirty) return;
+        return this.flushBuffer(buffer, Math.max(requiredVersion, buffer.mutationVersion));
+      });
+    }
+    if ((!buffer.dirty && buffer.persistedVersion >= requiredVersion) || buffer.discarded) return Promise.resolve();
     if (buffer.timer) {
       clearTimeout(buffer.timer);
       buffer.timer = null;
     }
     const bKey = bufferKey(buffer.backendId, buffer.conversationId);
+    const epoch = this.snapshotEpoch(buffer.backendId, buffer.conversationId);
+    const targetVersion = buffer.mutationVersion;
+    buffer.flushingVersion = targetVersion;
     const prior = this.keyFlushTail.get(bKey) ?? Promise.resolve();
     const run = prior.catch(() => undefined).then(async () => {
       await this.loaded;
-      if (buffer.discarded) return;
+      if (buffer.discarded || !this.isEpochCurrent(buffer.backendId, buffer.conversationId, epoch)) return;
       const rid = await this.recipientFor(buffer.backendId).catch(() => undefined);
-      if (!this.enabled || !rid || !buffer.events.size || buffer.discarded) return;
+      if (!this.enabled || !rid || !buffer.events.size || buffer.discarded || !this.isEpochCurrent(buffer.backendId, buffer.conversationId, epoch)) return;
+      const writeVersion = buffer.mutationVersion;
+      buffer.flushingVersion = writeVersion;
       buffer.dirty = false;
       buffer.rid = rid;
       const events = [...buffer.events.entries()].sort((a, b) => a[0] - b[0]).map(([, event]) => event);
@@ -406,8 +494,10 @@ export class HistoryTailCache {
         savedAt: at, usedAt: buffer.touchedAt, bytes,
       };
       try {
-        if (buffer.discarded) return;
+        if (buffer.discarded || !this.isEpochCurrent(buffer.backendId, buffer.conversationId, epoch)) return;
         await this.store.putTail(tail, meta);
+        buffer.persistedVersion = Math.max(buffer.persistedVersion, writeVersion);
+        if (buffer.mutationVersion > writeVersion) buffer.dirty = true;
         await this.enforceQuota();
         this.changed();
       } catch (error) {
@@ -417,12 +507,20 @@ export class HistoryTailCache {
     }).finally(() => {
       if (this.inflightFlushes.get(buffer) === run) this.inflightFlushes.delete(buffer);
       if (this.keyFlushTail.get(bKey) === run) this.keyFlushTail.delete(bKey);
+      // If a newer mutation landed while this flush succeeded on an active
+      // buffer, ensure a debounced follow-up flush is scheduled.
+      if (!buffer.discarded && buffer.dirty && buffer.mutationVersion > buffer.persistedVersion && this.buffers.get(bKey) === buffer && !buffer.timer) {
+        this.schedule(bKey, buffer);
+      }
     });
     this.inflightFlushes.set(buffer, run);
     this.keyFlushTail.set(bKey, run);
     return run;
   }
 
+  /** Enforces the tail quota (`HISTORY_CACHE_MAX_CONVERSATIONS` /
+   * `HISTORY_CACHE_MAX_BYTES`); wraps are pruned when conversations disappear
+   * or backends/cache are cleared so offline/title decryption stays intact. */
   private async enforceQuota(): Promise<void> {
     const metas = (await this.store.listTailMeta()).sort((a, b) => b.usedAt - a.usedAt);
     const evicted: string[] = [];
@@ -439,13 +537,17 @@ export class HistoryTailCache {
    * or the cache cannot be read. */
   async read(backendId: string, conversationId: string): Promise<CachedHistoryTail | null> {
     await this.loaded;
+    const epoch = this.snapshotEpoch(backendId, conversationId);
     const rid = await this.recipientFor(backendId).catch(() => undefined);
     const bKey = bufferKey(backendId, conversationId);
-    if (!this.enabled || !rid || this.plaintext.has(bKey)) return null;
+    if (!this.enabled || !rid || this.plaintext.has(bKey) || !this.isEpochCurrent(backendId, conversationId, epoch)) return null;
     const key = tailKey(backendId, rid, conversationId);
     try {
       const tail = await this.readTailRecord(key);
       if (!tail?.events.length) return null;
+      if (!this.enabled || this.plaintext.has(bKey) || !this.isEpochCurrent(backendId, conversationId, epoch)) return null;
+      const currentRid = await this.recipientFor(backendId).catch(() => undefined);
+      if (currentRid !== rid || !this.enabled || !this.isEpochCurrent(backendId, conversationId, epoch)) return null;
       const first = sequenceOf(tail.events[0]);
       const last = sequenceOf(tail.events[tail.events.length - 1]);
       if (!first || last - first + 1 !== tail.events.length) return null;
@@ -504,12 +606,17 @@ export class HistoryTailCache {
 
   /** A deleted conversation: its tail and wraps go. */
   async forgetConversation(backendId: string, conversationId: string): Promise<void> {
+    this.bumpConvEpoch(backendId, conversationId);
     this.dropBuffer(bufferKey(backendId, conversationId));
     try {
       const metas = await this.store.listTailMeta();
       await this.store.deleteTails(metas.filter((meta) => meta.backendId === backendId && meta.conversationId === conversationId).map((meta) => meta.key));
       const wraps = await this.store.listWrapKeys(backendId);
-      await this.store.deleteWraps(wraps.filter((key) => key.split('\u0000')[2] === conversationId));
+      const goneWraps = wraps.filter((key) => key.split('\u0000')[2] === conversationId);
+      if (goneWraps.length) {
+        await this.store.deleteWraps(goneWraps);
+        this.cachedWrapStats = null;
+      }
       this.changed();
     } catch (error) {
       warn('forget conversation', error);
@@ -518,16 +625,24 @@ export class HistoryTailCache {
 
   /** Keeps only conversations the backend still lists (batched: one metadata
    * scan and one wrap-key scan per backend, also pruning orphaned wraps whose
-   * tails were evicted earlier). */
+   * tails were evicted earlier). Caller MUST pass the complete conversation
+   * set including child conversations. */
   async retainConversations(backendId: string, conversationIds: ReadonlySet<string>): Promise<void> {
     for (const [key, buffer] of [...this.buffers]) {
       if (buffer.backendId === backendId && !conversationIds.has(buffer.conversationId)) {
+        this.bumpConvEpoch(backendId, buffer.conversationId);
         this.dropBuffer(key);
       }
     }
     for (const evicted of this.evicting) {
       if (evicted.backendId === backendId && !conversationIds.has(evicted.conversationId)) {
+        this.bumpConvEpoch(backendId, evicted.conversationId);
         evicted.discarded = true;
+      }
+    }
+    for (const key of [...this.pendingOutlines.keys()]) {
+      if (key.startsWith(`${backendId}\u0000`) && !conversationIds.has(key.slice(backendId.length + 1))) {
+        this.pendingOutlines.delete(key);
       }
     }
     try {
@@ -539,6 +654,7 @@ export class HistoryTailCache {
       for (let i = 0; i < metas.length; i++) {
         const meta = metas[i];
         if (meta.backendId === backendId && !conversationIds.has(meta.conversationId)) {
+          this.bumpConvEpoch(backendId, meta.conversationId);
           staleTailKeys.push(meta.key);
         }
       }
@@ -547,6 +663,7 @@ export class HistoryTailCache {
         const key = wrapKeys[i];
         const conversationId = key.split('\u0000')[2];
         if (conversationId && !conversationIds.has(conversationId)) {
+          this.bumpConvEpoch(backendId, conversationId);
           staleWrapKeys.push(key);
         }
       }
@@ -555,6 +672,7 @@ export class HistoryTailCache {
         staleTailKeys.length ? this.store.deleteTails(staleTailKeys) : Promise.resolve(),
         staleWrapKeys.length ? this.store.deleteWraps(staleWrapKeys) : Promise.resolve(),
       ]);
+      if (staleWrapKeys.length) this.cachedWrapStats = null;
       this.changed();
     } catch (error) {
       warn('prune', error);
@@ -564,10 +682,15 @@ export class HistoryTailCache {
   /** This device was revoked on the backend, re-keyed, or the backend was
    * removed: everything cached for it goes. */
   async forgetBackend(backendId: string): Promise<void> {
+    this.bumpBackendEpoch(backendId);
     for (const [key, buffer] of [...this.buffers]) if (buffer.backendId === backendId) this.dropBuffer(key);
     for (const evicted of this.evicting) if (evicted.backendId === backendId) evicted.discarded = true;
+    for (const key of [...this.pendingOutlines.keys()]) {
+      if (key.startsWith(`${backendId}\u0000`)) this.pendingOutlines.delete(key);
+    }
     try {
       await this.store.deleteBackend(backendId);
+      this.cachedWrapStats = null;
       this.changed();
     } catch (error) {
       warn('forget backend', error);
@@ -575,10 +698,18 @@ export class HistoryTailCache {
   }
 
   async clearAll(): Promise<void> {
+    this.globalEpoch += 1;
+    this.inflightReads.clear();
     for (const key of [...this.buffers.keys()]) this.dropBuffer(key);
     for (const evicted of this.evicting) evicted.discarded = true;
+    this.pendingOutlines.clear();
+    if (this.wrapChangedTimer) {
+      clearTimeout(this.wrapChangedTimer);
+      this.wrapChangedTimer = null;
+    }
     try {
       await this.store.clear();
+      this.cachedWrapStats = { count: 0, bytes: 0 };
     } finally {
       this.changed();
     }
@@ -587,7 +718,14 @@ export class HistoryTailCache {
   async usage(): Promise<HistoryCacheUsage> {
     const [metas, wrapStats] = await Promise.all([
       this.store.listTailMeta(),
-      this.store.wrapUsage ? this.store.wrapUsage().catch(() => ({ count: 0, bytes: 0 })) : Promise.resolve({ count: 0, bytes: 0 }),
+      this.cachedWrapStats
+        ? Promise.resolve(this.cachedWrapStats)
+        : (this.store.wrapUsage
+            ? this.store.wrapUsage().then((stats) => {
+                this.cachedWrapStats = stats;
+                return stats;
+              }, () => ({ count: 0, bytes: 0 }))
+            : Promise.resolve({ count: 0, bytes: 0 })),
     ]);
     const tailBytes = metas.reduce((sum, meta) => sum + meta.bytes, 0);
     return {
@@ -604,6 +742,7 @@ export class HistoryTailCache {
   wrapsFetcher(backendId: string, fetch: HistoryWrapsFetcher): HistoryWrapsFetcher {
     return async (request) => {
       if (!this.enabled) return fetch(request);
+      const epoch = this.snapshotEpoch(backendId, request.conversationId);
       const keyOf = (kid: string) => wrapKey(backendId, request.rid, request.conversationId, kid);
       let stored: Record<string, HistoryWrappedKeyJson> = {};
       try {
@@ -622,7 +761,12 @@ export class HistoryTailCache {
       const fetched = await fetch({ ...request, kids: missing });
       Object.assign(result, fetched);
       const entries = Object.entries(fetched).map(([kid, wrap]) => ({ key: keyOf(kid), wrap }));
-      if (this.enabled && entries.length) void this.store.putWraps(entries).catch((error: unknown) => warn('write wraps', error));
+      if (this.enabled && entries.length && this.isEpochCurrent(backendId, request.conversationId, epoch)) {
+        void this.store.putWraps(entries).then(() => {
+          this.cachedWrapStats = null;
+          this.scheduleWrapChanged();
+        }, (error: unknown) => warn('write wraps', error));
+      }
       return result;
     };
   }
@@ -633,6 +777,11 @@ export class HistoryTailCache {
   wrapsBatchFetcher(backendId: string, fetch: HistoryWrapsBatchFetcher): HistoryWrapsBatchFetcher {
     return async (request) => {
       if (!this.enabled) return fetch(request);
+      const baseEpoch = this.snapshotEpoch(backendId);
+      const convEpochById = new Map<string, number>();
+      for (const item of request.items) {
+        convEpochById.set(item.conversationId, this.convEpochs.get(bufferKey(backendId, item.conversationId)) ?? 0);
+      }
       const keyOf = (conversationId: string, kid: string) => wrapKey(backendId, request.rid, conversationId, kid);
       const allKeys: string[] = [];
       for (const item of request.items) {
@@ -662,14 +811,22 @@ export class HistoryTailCache {
       if (!missingItems.length) return result;
       const fetched = await fetch({ items: missingItems, rid: request.rid });
       const entries: StoredHistoryWrap[] = [];
+      const stillValidBase = this.enabled && this.isEpochCurrent(backendId, undefined, baseEpoch);
       for (const [conversationId, wraps] of Object.entries(fetched)) {
         const target = result[conversationId] ?? (result[conversationId] = {});
+        const convValid = stillValidBase
+          && (this.convEpochs.get(bufferKey(backendId, conversationId)) ?? 0) === (convEpochById.get(conversationId) ?? 0);
         for (const [kid, wrap] of Object.entries(wraps)) {
           target[kid] = wrap;
-          entries.push({ key: keyOf(conversationId, kid), wrap });
+          if (convValid) entries.push({ key: keyOf(conversationId, kid), wrap });
         }
       }
-      if (this.enabled && entries.length) void this.store.putWraps(entries).catch((error: unknown) => warn('write wraps batch', error));
+      if (stillValidBase && entries.length) {
+        void this.store.putWraps(entries).then(() => {
+          this.cachedWrapStats = null;
+          this.scheduleWrapChanged();
+        }, (error: unknown) => warn('write wraps batch', error));
+      }
       return result;
     };
   }

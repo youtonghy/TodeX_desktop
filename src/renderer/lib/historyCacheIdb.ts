@@ -110,12 +110,29 @@ export function createIndexedDbHistoryCacheStore(factory?: IDBFactory): HistoryC
     },
     async wrapUsage() {
       const tx = await transaction([WRAPS], 'readonly');
-      const entries = (await request(tx.objectStore(WRAPS).getAll())) as StoredHistoryWrap[];
-      let bytes = 0;
-      for (let i = 0; i < entries.length; i++) {
-        bytes += entries[i].key.length + JSON.stringify(entries[i].wrap).length;
-      }
-      return { count: entries.length, bytes };
+      const store = tx.objectStore(WRAPS);
+      return await new Promise<{ count: number; bytes: number }>((resolve, reject) => {
+        let count = 0;
+        let bytes = 0;
+        const req = store.openCursor();
+        req.onsuccess = () => {
+          const cursor = req.result;
+          if (!cursor) {
+            resolve({ count, bytes });
+            return;
+          }
+          const entry = cursor.value as StoredHistoryWrap;
+          count += 1;
+          const wrap = entry.wrap;
+          bytes += entry.key.length
+            + (typeof wrap.rid === 'string' ? wrap.rid.length : 0)
+            + (typeof wrap.kemCt === 'string' ? wrap.kemCt.length : 0)
+            + (typeof wrap.wrapped === 'string' ? wrap.wrapped.length : 0)
+            + 48;
+          cursor.continue();
+        };
+        req.onerror = () => reject(req.error ?? new Error('IndexedDB cursor failed'));
+      });
     },
     async deleteBackend(backendId) {
       const tx = await transaction([TAILS, META, WRAPS], 'readwrite');

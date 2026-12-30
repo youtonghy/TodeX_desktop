@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/base/buttons/button';
 import { Switch } from '@/components/base/switch/switch';
 import { useT } from '../../i18n';
-import type { HistoryTailCache } from '../../session/historyCache';
+import type { HistoryCacheUsage, HistoryTailCache } from '../../session/historyCache';
 import { formatBytes } from '../../session/helpers';
 import { ConfirmDialog } from '../ui/modal';
 import { toast } from '../ui/toast-store';
@@ -12,7 +12,7 @@ import { SettingsRow } from './SettingsRows';
 export function HistoryCacheSettings({ cache }: { cache: HistoryTailCache }) {
   const t = useT();
   const [enabled, setEnabled] = useState(cache.isEnabled());
-  const [usage, setUsage] = useState<{ conversations: number; bytes: number } | null>(null);
+  const [usage, setUsage] = useState<HistoryCacheUsage | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -37,8 +37,9 @@ export function HistoryCacheSettings({ cache }: { cache: HistoryTailCache }) {
     }
   };
 
+  const hasStoredData = Boolean(usage && (usage.conversations > 0 || usage.wraps > 0 || usage.bytes > 0));
   const usageText = !enabled ? t('historyCache.off')
-    : usage && usage.conversations > 0 ? t('historyCache.usage', { count: usage.conversations, size: formatBytes(usage.bytes) })
+    : hasStoredData && usage ? t('historyCache.usage', { count: usage.conversations, size: formatBytes(usage.bytes) })
       : t('historyCache.empty');
 
   return (
@@ -53,7 +54,7 @@ export function HistoryCacheSettings({ cache }: { cache: HistoryTailCache }) {
         />
       </SettingsRow>
       <SettingsRow label={t('historyCache.stored')} description={usageText}>
-        <Button size="small" variant="secondary" disabled={busy || !usage?.conversations} onClick={() => setConfirming(true)}>
+        <Button size="small" variant="secondary" disabled={busy || !hasStoredData} onClick={() => setConfirming(true)}>
           {t('historyCache.clear')}
         </Button>
       </SettingsRow>
