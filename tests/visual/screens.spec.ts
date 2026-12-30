@@ -808,6 +808,13 @@ for (const theme of ['light', 'dark'] as Theme[]) {
       await expect(page.getByRole('row', { name: '支付回调幂等处理' })).toHaveCount(0);
       await page.getByRole('row', { name: 'lumen-api' }).click();
       await expect(page.getByRole('row', { name: '支付回调幂等处理' })).toBeVisible();
+      // Reset the sidebar scroll to top so the screenshot framing is deterministic
+      // after assertions on rows near the bottom of the expanded tree.
+      await page.getByRole('complementary').evaluate((aside) => {
+        for (const el of aside.querySelectorAll<HTMLElement>('*')) {
+          if (el.scrollTop > 0) el.scrollTop = 0;
+        }
+      });
       await page.mouse.move(900, 300);
       await settle(page);
       await expect(page).toHaveScreenshot(`unified-sidebar-${theme}.png`, { mask: volatile(page) });
