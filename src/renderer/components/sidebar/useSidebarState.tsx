@@ -285,7 +285,6 @@ export function useSidebarState(props: Props) {
   const asideRef = useRef<HTMLElement>(null);
 
   const [conversationsCollapsed, setConversationsCollapsed] = useState(false);
-  const [bigWorkspacePages, setBigWorkspacePages] = useState<Record<string, number>>({});
   const [showOfflineWorkspaces, setShowOfflineWorkspaces] = useState(false);
   const [conversationPageState, setConversationPage] = useState(1);
 
@@ -298,8 +297,7 @@ export function useSidebarState(props: Props) {
   const animatedIcons = useSidebarIconMotion() === 'animated';
   const paging = useSidebarPaging();
   const nested = unifiedLayout && !rail && !query;
-  const { expandedWorkspaces, toggleWorkspaceExpanded, expandWorkspace } = useSidebarWorkspaceExpansion();
-  const [rowConversationPages, setRowConversationPages] = useState<Record<string, number>>({});
+  const { collapsedWorkspaces, toggleWorkspaceExpanded, expandWorkspace } = useSidebarWorkspaceExpansion();
 
   useEffect(() => {
     if (unifiedLayout && activeRowId) expandWorkspace(activeRowId);
@@ -872,23 +870,19 @@ export function useSidebarState(props: Props) {
       .catch((error: unknown) => toast.danger(error instanceof Error ? error.message : t('agentCalls.parentMissing')));
   };
 
-  const setBigWorkspacePage = (bigWorkspaceId: string, page: number) => {
-    setBigWorkspacePages((current) => ({ ...current, [bigWorkspaceId]: page }));
-  };
-
   return {
     activeRowId,
     agentCallsOf,
     animatedIcons,
     asideRef,
     backgroundWaits,
-    bigWorkspacePages,
     bigWorkspaces,
     bigWorkspacesRef,
     chromeStrip,
     closeContextMenu,
     collapsedBigWorkspaces,
     collapsedGroups,
+    collapsedWorkspaces,
     commitBigWorkspaces,
     confirmDelete,
     connectionLabel,
@@ -917,7 +911,6 @@ export function useSidebarState(props: Props) {
     draggingKey,
     dropTarget,
     duplicateWorkspaceNames,
-    expandedWorkspaces,
     features,
     featuresMoreOpen,
     feed,
@@ -957,7 +950,6 @@ export function useSidebarState(props: Props) {
     renamingBigWorkspace,
     renamingFolder,
     rowById,
-    rowConversationPages,
     rowIdOf,
     rowSideChats,
     runConversationContextAction,
@@ -967,7 +959,6 @@ export function useSidebarState(props: Props) {
     searchSnippets,
     selectedConversationId,
     selectedRowId,
-    setBigWorkspacePage,
     setContextMenu,
     setConversationPage,
     setConversationsCollapsed,
@@ -977,7 +968,6 @@ export function useSidebarState(props: Props) {
     setRenaming,
     setRenamingBigWorkspace,
     setRenamingFolder,
-    setRowConversationPages,
     setSearchActive,
     setSearchQuery,
     setShowOfflineWorkspaces,

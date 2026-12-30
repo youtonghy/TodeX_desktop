@@ -8,7 +8,7 @@ import { markAllNotificationsRead, markNotificationRead } from '../session/notif
 import { shortcutKeys } from '../lib/shortcuts';
 import { Announcement } from '@/components/base/announcement/announcement';
 import { IconAddLine, IconArrowDownSLine, IconBookOpenLine, IconDeleteBinLine, IconEdit2Line, IconFolder3Fill, IconFolderAddLine, IconFolderReduceLine, IconFoldersFill, IconFoldersLine, IconFolderTransferLine, IconGitBranchLine, IconPaletteLine, IconPencilLine, IconPriceTag3Line, IconPushpin2Fill } from '@/components/foundations/icons/icons';
-import { DOCS_URL, DROP_CLASS, FOCUS_RING, pageCount, pageSlice, PointMenu, QUIET_BUTTON, rowClassName, RowContent, SectionHeader, SidebarPagination, SUBMENU_CHEVRON, SwatchPicker, workspaceIdOfRow } from './sidebar/sidebarPrimitives';
+import { DOCS_URL, DROP_CLASS, FOCUS_RING, PointMenu, QUIET_BUTTON, rowClassName, RowContent, SectionHeader, SidebarPagination, SUBMENU_CHEVRON, SwatchPicker, workspaceIdOfRow } from './sidebar/sidebarPrimitives';
 import { DashboardTeamMenu } from '@/components/application/dashboard/dashboard-team-menu';
 import { AppIcon } from './AppIcon';
 import { cx } from '@/utils/cx';
@@ -59,7 +59,6 @@ export function AppSidebar(props: Props) {
     activeRowId,
     agentCallsOf,
     asideRef,
-    bigWorkspacePages,
     bigWorkspaces,
     chromeStrip,
     closeContextMenu,
@@ -121,7 +120,6 @@ export function AppSidebar(props: Props) {
     runWorkspaceContextAction,
     searchActive,
     searchQuery,
-    setBigWorkspacePage,
     setContextMenu,
     setConversationPage,
     setConversationsCollapsed,
@@ -298,10 +296,7 @@ export function AppSidebar(props: Props) {
                       visibleBigWorkspaces.map((bw, index) => {
                         const collapsed = isBigWorkspaceCollapsed(bw.id);
                         const bwWorkspaceCount = collectWorkspaceIds(bw.items).length;
-                        const totalPages = pageCount(bw.items.length);
-                        const currentPage = Math.min(bigWorkspacePages[bw.id] ?? 1, totalPages);
-                        const displayedItems = query ? bw.items : pageSlice(bw.items, currentPage, paging);
-                        const childBranches = collectTreeBranches(displayedItems);
+                        const childBranches = collectTreeBranches(bw.items);
                         const branches = multiBigWorkspaces
                           ? [
                               {
@@ -322,7 +317,7 @@ export function AppSidebar(props: Props) {
                             : undefined;
 
                         if (multiBigWorkspaces) {
-                          const childItems = displayedItems.length === 0
+                          const childItems = bw.items.length === 0
                             ? [(
                                 <TreeViewItem
                                   key={`empty-bigws:${bw.id}`}
@@ -332,27 +327,7 @@ export function AppSidebar(props: Props) {
                                   className="cursor-default bg-transparent text-caption-1-regular text-text-tertiary"
                                 />
                               )]
-                            : [
-                                ...displayedItems.map((node) => renderTreeNode(bw.id, node)),
-                                ...(!query && totalPages > 1 ? [(
-                                  <TreeViewItem
-                                    key={`bw-more:${bw.id}`}
-                                    id={`bw-more:${bw.id}`}
-                                    label={paging === 'more' ? (currentPage < totalPages ? t('sidebar.showMore') : t('sidebar.collapse')) : t('sidebar.pageOf', { n: currentPage, total: totalPages })}
-                                    icon={null}
-                                    className="cursor-default bg-transparent"
-                                    labelContent={(
-                                      <SidebarPagination
-                                        paging={paging}
-                                        className="px-0 pt-0"
-                                        page={currentPage}
-                                        totalPages={totalPages}
-                                        onChange={(nextPage) => setBigWorkspacePage(bw.id, nextPage)}
-                                      />
-                                    )}
-                                  />
-                                )] : []),
-                              ];
+                            : bw.items.map((node) => renderTreeNode(bw.id, node));
 
                           return (
                             <section
@@ -365,7 +340,7 @@ export function AppSidebar(props: Props) {
                               )}
                             >
                               <TreeView
-                                key={`bw_${bw.id}_multi_${currentPage}_${showOfflineWorkspaces}`}
+                                key={`bw_${bw.id}_multi_${showOfflineWorkspaces}`}
                                 aria-label={bw.name}
                                 className="rounded-none border-0 bg-transparent p-0"
                                 selectionMode="single"
@@ -492,45 +467,35 @@ export function AppSidebar(props: Props) {
                             />
 
                             {!collapsed && (
-                              <>
-                                {displayedItems.length === 0 ? (
-                                  <p className="px-2 py-1 text-caption-1-regular text-text-tertiary">
-                                    {ownWorkspaces.length === 0 ? t('sidebar.noWorkspaces') : t('sidebar.emptyBigWorkspace')}
-                                  </p>
-                                ) : (
-                                  <TreeView
-                                    key={`bw_${bw.id}_single_${currentPage}_${showOfflineWorkspaces}`}
-                                    aria-label={bw.name}
-                                    className="rounded-none border-0 bg-transparent p-0"
-                                    selectionMode="single"
-                                    selectionBehavior="replace"
-                                    selectedKeys={selectedKeys}
-                                    expandedKeys={expandedKeys}
-                                    onExpandedChange={(keys) => {
-                                      const toggled = new Set<string>();
-                                      for (const branch of branches) {
-                                        if (keys.has(branch.key) === expandedKeys.has(branch.key) || toggled.has(branch.foldId)) continue;
-                                        toggled.add(branch.foldId);
-                                        branch.toggle();
-                                      }
-                                    }}
-                                    onSelectionChange={(keys) => {
-                                      const key = keys === 'all' ? '' : String([...keys][0] ?? '');
-                                      if (key) activateTreeKey(key);
-                                    }}
-                                  >
-                                    {displayedItems.map((node) => renderTreeNode(bw.id, node))}
-                                  </TreeView>
-                                )}
-                                {!query && (
-                                  <SidebarPagination
-                                    paging={paging}
-                                    page={currentPage}
-                                    totalPages={totalPages}
-                                    onChange={(nextPage) => setBigWorkspacePage(bw.id, nextPage)}
-                                  />
-                                )}
-                              </>
+                              bw.items.length === 0 ? (
+                                <p className="px-2 py-1 text-caption-1-regular text-text-tertiary">
+                                  {ownWorkspaces.length === 0 ? t('sidebar.noWorkspaces') : t('sidebar.emptyBigWorkspace')}
+                                </p>
+                              ) : (
+                                <TreeView
+                                  key={`bw_${bw.id}_single_${showOfflineWorkspaces}`}
+                                  aria-label={bw.name}
+                                  className="rounded-none border-0 bg-transparent p-0"
+                                  selectionMode="single"
+                                  selectionBehavior="replace"
+                                  selectedKeys={selectedKeys}
+                                  expandedKeys={expandedKeys}
+                                  onExpandedChange={(keys) => {
+                                    const toggled = new Set<string>();
+                                    for (const branch of branches) {
+                                      if (keys.has(branch.key) === expandedKeys.has(branch.key) || toggled.has(branch.foldId)) continue;
+                                      toggled.add(branch.foldId);
+                                      branch.toggle();
+                                    }
+                                  }}
+                                  onSelectionChange={(keys) => {
+                                    const key = keys === 'all' ? '' : String([...keys][0] ?? '');
+                                    if (key) activateTreeKey(key);
+                                  }}
+                                >
+                                  {bw.items.map((node) => renderTreeNode(bw.id, node))}
+                                </TreeView>
+                              )
                             )}
                           </section>
                         );

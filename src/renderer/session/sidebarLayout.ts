@@ -23,7 +23,7 @@ const LAYOUT_KEY = 'todex.sidebar.layout.v1';
 const ICON_STYLE_KEY = 'todex.iconStyle.v1';
 const ICON_MOTION_KEY = 'todex.sidebar.iconMotion.v1';
 const PAGING_KEY = 'todex.sidebar.paging.v1';
-const EXPANDED_KEY = 'todex.sidebar.workspaceExpanded.v1';
+const COLLAPSED_WORKSPACE_KEY = 'todex.sidebar.workspaceCollapsed.v1';
 
 /** A per-device choice kept in localStorage. One shared snapshot, so the
  * settings page and the sidebar never disagree; other windows (or tabs, on
@@ -95,25 +95,25 @@ export function useSidebarPaging(): SidebarPaging {
   return pagingChoice.use();
 }
 
-/** Workspace rows unfolded into their conversations (unified layout); a
- * per-device preference, never synced. */
+/** Manually collapsed workspace rows (unified layout); workspaces default to
+ * expanded. Per-device preference, never synced. */
 export function useSidebarWorkspaceExpansion() {
-  const [expandedWorkspaces, setExpandedWorkspaces] = useState<string[]>(() => {
+  const [collapsedWorkspaces, setCollapsedWorkspaces] = useState<string[]>(() => {
     try {
-      const saved: unknown = JSON.parse(localStorage.getItem(EXPANDED_KEY) || '[]');
+      const saved: unknown = JSON.parse(localStorage.getItem(COLLAPSED_WORKSPACE_KEY) || '[]');
       return Array.isArray(saved) ? [...new Set(saved.filter((id): id is string => typeof id === 'string'))] : [];
     } catch {
       return [];
     }
   });
   useEffect(() => {
-    try { localStorage.setItem(EXPANDED_KEY, JSON.stringify(expandedWorkspaces)); } catch { /* Storage may be disabled. */ }
-  }, [expandedWorkspaces]);
+    try { localStorage.setItem(COLLAPSED_WORKSPACE_KEY, JSON.stringify(collapsedWorkspaces)); } catch { /* Storage may be disabled. */ }
+  }, [collapsedWorkspaces]);
   const toggleWorkspaceExpanded = useCallback((rowId: string) => {
-    setExpandedWorkspaces((current) => (current.includes(rowId) ? current.filter((id) => id !== rowId) : [...current, rowId]));
+    setCollapsedWorkspaces((current) => (current.includes(rowId) ? current.filter((id) => id !== rowId) : [...current, rowId]));
   }, []);
   const expandWorkspace = useCallback((rowId: string) => {
-    setExpandedWorkspaces((current) => (current.includes(rowId) ? current : [...current, rowId]));
+    setCollapsedWorkspaces((current) => (current.includes(rowId) ? current.filter((id) => id !== rowId) : current));
   }, []);
-  return { expandedWorkspaces, toggleWorkspaceExpanded, expandWorkspace };
+  return { collapsedWorkspaces, toggleWorkspaceExpanded, expandWorkspace };
 }
