@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type SyntheticEvent } from 'react';
+import { type KeyboardEvent, type MouseEvent, type PointerEvent, type SyntheticEvent } from 'react';
 import type { TodeXSession } from '../session/useTodeXSession';
 import { DashboardSidebar } from '@/components/application/dashboard/dashboard-sidebar';
 import { DashboardUserMenu } from '@/components/application/dashboard/dashboard-user-menu';
@@ -109,6 +109,7 @@ export function AppSidebar(props: Props) {
     ownWorkspaces,
     paging,
     pins,
+    pointerToggleKeyRef,
     query,
     rail,
     renameBigWorkspace,
@@ -150,6 +151,7 @@ export function AppSidebar(props: Props) {
     conversationRow,
     createConversationIn,
     identityMark,
+    isToggleTreeKey,
     nothingMatches,
     primaryItems,
     renderRailItems,
@@ -167,6 +169,37 @@ export function AppSidebar(props: Props) {
   const stopRowAction = (event: SyntheticEvent) => event.stopPropagation();
   const stopRowActionKeys = (event: KeyboardEvent) => {
     if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+  };
+  // React Aria Tree fires onSelectionChange on pointerdown, which would toggle a
+  // collapsed folder the instant the user starts dragging it. Defer mouse toggles
+  // to click so dragging leaves the folder's expanded/collapsed state untouched.
+  const onTreePointerDownCapture = (event: PointerEvent<HTMLElement>) => {
+    if (event.pointerType !== 'mouse' || event.button !== 0) {
+      pointerToggleKeyRef.current = null;
+      return;
+    }
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target || target.closest('button, a, [slot="chevron"]')) {
+      pointerToggleKeyRef.current = null;
+      return;
+    }
+    const key = target.closest<HTMLElement>('[data-key]')?.dataset.key ?? '';
+    pointerToggleKeyRef.current = key && isToggleTreeKey(key) ? key : null;
+  };
+  const onTreeClick = (event: MouseEvent<HTMLElement>) => {
+    const pendingKey = pointerToggleKeyRef.current;
+    pointerToggleKeyRef.current = null;
+    if (!pendingKey || event.detail === 0 || draggingKey) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target || target.closest('button, a, [slot="chevron"]')) return;
+    const key = target.closest<HTMLElement>('[data-key]')?.dataset.key ?? '';
+    if (key === pendingKey) activateTreeKey(key);
+  };
+  const onTreeSelectionChange = (keys: 'all' | Iterable<unknown>) => {
+    const key = keys === 'all' ? '' : String([...keys][0] ?? '');
+    if (!key) return;
+    if (pointerToggleKeyRef.current === key && isToggleTreeKey(key)) return;
+    activateTreeKey(key);
   };
 
   return (
@@ -280,7 +313,12 @@ export function AppSidebar(props: Props) {
 
               {/* Multiple independent Big Workspaces */}
               {query && matchedWorkspaceCount === 0 ? null : (
-                <div ref={setWorkspaceArea} className={cx('flex flex-col', multiBigWorkspaces ? 'gap-1' : 'gap-2.5')}>
+                <div
+                  ref={setWorkspaceArea}
+                  className={cx('flex flex-col', multiBigWorkspaces ? 'gap-1' : 'gap-2.5')}
+                  onPointerDownCapture={onTreePointerDownCapture}
+                  onClick={onTreeClick}
+                >
                   <WorkspaceHoverTooltip disabled={Boolean(draggingKey) || Boolean(contextMenu)} renderContent={workspaceTooltipContent}>
                     {rail ? (
                       ownWorkspaces.length > 0 ? (
@@ -355,10 +393,7 @@ export function AppSidebar(props: Props) {
                                     branch.toggle();
                                   }
                                 }}
-                                onSelectionChange={(keys) => {
-                                  const key = keys === 'all' ? '' : String([...keys][0] ?? '');
-                                  if (key) activateTreeKey(key);
-                                }}
+                                onSelectionChange={onTreeSelectionChange}
                               >
                                 <TreeViewItem
                                   key={`bigws:${bw.id}`}
@@ -488,10 +523,7 @@ export function AppSidebar(props: Props) {
                                       branch.toggle();
                                     }
                                   }}
-                                  onSelectionChange={(keys) => {
-                                    const key = keys === 'all' ? '' : String([...keys][0] ?? '');
-                                    if (key) activateTreeKey(key);
-                                  }}
+                                  onSelectionChange={onTreeSelectionChange}
                                 >
                                   {bw.items.map((node) => renderTreeNode(bw.id, node))}
                                 </TreeView>

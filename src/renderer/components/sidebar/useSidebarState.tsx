@@ -221,6 +221,7 @@ export function useSidebarState(props: Props) {
   const collapsedBigWorkspaces = useCollapsedBigWorkspaces();
 
   const dragSourceRef = useRef<SidebarDragSource | null>(null);
+  const pointerToggleKeyRef = useRef<string | null>(null);
   const [draggingKey, setDraggingKey] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<SidebarDropTarget | null>(null);
   const [creatingFolder, setCreatingFolder] = useState<{ bigWorkspaceId: string; parentNodeId?: string | null } | null>(null);
@@ -530,6 +531,7 @@ export function useSidebarState(props: Props) {
     if (!workspaceArea) return;
     const finish = () => {
       dragSourceRef.current = null;
+      pointerToggleKeyRef.current = null;
       setDraggingKey(null);
       setDropTarget(null);
     };
@@ -619,6 +621,7 @@ export function useSidebarState(props: Props) {
       const hit = parseDragEl(event.target);
       if (!hit) return;
       event.stopPropagation();
+      pointerToggleKeyRef.current = null;
       dragSourceRef.current = hit.source;
       setDraggingKey(hit.key);
       event.dataTransfer?.setData('text/plain', hit.key);
@@ -943,6 +946,7 @@ export function useSidebarState(props: Props) {
     ownWorkspaces,
     paging,
     pins,
+    pointerToggleKeyRef,
     query,
     rail,
     renameBigWorkspace: (id: string, name: string) => commitBigWorkspaces(renameBigWorkspace(bigWorkspacesRef.current, id, name)),

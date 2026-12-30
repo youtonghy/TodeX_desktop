@@ -637,6 +637,16 @@ export function buildSidebarTree(props: Props, state: SidebarState) {
     return items;
   };
 
+  /** Whether pressing a tree row toggles its expand/collapse state rather than selecting it. */
+  const isToggleTreeKey = (key: string): boolean => {
+    if (key.startsWith('bigws:')) return true;
+    const loc = findWorkspaceTreeNode(bigWorkspaces, key);
+    if (!loc) return false;
+    const { node } = loc;
+    if (node.kind === 'folder') return nested || !node.workspaceId;
+    return nested && Boolean(node.workspaceId);
+  };
+
   /** Activates a picked row in a TreeView (or GridList in rail mode). */
   const activateTreeKey = (key: string) => {
     if (key.startsWith('empty:') || key.startsWith('empty-folder:') || key.startsWith('empty-bigws:') || key.startsWith('bw-more:')) return;
@@ -814,6 +824,7 @@ export function buildSidebarTree(props: Props, state: SidebarState) {
     conversationRow,
     createConversationIn,
     identityMark,
+    isToggleTreeKey,
     nothingMatches,
     primaryItems,
     renderRailItems,

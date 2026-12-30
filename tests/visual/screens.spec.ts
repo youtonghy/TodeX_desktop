@@ -2516,6 +2516,24 @@ test('sidebar: multiple big workspaces, nested folders, and workspace-as-folder'
   await expect(sidebar.getByRole('treegrid', { name: '核心研发' })).toBeVisible();
   await expect(sidebar.getByRole('treegrid', { name: '核心研发' }).getByRole('row', { name: /infra-scripts/ })).toBeVisible();
 
+  // Dragging a collapsed folder must keep it collapsed instead of toggling open on pointerdown.
+  const lumenRow = sidebar.getByRole('row', { name: /Lumen/ });
+  await lumenRow.click();
+  await expect(lumenRow).toHaveAttribute('aria-expanded', 'false');
+  await expect(sidebar.getByRole('row', { name: /客户端/ })).toHaveCount(0);
+  const lumenBox = await lumenRow.boundingBox();
+  if (!lumenBox) throw new Error('Expected Lumen row bounding box');
+  await page.mouse.move(lumenBox.x + lumenBox.width / 2, lumenBox.y + lumenBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(lumenBox.x + lumenBox.width / 2 + 400, lumenBox.y + lumenBox.height / 2, { steps: 4 });
+  await expect(lumenRow).toHaveAttribute('aria-expanded', 'false');
+  await page.mouse.up();
+  await expect(lumenRow).toHaveAttribute('aria-expanded', 'false');
+  // Clicking the folder normally still expands it.
+  await lumenRow.click();
+  await expect(lumenRow).toHaveAttribute('aria-expanded', 'true');
+  await expect(sidebar.getByRole('row', { name: /客户端/ })).toBeVisible();
+
   await page.mouse.move(900, 300);
   await settle(page);
   await expect(sidebar).toHaveScreenshot('sidebar-multi-big-workspaces-light.png', { mask: volatile(page) });
