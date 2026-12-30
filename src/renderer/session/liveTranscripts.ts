@@ -41,10 +41,31 @@ export type LiveTranscriptDeps = {
  * side agent was told about it. The file is refreshed before every send and,
  * for side chats on screen or working, shortly after the source moves on.
  */
+const MAX_RECENT_EXPORTS = 16;
+
+function transcriptDigest(bytes: Uint8Array): string {
+  // Two independent 32-bit FNV-1a passes + byte length for fast in-memory
+  // change detection (no wire or crypto requirements).
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < bytes.length; i++) {
+    const b = bytes[i];
+    h1 = Math.imul(h1 ^ b, 0x01000193);
+    h2 = Math.imul(h2 ^ (b + (i & 0xff)), 0x85ebca6b);
+  }
+  return `${bytes.length}:${(h1 >>> 0).toString(16)}:${(h2 >>> 0).toString(16)}`;
+}
+
 export class LiveTranscripts {
   private links: Record<string, LiveTranscriptLink> = {};
   private readonly listeners = new Set<() => void>();
   private readonly inflight = new Map<string, Promise<LiveTranscriptLink | undefined>>();
+  /** Shares concurrent exports for the same `(sourceId, sequence)` across sibling side chats. */
+  private readonly inflightExports = new Map<string, Promise<{ bytes: Uint8Array<ArrayBuffer>; digest: string }>>();
+  /** Short-lived cache of the latest exported payload per source conversation. */
+  private readonly recentExports = new Map<string, { sequence: number; bytes: Uint8Array<ArrayBuffer>; digest: string }>();
+  /** Last uploaded content digest per side chat so identical renders skip replace/upload. */
+  private readonly uploadedDigests = new Map<string, { backendId: string; uploadId: string; digest: string }>();
   private refreshTimer: ReturnType<typeof setTimeout> | undefined;
   private deps: LiveTranscriptDeps | undefined;
 
@@ -84,12 +105,14 @@ export class LiveTranscripts {
     if (current?.sourceConversationId === sourceId) return null;
     // A new source starts a new file: the side agent must not read the old
     // conversation under a path it was told is another.
+    this.uploadedDigests.delete(sideId);
     this.update(sideId, { sourceConversationId: sourceId, sourceTitle: source.title });
     return null;
   }
 
   unlink(sideId: string) {
     if (!(sideId in this.links)) return;
+    this.uploadedDigests.delete(sideId);
     const { [sideId]: _removed, ...rest } = this.links;
     this.links = rest;
     this.persist();
@@ -99,6 +122,7 @@ export class LiveTranscripts {
   prune(existingIds: ReadonlySet<string>) {
     const stale = Object.keys(this.links).filter((id) => !existingIds.has(id));
     if (!stale.length) return;
+    for (const id of stale) this.uploadedDigests.delete(id);
     this.links = Object.fromEntries(Object.entries(this.links).filter(([id]) => existingIds.has(id)));
     this.persist();
   }
@@ -145,6 +169,33 @@ export class LiveTranscripts {
   dispose() {
     if (this.refreshTimer !== undefined) clearTimeout(this.refreshTimer);
     this.refreshTimer = undefined;
+    this.recentExports.clear();
+  }
+
+  private exportSource(deps: LiveTranscriptDeps, sourceId: string, sequence: number): Promise<{ bytes: Uint8Array<ArrayBuffer>; digest: string }> {
+    const cached = this.recentExports.get(sourceId);
+    if (cached && cached.sequence === sequence) {
+      return Promise.resolve({ bytes: cached.bytes, digest: cached.digest });
+    }
+    const key = `${sourceId}\u0000${sequence}`;
+    const running = this.inflightExports.get(key);
+    if (running) return running;
+    const promise = deps.exportMarkdown(sourceId, LIVE_TRANSCRIPT_MAX_BYTES).then((markdown) => {
+      const bytes = new TextEncoder().encode(markdown);
+      const digest = transcriptDigest(bytes);
+      this.recentExports.delete(sourceId);
+      this.recentExports.set(sourceId, { sequence, bytes, digest });
+      while (this.recentExports.size > MAX_RECENT_EXPORTS) {
+        const oldest = this.recentExports.keys().next().value;
+        if (oldest === undefined) break;
+        this.recentExports.delete(oldest);
+      }
+      return { bytes, digest };
+    }).finally(() => {
+      if (this.inflightExports.get(key) === promise) this.inflightExports.delete(key);
+    });
+    this.inflightExports.set(key, promise);
+    return promise;
   }
 
   private refreshNow() {
@@ -172,18 +223,49 @@ export class LiveTranscripts {
     const backendId = deps.backendId(sideId);
     const sequence = source.lastSequence ?? 0;
     if (!liveTranscriptStale(link, sequence) && link.upload?.backendId === backendId) return link;
-    const markdown = await deps.exportMarkdown(source.id, LIVE_TRANSCRIPT_MAX_BYTES);
-    const bytes = new TextEncoder().encode(markdown);
+    const { bytes, digest } = await this.exportSource(deps, source.id, sequence);
+    const existingUpload = link.upload && link.upload.backendId === backendId ? link.upload : undefined;
+    const previousDigest = this.uploadedDigests.get(sideId);
+    if (
+      existingUpload
+      && previousDigest
+      && previousDigest.backendId === backendId
+      && previousDigest.uploadId === existingUpload.uploadId
+      && previousDigest.digest === digest
+    ) {
+      const current = this.links[sideId];
+      if (!current || current.sourceConversationId !== link.sourceConversationId) return current;
+      const next: LiveTranscriptLink = {
+        ...current,
+        sourceTitle: source.title,
+        syncedSequence: sequence,
+      };
+      this.update(sideId, next);
+      return next;
+    }
     let stored: PromptUploadChunkResult | undefined;
-    if (link.upload && link.upload.backendId === backendId) {
-      // Older backends (no `uploadReplace`) or an expired upload: start a
-      // new file, which the next prompt announces.
-      stored = await deps.replace(sideId, link.upload, bytes).catch(() => undefined);
+    if (existingUpload) {
+      // Older backends (no `uploadReplace`: 404/405/501) or an expired/conflicted
+      // upload (404/409/410): start a new file, which the next prompt announces.
+      // Transient network or 5xx errors propagate so we do not create duplicate
+      // uploads or churn the announced path on temporary outages.
+      try {
+        stored = await deps.replace(sideId, existingUpload, bytes);
+      } catch (error) {
+        const status = (error as { httpStatus?: unknown; status?: unknown } | null)?.httpStatus
+          ?? (error as { status?: unknown } | null)?.status;
+        if (status === 404 || status === 405 || status === 409 || status === 410 || status === 501) {
+          stored = undefined;
+        } else {
+          throw error;
+        }
+      }
     }
     stored ??= await deps.upload(sideId, liveTranscriptFileName(source.title), new Blob([bytes], { type: 'text/markdown' }));
     const current = this.links[sideId];
     // Unlinked or pointed elsewhere while the export ran.
     if (!current || current.sourceConversationId !== link.sourceConversationId) return current;
+    this.uploadedDigests.set(sideId, { backendId, uploadId: stored.uploadId, digest });
     const next: LiveTranscriptLink = {
       ...current,
       sourceTitle: source.title,

@@ -5,7 +5,7 @@ import { t } from '../../i18n';
 import { type ConversationContext, type ConversationRecord, defaultConnectionHealth, formatResetInstant, hasBackendQueue, isPrivateConversation, MAX_USAGE_RECORDS, type MentionReference, type TimelineEntry, workspaceForConversation, type WorkspaceMentionHistory } from '../helpers';
 import { smartRunFinished } from '../smartWorkMode';
 import { historyRetryRequest } from '@todex/protocol/historyEncryption';
-import { attachmentsFromRequestContent, bindSentAttachmentEvents } from '../sentAttachments';
+import { attachmentsFromRequestContent, bindSentAttachmentEvents, groupAttachmentRefillRanges, type AttachmentRefillTarget } from '../sentAttachments';
 import { piExtensionPlainText } from '../../components/piExtensionPresentation';
 import { toast } from '../../components/ui/toast-store';
 import { canApplyPluginDraft } from '../piExtensionEffects';
@@ -213,28 +213,126 @@ export function useConversationRecoveryCoordinator({ core, persistence, catalog 
    * text and attachments it was sent with. Messages without one keep what
    * the summary shows. */
   const refilledAttachmentEvents = useRef(new Set<string>());
-  const refillSentAttachments = (localId: string, v2Id: string, timeline: readonly TimelineEntry[]) => {
-    for (const record of sentAttachmentRecordsRef.current) {
-      if (!record.restored || record.conversationId !== localId || !record.eventId || refilledAttachmentEvents.current.has(record.eventId)) continue;
-      const entry = timeline.find((item) => item.id === record.eventId && item.kind === 'outgoing');
-      if (!entry || entry.detailLocked || typeof entry.sequence !== 'number') continue;
-      const eventId = record.eventId;
-      const sequence = entry.sequence;
-      refilledAttachmentEvents.current.add(eventId);
-      void Promise.resolve().then(() => decryptedHistoryReplay(v2Id, v2ApiForConversation(v2Id).replayEvents(v2Id, sequence - 1, 1), 'full')).then((page) => {
-        const request = historyRetryRequest(page.events.find((event) => event.sequence === sequence)?.payload);
-        if (!request) return;
-        const attachments = attachmentsFromRequestContent(eventId, request.content);
-        updateSentAttachmentRecords(sentAttachmentRecordsRef.current.map((item) => (
-          item.eventId === eventId && item.conversationId === localId && item.restored
-            ? { conversationId: item.conversationId, requestId: item.requestId, eventId, ...(item.turnId ? { turnId: item.turnId } : {}), text: request.text, attachments }
-            : item
-        )));
-      }, (error: unknown) => {
-        // One attempt per message and session: the row keeps its summary.
-        console.warn('attachments: reading a sent message back failed', error);
-      });
+  const refillingAttachmentEvents = useRef(new Set<string>());
+  const attachmentRefillFailedAt = useRef(new Map<string, number>());
+  const ATTACHMENT_REFILL_RETRY_MS = 15_000;
+  const ATTACHMENT_REFILL_CONCURRENCY = 2;
+  const refillSentAttachments = (
+    localId: string,
+    v2Id: string,
+    timeline: readonly TimelineEntry[],
+    appliedEvents?: readonly ConversationEvent[],
+  ) => {
+    const now = Date.now();
+    // 1. Hydrate directly from already-fetched full events before issuing any HTTP read.
+    if (appliedEvents && appliedEvents.length > 0) {
+      const retryByEventId = new Map<string, NonNullable<ReturnType<typeof historyRetryRequest>>>();
+      for (let i = 0; i < appliedEvents.length; i++) {
+        const event = appliedEvents[i];
+        const req = historyRetryRequest(event.payload);
+        if (req && event.eventId) retryByEventId.set(event.eventId, req);
+      }
+      if (retryByEventId.size > 0) {
+        let changed = false;
+        const hydrated = sentAttachmentRecordsRef.current.map((item) => {
+          if (!item.restored || item.conversationId !== localId || !item.eventId) return item;
+          const request = retryByEventId.get(item.eventId);
+          if (!request) return item;
+          changed = true;
+          refilledAttachmentEvents.current.add(item.eventId);
+          attachmentRefillFailedAt.current.delete(item.eventId);
+          const attachments = attachmentsFromRequestContent(item.eventId, request.content);
+          return {
+            conversationId: item.conversationId,
+            requestId: item.requestId,
+            eventId: item.eventId,
+            ...(item.turnId ? { turnId: item.turnId } : {}),
+            text: request.text,
+            attachments,
+          };
+        });
+        if (changed) updateSentAttachmentRecords(hydrated);
+      }
     }
+
+    // 2. Collect remaining restored receipts visible in the timeline and batch nearby reads.
+    let outgoingById: Map<string, TimelineEntry> | null = null;
+    const targets: AttachmentRefillTarget[] = [];
+    for (const record of sentAttachmentRecordsRef.current) {
+      if (!record.restored || record.conversationId !== localId || !record.eventId) continue;
+      if (refilledAttachmentEvents.current.has(record.eventId) || refillingAttachmentEvents.current.has(record.eventId)) continue;
+      const failedAt = attachmentRefillFailedAt.current.get(record.eventId);
+      if (failedAt !== undefined && now - failedAt < ATTACHMENT_REFILL_RETRY_MS) continue;
+      if (!outgoingById) {
+        outgoingById = new Map();
+        for (let i = 0; i < timeline.length; i++) {
+          const item = timeline[i];
+          if (item.kind === 'outgoing') outgoingById.set(item.id, item);
+        }
+      }
+      const entry = outgoingById.get(record.eventId);
+      if (!entry || entry.detailLocked || typeof entry.sequence !== 'number') continue;
+      refillingAttachmentEvents.current.add(record.eventId);
+      targets.push({ eventId: record.eventId, sequence: entry.sequence });
+    }
+    if (targets.length === 0) return;
+
+    const ranges = groupAttachmentRefillRanges(targets);
+    let cursor = 0;
+    const runWorker = async () => {
+      while (cursor < ranges.length) {
+        const range = ranges[cursor++];
+        try {
+          const page = await decryptedHistoryReplay(
+            v2Id,
+            v2ApiForConversation(v2Id).replayEvents(v2Id, range.afterSequence, range.limit),
+            'full',
+          );
+          const eventsBySequence = new Map<number, ConversationEvent>();
+          for (const event of page.events) eventsBySequence.set(event.sequence, event);
+          const updates = new Map<string, NonNullable<ReturnType<typeof historyRetryRequest>>>();
+          for (const target of range.targets) {
+            const event = eventsBySequence.get(target.sequence);
+            const request = event ? historyRetryRequest(event.payload) : undefined;
+            if (request) updates.set(target.eventId, request);
+            // Only mark settled when the backend actually returned this event
+            // cleanly; missing events stay retryable on later opens.
+            if (event) {
+              refilledAttachmentEvents.current.add(target.eventId);
+              attachmentRefillFailedAt.current.delete(target.eventId);
+            }
+          }
+          if (updates.size > 0) {
+            updateSentAttachmentRecords(sentAttachmentRecordsRef.current.map((item) => {
+              if (!item.restored || item.conversationId !== localId || !item.eventId) return item;
+              const request = updates.get(item.eventId);
+              if (!request) return item;
+              const attachments = attachmentsFromRequestContent(item.eventId, request.content);
+              return {
+                conversationId: item.conversationId,
+                requestId: item.requestId,
+                eventId: item.eventId,
+                ...(item.turnId ? { turnId: item.turnId } : {}),
+                text: request.text,
+                attachments,
+              };
+            }));
+          }
+        } catch (error: unknown) {
+          const failedNow = Date.now();
+          for (const target of range.targets) {
+            attachmentRefillFailedAt.current.set(target.eventId, failedNow);
+          }
+          console.warn('attachments: reading sent messages back failed', error);
+        } finally {
+          for (const target of range.targets) {
+            refillingAttachmentEvents.current.delete(target.eventId);
+          }
+        }
+      }
+    };
+    const workers = Math.min(ATTACHMENT_REFILL_CONCURRENCY, ranges.length);
+    for (let i = 0; i < workers; i++) void runWorker();
   };
   runtimeUpdateRef.current = (state, appliedEvents, recovering, live) => {
     const conversation = stores.conversations.get().find((item) => item.v2ConversationId === state.conversationId || item.id === state.conversationId);
@@ -277,7 +375,7 @@ export function useConversationRecoveryCoordinator({ core, persistence, catalog 
     setRecoveringConversations((current) => (current[localId] === recovering ? current : { ...current, [localId]: recovering }));
     const boundAttachments = bindSentAttachmentEvents(sentAttachmentRecordsRef.current, localId, appliedEvents);
     if (boundAttachments !== sentAttachmentRecordsRef.current) updateSentAttachmentRecords(boundAttachments);
-    if (conversation.v2ConversationId) refillSentAttachments(localId, conversation.v2ConversationId, state.timeline);
+    if (conversation.v2ConversationId) refillSentAttachments(localId, conversation.v2ConversationId, state.timeline, appliedEvents);
     stores.timeline.replaceConversation(localId, state.timeline.map((entry) => stampTimelineEntry(entry, localId)));
     const hasEarlier = conversationRecoveryRef.current?.hasEarlierHistory(state.conversationId) ?? false;
     setEarlierHistory((current) => {
@@ -448,6 +546,12 @@ export function useConversationRecoveryCoordinator({ core, persistence, catalog 
     const conversation = stores.conversations.get().find((item) => item.id === conversationId || item.v2ConversationId === conversationId);
     const v2Id = conversation?.v2ConversationId;
     if (!v2Id || !conversation) return;
+    // Allow previously failed attachment refills for this conversation to retry on reopen.
+    for (const record of sentAttachmentRecordsRef.current) {
+      if (record.restored && record.conversationId === conversation.id && record.eventId) {
+        attachmentRefillFailedAt.current.delete(record.eventId);
+      }
+    }
     const status = conversation.nativeStatus ?? '';
     await conversationRecoveryRef.current!.open(v2Id, conversation.workspaceId, {
       highWater: conversation.lastSequence ?? 0,
@@ -493,6 +597,23 @@ export function useConversationRecoveryCoordinator({ core, persistence, catalog 
       }));
     }
   }, []);
+  const TURN_OUTLINE_FRESH_MS = 30_000;
+  const turnOutlineSyncMetaRef = useRef(new Map<string, { v2Id: string; highWater: number; checkedAt: number; complete: boolean }>());
+  const sameTurnOutline = (left: TurnOutline | undefined, right: TurnOutline): boolean => {
+    if (!left) return false;
+    if (left.sequences.length !== right.sequences.length) return false;
+    for (let i = 0; i < left.sequences.length; i++) {
+      if (left.sequences[i] !== right.sequences[i]) return false;
+    }
+    const leftKeys = Object.keys(left.previews);
+    const rightKeys = Object.keys(right.previews);
+    if (leftKeys.length !== rightKeys.length) return false;
+    for (let i = 0; i < leftKeys.length; i++) {
+      const key = Number(leftKeys[i]);
+      if (left.previews[key] !== right.previews[key]) return false;
+    }
+    return true;
+  };
   /** Loads a conversation's turn outline: the copy cached on this device
    * first, then the prompts the backend lists after the newest labelled one,
    * then labels for older prompts page by page. Single-flight; a failure
@@ -503,11 +624,30 @@ export function useConversationRecoveryCoordinator({ core, persistence, catalog 
     const conversation = stores.conversations.get().find((item) => item.id === conversationId);
     const v2Id = conversation?.v2ConversationId;
     if (!conversation || !v2Id) return Promise.resolve();
+    const currentHighWater = Math.max(
+      conversation.lastSequence ?? 0,
+      stores.runtime.get()[conversationId]?.appliedSequence ?? 0,
+    );
+    const existingOutline = turnOutlinesRef.current[conversationId];
+    const syncMeta = turnOutlineSyncMetaRef.current.get(conversationId);
+    if (
+      existingOutline
+      && syncMeta
+      && syncMeta.v2Id === v2Id
+      && syncMeta.complete
+      && syncMeta.highWater === currentHighWater
+      && Date.now() - syncMeta.checkedAt < TURN_OUTLINE_FRESH_MS
+      && newestUnlabeledTurn(existingOutline) === 0
+    ) {
+      return Promise.resolve();
+    }
     const cacheable = !isPrivateBackendConversation(v2Id);
     const backendId = backendIdForConversation(v2Id);
     const publish = (outline: TurnOutline) => {
+      if (sameTurnOutline(turnOutlinesRef.current[conversationId], outline)) return false;
       turnOutlinesRef.current = { ...turnOutlinesRef.current, [conversationId]: outline };
       setTurnOutlines((current) => ({ ...current, [conversationId]: outline }));
+      return true;
     };
     const decrypt = <P extends Pick<ConversationTurnsPage, 'events' | 'frames'>>(page: P) => {
       const history = historyEncryptionRef.current;
@@ -526,10 +666,14 @@ export function useConversationRecoveryCoordinator({ core, persistence, catalog 
       const api = v2ApiForConversation(v2Id);
       const fetchPage = async (options: { afterSequence?: number; beforeSequence?: number }) => {
         const page = await api.conversationTurns(v2Id, { ...options, limit: TURN_OUTLINE_PAGE_LIMIT });
-        if (cacheable) historyTailCache?.captureOutline(backendId, v2Id, page);
         const decrypted = await decrypt(page);
-        outline = mergeTurnOutline(outline, decrypted);
-        publish(outline);
+        const merged = mergeTurnOutline(outline, decrypted);
+        const changed = !sameTurnOutline(outline, merged);
+        outline = merged;
+        if (changed) {
+          if (cacheable) historyTailCache?.captureOutline(backendId, v2Id, page);
+          publish(outline);
+        }
         return decrypted;
       };
       await fetchPage({ afterSequence: newestLabeledTurn(outline) });
@@ -542,6 +686,18 @@ export function useConversationRecoveryCoordinator({ core, persistence, catalog 
         const page = await fetchPage({ beforeSequence: before });
         if (!page.hasMore) break;
         below = page.beforeSequence + 1;
+      }
+      if (outline) {
+        const latestHighWater = Math.max(
+          stores.conversations.get().find((item) => item.id === conversationId)?.lastSequence ?? 0,
+          stores.runtime.get()[conversationId]?.appliedSequence ?? 0,
+        );
+        turnOutlineSyncMetaRef.current.set(conversationId, {
+          v2Id,
+          highWater: latestHighWater,
+          checkedAt: Date.now(),
+          complete: newestUnlabeledTurn(outline) === 0,
+        });
       }
     })().catch((error: unknown) => {
       console.warn('[turn-outline] load failed', error);
@@ -877,7 +1033,10 @@ export function useConversationRecoveryCoordinator({ core, persistence, catalog 
     const backendId = backendIdForConversation(record.id);
     if (!readSyncBackendsRef.current[backendId]) return;
     const applied = stores.runtime.get()[conversationId]?.appliedSequence ?? 0;
-    if (applied <= 0 || (record.readSequence ?? -1) >= applied) return;
+    if (applied <= 0) return;
+    // Always inform `ReadReporter` (which tracks server-confirmed `known` and
+    // `inFlight` positions) so an earlier failed send retries on refocus or
+    // reopen even after the local UI optimistically cleared its unread dot.
     readReporterFor(backendId).mark(record.v2ConversationId, applied);
     setConversations((current) => {
       const index = current.findIndex((item) => item.id === conversationId);

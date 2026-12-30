@@ -4,6 +4,7 @@ import {
   applyConfigSync,
   collectConfigSync,
   isConfigSyncSelectable,
+  mergeConfigSyncSnapshot,
   nextConfigSyncBaseline,
   planConfigSync,
   type ConfigSyncBackend,
@@ -233,8 +234,20 @@ export function useConfigSync(session: PanelBackendSession, preset?: ConfigSyncP
           if (runs.current.target === current) setProgress({ done, total: chosen.length });
         });
       }
-      // Re-read the target: the baseline holds what it actually stored, and the view shows it.
-      const after = await collectConfigSync(backend, CONFIG_SYNC_CATEGORIES);
+      // Re-read only the affected categories on the target (or all categories
+      // when no prior snapshot is held) so unchanged categories like large
+      // skill bundles are not re-downloaded after writing e.g. settings.
+      const affectedCategories = CONFIG_SYNC_CATEGORIES.filter((category) => chosen.some((entry) => entry.category === category));
+      const previousTarget = target.snapshot;
+      let after: ConfigSyncSnapshot;
+      if (previousTarget && affectedCategories.length === 0) {
+        after = previousTarget;
+      } else if (previousTarget && affectedCategories.length < CONFIG_SYNC_CATEGORIES.length) {
+        const partial = await collectConfigSync(backend, affectedCategories);
+        after = mergeConfigSyncSnapshot(previousTarget, partial);
+      } else {
+        after = await collectConfigSync(backend, CONFIG_SYNC_CATEGORIES);
+      }
       const key = pairKey(sourceId, targetId);
       const stored = await loadJson<StoredBaselines>(CONFIG_SYNC_STORAGE_KEY, {});
       const next = { ...stored, [key]: nextConfigSyncBaseline(stored?.[key] ?? {}, entries, written, after) };
@@ -250,7 +263,7 @@ export function useConfigSync(session: PanelBackendSession, preset?: ConfigSyncP
     setProgress(null);
     setApplying(false);
     setApplied(true);
-  }, [rows, selected, source.backendId, target.backendId]);
+  }, [rows, selected, source.backendId, target.backendId, target.snapshot]);
 
   return {
     source,

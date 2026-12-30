@@ -205,6 +205,56 @@ export function projectSentAttachments<T extends TimelineIdentity>(
   });
 }
 
+export type AttachmentRefillTarget = {
+  eventId: string;
+  sequence: number;
+};
+
+export type AttachmentRefillRange = {
+  afterSequence: number;
+  limit: number;
+  targets: AttachmentRefillTarget[];
+};
+
+export const ATTACHMENT_REFILL_MAX_SPAN = 20;
+
+/** Groups restored attachment receipt targets into bounded contiguous replay
+ * ranges so nearby sent messages share one `/events` read instead of issuing
+ * individual point reads while avoiding over-fetching wide gaps. */
+export function groupAttachmentRefillRanges(
+  targets: readonly AttachmentRefillTarget[],
+  maxSpan = ATTACHMENT_REFILL_MAX_SPAN,
+): AttachmentRefillRange[] {
+  if (targets.length === 0) return [];
+  const sorted = [...targets].sort((left, right) => left.sequence - right.sequence);
+  const ranges: AttachmentRefillRange[] = [];
+  let currentStart = sorted[0].sequence;
+  let currentEnd = sorted[0].sequence;
+  let currentTargets: AttachmentRefillTarget[] = [sorted[0]];
+  for (let i = 1; i < sorted.length; i++) {
+    const target = sorted[i];
+    if (target.sequence - currentStart + 1 <= maxSpan) {
+      currentEnd = Math.max(currentEnd, target.sequence);
+      currentTargets.push(target);
+    } else {
+      ranges.push({
+        afterSequence: currentStart - 1,
+        limit: currentEnd - currentStart + 1,
+        targets: currentTargets,
+      });
+      currentStart = target.sequence;
+      currentEnd = target.sequence;
+      currentTargets = [target];
+    }
+  }
+  ranges.push({
+    afterSequence: currentStart - 1,
+    limit: currentEnd - currentStart + 1,
+    targets: currentTargets,
+  });
+  return ranges;
+}
+
 /** Records are ordered oldest first. Keep recent receipts and evict older previews first. */
 export function pruneSentAttachmentRecords(records: readonly SentAttachmentRecord[]): SentAttachmentRecord[] {
   let remaining = 2 * 1024 * 1024;

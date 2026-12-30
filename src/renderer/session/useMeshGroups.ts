@@ -345,7 +345,24 @@ export function useMeshGroups({
         await settleLeave(stored.groupId, profile.mesh.nodeId);
         return;
       }
-      const state = parseMeshNodeState(await live.current.send(profileId, meshCommands.stateGet()));
+      let state;
+      try {
+        state = parseMeshNodeState(await live.current.send(profileId, meshCommands.stateGet(stored.groupId)));
+      } catch (error) {
+        const commandError = error as { state?: unknown; code?: unknown };
+        if (commandError?.state === 'rejected' && commandError.code === 'NOT_FOUND') {
+          // The node is not yet in `stored.groupId`: fetch only its identity
+          // and signed node info without copying other groups' chains, so
+          // `mergeNodeState` pushes this group's chain below.
+          const node = await live.current.send(profileId, meshCommands.nodeGet());
+          state = parseMeshNodeState({ nodeId: node.nodeId, nodeInfo: node.nodeInfo, groups: [] });
+        } else if (commandError?.state === 'rejected') {
+          // Compatibility fallback for older nodes that reject `groupId`.
+          state = parseMeshNodeState(await live.current.send(profileId, meshCommands.stateGet()));
+        } else {
+          throw error;
+        }
+      }
       if (state.nodeId !== profile.mesh.nodeId) {
         // The invite named the node; the node's own answer wins.
         live.current.updateProfile(profileId, { mesh: { groupId: stored.groupId, nodeId: state.nodeId } });
@@ -404,8 +421,10 @@ export function useMeshGroups({
   const receiveEvent = useCallback((profileId: string, payload: unknown) => {
     const mesh = live.current.profiles.find((profile) => profile.id === profileId)?.mesh;
     if (!mesh) return;
+    const event = payload as { reason?: unknown; groupId?: unknown } | null;
+    if (typeof event?.groupId === 'string' && event.groupId && event.groupId !== mesh.groupId) return;
     // Arrivals and departures only change who is online.
-    if ((payload as { reason?: unknown } | null)?.reason === 'presence') void refreshPresence(profileId, mesh.groupId);
+    if (event?.reason === 'presence') void refreshPresence(profileId, mesh.groupId);
     else void syncProfile(profileId);
   }, [refreshPresence, syncProfile]);
 
