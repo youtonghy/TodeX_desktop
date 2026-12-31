@@ -1820,7 +1820,7 @@ test('terminal key generate dialog (post-quantum)', async ({ page, openDemo }) =
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: /算法/ }).click();
   await page.getByRole('option', { name: /ML-DSA-44 \+ Ed25519/ }).click();
-  await expect(dialog.getByRole('textbox', { name: '名称' })).toHaveValue('id_mldsa44_ed25519');
+  await expect(dialog.getByRole('textbox', { name: '文件名' })).toHaveValue('id_mldsa44_ed25519');
   await expect(dialog.getByText(/OpenSSH 10\.6\+/)).toBeVisible();
   await settle(page);
   await expect(page).toHaveScreenshot('terminal-key-generate-pq-light.png', { mask: volatile(page) });
