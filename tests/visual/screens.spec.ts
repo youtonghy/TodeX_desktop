@@ -1811,6 +1811,32 @@ test('terminal key deploy confirmation', async ({ page, openDemo }) => {
   await expect(page).toHaveScreenshot('terminal-key-deploy-confirm-light.png', { mask: volatile(page) });
 });
 
+// Generating a hybrid post-quantum key updates the default file name and shows
+// the OpenSSH 10.6+ server requirement hint.
+test('terminal key generate dialog (post-quantum)', async ({ page, openDemo }) => {
+  await openTerminalKeys(page, openDemo, 'light');
+  await page.getByRole('button', { name: '生成密钥' }).click();
+  const dialog = page.getByRole('dialog', { name: '生成 SSH 密钥' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: /算法/ }).click();
+  await page.getByRole('option', { name: /ML-DSA-44 \+ Ed25519/ }).click();
+  await expect(dialog.getByRole('textbox', { name: '名称' })).toHaveValue('id_mldsa44_ed25519');
+  await expect(dialog.getByText(/OpenSSH 10\.6\+/)).toBeVisible();
+  await settle(page);
+  await expect(page).toHaveScreenshot('terminal-key-generate-pq-light.png', { mask: volatile(page) });
+});
+
+// Testing an SSH host reports the negotiated KEX algorithm and PQ protection badge.
+test('terminal host test shows negotiated post-quantum KEX', async ({ page, openDemo }) => {
+  await openTerminalHosts(page, openDemo, 'light');
+  await page.getByRole('listitem', { name: 'gs-dev' }).getByRole('button', { name: 'gs-dev 的更多操作' }).click();
+  await page.getByRole('menuitem', { name: '测试连接' }).click();
+  const row = page.getByRole('listitem', { name: 'gs-dev' });
+  await expect(row.getByText('mlkem768x25519-sha256')).toBeVisible();
+  await settle(page);
+  await expect(page).toHaveScreenshot('terminal-host-test-pq-light.png', { mask: volatile(page) });
+});
+
 // Two paired backends (`backends=2`), the second holding slightly different config.
 async function openConfigSync(page: Page, openDemo: (theme?: Theme, query?: string, start?: 'conversation' | 'home') => Promise<void>, theme: Theme) {
   await openDemo(theme, 'backends=2');
