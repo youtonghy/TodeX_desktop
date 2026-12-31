@@ -829,6 +829,7 @@ export function useSessionCore(openPanel: OpenPanelFn) {
       .then((listed) => {
         if (manifestEpoch(backendId) !== epoch) return;
         if (conversationListRequestSeqRef.current.get(backendId) !== requestSeq) return;
+        setDirectorySyncByBackend((current) => (current[backendId] === 'ready' ? current : { ...current, [backendId]: 'ready' }));
         if (listed.notModified) {
           if (listed.etag) conversationListEtagRef.current.set(backendId, listed.etag);
           return;
