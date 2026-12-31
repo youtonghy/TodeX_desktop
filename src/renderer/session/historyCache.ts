@@ -388,6 +388,9 @@ export class HistoryTailCache {
       clearTimeout(buffer.timer);
       buffer.timer = null;
     }
+    this.evicting.delete(buffer);
+    const queueIndex = this.evictionQueue.indexOf(buffer);
+    if (queueIndex !== -1) this.evictionQueue.splice(queueIndex, 1);
   }
 
   private pumpEvictionQueue(): void {
@@ -459,7 +462,7 @@ export class HistoryTailCache {
       touchedAt: this.now(),
       timer: null,
     };
-    for (const evicted of this.evicting) {
+    for (const evicted of [...this.evicting]) {
       if (bufferKey(evicted.backendId, evicted.conversationId) === key) {
         // Adopt unsaved mutations from a recently evicted buffer of the same
         // conversation before marking the evicted copy discarded. Check
@@ -512,7 +515,7 @@ export class HistoryTailCache {
       buffer.timer = null;
       this.buffers.delete(key);
     }
-    for (const evicted of this.evicting) {
+    for (const evicted of [...this.evicting]) {
       if (bufferKey(evicted.backendId, evicted.conversationId) === key) this.discardEvictedBuffer(evicted);
     }
     this.pendingOutlines.delete(key);
@@ -782,7 +785,7 @@ export class HistoryTailCache {
         this.dropBuffer(key);
       }
     }
-    for (const evicted of this.evicting) {
+    for (const evicted of [...this.evicting]) {
       if (evicted.backendId === backendId && !conversationIds.has(evicted.conversationId)) {
         this.bumpConvEpoch(backendId, evicted.conversationId);
         this.discardEvictedBuffer(evicted);
@@ -857,7 +860,7 @@ export class HistoryTailCache {
   async forgetBackend(backendId: string): Promise<void> {
     this.bumpBackendEpoch(backendId);
     for (const [key, buffer] of [...this.buffers]) if (buffer.backendId === backendId) this.dropBuffer(key);
-    for (const evicted of this.evicting) if (evicted.backendId === backendId) this.discardEvictedBuffer(evicted);
+    for (const evicted of [...this.evicting]) if (evicted.backendId === backendId) this.discardEvictedBuffer(evicted);
     for (const key of [...this.pendingOutlines.keys()]) {
       if (key.startsWith(`${backendId}\u0000`)) this.pendingOutlines.delete(key);
     }
@@ -874,7 +877,7 @@ export class HistoryTailCache {
     this.globalEpoch += 1;
     this.inflightReads.clear();
     for (const key of [...this.buffers.keys()]) this.dropBuffer(key);
-    for (const evicted of this.evicting) this.discardEvictedBuffer(evicted);
+    for (const evicted of [...this.evicting]) this.discardEvictedBuffer(evicted);
     this.pendingOutlines.clear();
     if (this.wrapChangedTimer) {
       clearTimeout(this.wrapChangedTimer);
