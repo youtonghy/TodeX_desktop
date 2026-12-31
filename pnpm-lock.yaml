@@ -15,7 +15,7 @@ overrides:
   semver@^5: ^5.7.3
   semver@^6: ^6.3.2
   semver@^7: ^7.8.6
-  tar@^7: ^8.0.4
+  tar@^7: ^8.1.5
   undici@^6: ^6.29.1
   '@peculiar/asn1-schema@^2': ^2.11.1
 
@@ -156,8 +156,8 @@ importers:
         specifier: ^4.3.5
         version: 4.3.5
       ws:
-        specifier: ^8.23.3
-        version: 8.23.3
+        specifier: ^8.23.4
+        version: 8.23.4
     devDependencies:
       '@playwright/test':
         specifier: 1.66.0
@@ -2965,8 +2965,8 @@ packages:
     resolution: {integrity: sha512-PLvwBVHOkT+I3o03s88ZTNf9xid1+7kS5qGKxIXUsC8iEfpmvRYCzptLiajDcpbS8tVmMUlAFQk9NdgF1UUQWA==}
     engines: {node: '>=6'}
 
-  tar@8.0.4:
-    resolution: {integrity: sha512-efl2GHJOnqAV5jVrxbM8T3KrLyCAdcwtqF7tJOEJAe1S8rUJSkGrPu6nSZLJP6/KE7U2hDpMcktnKLx3iPwcZQ==}
+  tar@8.2.3:
+    resolution: {integrity: sha512-we+Kl9CewW7UKfWyucbG0RaTM19pAroyV7nb1+/nW39rv04rj3Re08IAdsSACxGDbQLWbwTDuToWT0nWVJHBeQ==}
     engines: {node: '>=22'}
 
   temp-file@3.4.0:
@@ -3164,8 +3164,8 @@ packages:
   wrappy@1.0.2:
     resolution: {integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==}
 
-  ws@8.23.3:
-    resolution: {integrity: sha512-ezVYJPCegmCKBHT601xMRCmEkPIfkpOPwDjbAtrqG2JTYl5BlJgC5EUDoHRCq81oSMoqA0Tr0S4pns1xtL+PSg==}
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -4401,7 +4401,7 @@ snapshots:
       proper-lockfile: 4.1.2
       resedit: 1.7.2
       semver: 7.8.6
-      tar: 8.0.4
+      tar: 8.2.3
       temp-file: 3.4.0
       tiny-async-pool: 1.3.0
       unzipper: 0.12.5
@@ -5696,7 +5696,7 @@ snapshots:
       nopt: 9.0.0
       proc-log: 6.1.0
       semver: 7.8.6
-      tar: 8.0.4
+      tar: 8.2.3
       tinyglobby: 0.2.17
       undici: 6.29.1
       which: 6.0.1
@@ -6258,7 +6258,7 @@ snapshots:
 
   tapable@2.3.6: {}
 
-  tar@8.0.4: {}
+  tar@8.2.3: {}
 
   temp-file@3.4.0:
     dependencies:
@@ -6470,7 +6470,7 @@ snapshots:
 
   wrappy@1.0.2: {}
 
-  ws@8.23.3: {}
+  ws@8.23.4: {}
 
   xmlbuilder@15.1.1: {}
 
