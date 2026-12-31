@@ -142,7 +142,9 @@ export class HistoryTailCache {
   private readonly evicting = new Set<Buffer>();
   /** FIFO queue of evicted dirty buffers waiting for a flush slot. */
   private readonly evictionQueue: Buffer[] = [];
-  private activeEvictionFlushes = 0;
+  /** Eviction flushes currently executing, tracked independently of `evicting`
+   * so discarded in-flight writes still count toward the concurrency cap. */
+  private readonly evictingInFlight = new Map<Buffer, Promise<void>>();
   /** In-flight wrap fetches per backend -> conversationId -> refcount so
    * `retainConversations` can invalidate first-time wrap fetches for removed
    * conversations even before any local tail or wrap exists. */
@@ -394,15 +396,14 @@ export class HistoryTailCache {
   }
 
   private pumpEvictionQueue(): void {
-    while (this.activeEvictionFlushes < MAX_CONCURRENT_EVICTION_FLUSHES && this.evictionQueue.length > 0) {
+    while (this.evictingInFlight.size < MAX_CONCURRENT_EVICTION_FLUSHES && this.evictionQueue.length > 0) {
       const next = this.evictionQueue.shift()!;
       if (next.discarded || next.mutationVersion <= next.persistedVersion) {
         this.evicting.delete(next);
         continue;
       }
-      this.activeEvictionFlushes += 1;
-      void this.flushBuffer(next).finally(() => {
-        this.activeEvictionFlushes = Math.max(0, this.activeEvictionFlushes - 1);
+      const task = this.flushBuffer(next).finally(() => {
+        this.evictingInFlight.delete(next);
         const needsRetry = !next.discarded
           && next.dirty
           && next.mutationVersion > next.persistedVersion
@@ -427,6 +428,7 @@ export class HistoryTailCache {
         }
         this.pumpEvictionQueue();
       });
+      this.evictingInFlight.set(next, task);
     }
   }
 
@@ -523,12 +525,13 @@ export class HistoryTailCache {
 
   /** Writes every changed tail now (conversation switch, window hidden),
    * guaranteeing all mutations present at call time — including queued or
-   * retrying evicted dirty buffers — are flushed once. */
+   * retrying evicted dirty buffers — are flushed once through the bounded
+   * eviction queue without exceeding `MAX_CONCURRENT_EVICTION_FLUSHES`. */
   async flushAll(): Promise<void> {
     const active = [...this.buffers.values()].map((buffer) => this.flushBuffer(buffer, buffer.mutationVersion, { resetBackoff: true }));
     await Promise.all(active);
     const attemptedEvictions = new Set<Buffer>();
-    while (this.evictionQueue.length > 0 || this.evicting.size > 0) {
+    while (this.evictionQueue.length > 0 || this.evictingInFlight.size > 0 || this.evicting.size > 0) {
       // Promote any evicted buffer currently waiting on a backoff timer.
       for (const evicted of this.evicting) {
         if (attemptedEvictions.has(evicted) || evicted.discarded) continue;
@@ -540,28 +543,9 @@ export class HistoryTailCache {
         }
       }
       this.pumpEvictionQueue();
-      const running: Promise<void>[] = [];
-      for (const buffer of this.evicting) {
-        const inflight = this.inflightFlushes.get(buffer);
-        if (inflight) {
-          attemptedEvictions.add(buffer);
-          running.push(inflight);
-        }
-      }
-      if (running.length) {
-        await Promise.all(running);
-        continue;
-      }
-      const queued = this.evictionQueue
-        .splice(0, MAX_CONCURRENT_EVICTION_FLUSHES)
-        .filter((buffer) => !attemptedEvictions.has(buffer) && !buffer.discarded);
-      if (!queued.length) break;
-      for (const buffer of queued) attemptedEvictions.add(buffer);
-      await Promise.all(queued.map((buffer) => this.flushBuffer(buffer, buffer.mutationVersion, { resetBackoff: true }).finally(() => {
-        if (buffer.discarded || buffer.persistedVersion >= buffer.mutationVersion) {
-          this.evicting.delete(buffer);
-        }
-      })));
+      for (const buffer of this.evictingInFlight.keys()) attemptedEvictions.add(buffer);
+      if (this.evictingInFlight.size === 0) break;
+      await Promise.all([...this.evictingInFlight.values()]);
     }
   }
 
