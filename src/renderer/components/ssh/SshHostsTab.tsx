@@ -10,6 +10,7 @@ import { FtpSiteFormDialog, SshHostFormDialog, SshImportDialog } from './SshHost
 import type { EnteredPassword, RemoteConnectTarget } from './useRemoteConnector';
 import { loadSshPassword, saveSshPassword } from '../../lib/sshPasswordStore';
 import { SSH_FAILURE_HINT_KEYS, SSH_FAILURE_LABEL_KEYS, errorMessage, type SshApi } from './sshShared';
+import { Chip } from '@/components/base/badges/chip';
 import { Button } from '@/components/base/buttons/button';
 import { Tooltip, TooltipTrigger } from '@/components/base/tooltip/tooltip';
 import { Alert } from '@/components/ui/alert';
@@ -255,14 +256,23 @@ export function SshHostsTab({ api, backendId, askPassword, rememberPassword, hos
                       title={result.ok
                         ? t('ssh.hosts.testOk', { ms: result.durationMs })
                         : t(SSH_FAILURE_LABEL_KEYS[result.failure ?? 'other'])}
-                      description={!result.ok ? (
+                      description={result.ok ? (
+                        result.kexAlgorithm ? (
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                            <Chip variant="caption" color={result.postQuantumKex ? 'lime' : 'neutral'}>
+                              {t(result.postQuantumKex ? 'ssh.hosts.kexPostQuantum' : 'ssh.hosts.kexClassic')}
+                            </Chip>
+                            <span dir="ltr" className="break-all font-mono text-caption-1-regular text-text-secondary">{result.kexAlgorithm}</span>
+                          </div>
+                        ) : undefined
+                      ) : (
                         <>
                           {passwordAuth && result.failure === 'authenticationFailed'
                             ? t('ssh.hint.passwordFailed')
                             : t(SSH_FAILURE_HINT_KEYS[result.failure ?? 'other'])}
                           {result.detail ? <span className="mt-1 block break-words font-mono text-caption-1-regular opacity-80">{result.detail}</span> : null}
                         </>
-                      ) : undefined}
+                      )}
                       actions={!result.ok && result.failure === 'authenticationFailed' ? (
                         <Button size="small" variant="secondary" disabled={testing[host.alias]} onClick={() => void testHost(host, true)}>
                           {t('ssh.hosts.testWithPassword')}

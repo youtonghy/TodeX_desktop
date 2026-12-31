@@ -11,6 +11,7 @@ import type {
   SecureStreamResponse,
   SecureTransport,
 } from '@todex/protocol/secureTransport';
+import { isSshPqKexPolicy, type SshCapabilities, type SshPqKexPolicy } from '@todex/protocol/ssh';
 import type { AgentCallingSettings, AgentPreset, ApiKeySummary, ConversationEvent, ConversationManifest, DshPackage, DshPluginList, DshPluginOperation, DshPluginRow, McpCatalog, McpServerCatalogDescriptor, ProviderKind, SkillCatalog, SkillCatalogDescriptor } from '@todex/protocol/v2';
 import { applyMergePatch, setAt, type SettingsObject } from '../lib/cliSettings';
 import { isDevVersion } from '../session/helpers';
@@ -643,7 +644,31 @@ let agentDesktop = { ...fixtures.demoAgentDesktop };
 /** `/v2/ssh/agent-approval`: on and per host, the daemon's default. */
 let agentSshApproval: { enabled: boolean; scope: 'host' | 'command' } = { enabled: true, scope: 'host' };
 /** `/v2/ssh/settings`: the daemon's defaults. */
-let sshConnectionSettings = { serverAliveEnabled: false, serverAliveInterval: 15, serverAliveCountMax: 3, acceptNewHostKeys: true };
+let sshConnectionSettings: {
+  serverAliveEnabled: boolean;
+  serverAliveInterval: number;
+  serverAliveCountMax: number;
+  acceptNewHostKeys: boolean;
+  pqKexPolicy: SshPqKexPolicy;
+} = {
+  serverAliveEnabled: false,
+  serverAliveInterval: 15,
+  serverAliveCountMax: 3,
+  acceptNewHostKeys: true,
+  pqKexPolicy: 'prefer',
+};
+const demoSshCapabilities: SshCapabilities = {
+  openSshVersion: 'OpenSSH_10.6p1, OpenSSL 3.4.0',
+  postQuantumKexAlgorithms: [
+    'mlkem768x25519-sha256',
+    'mlkem768nistp256-sha256',
+    'sntrup761x25519-sha512',
+    'sntrup761x25519-sha512@openssh.com',
+  ],
+  postQuantumKexSupported: true,
+  supportedKeyAlgorithms: ['ed25519', 'rsa', 'ecdsa', 'mldsa44-ed25519'],
+  postQuantumKeySupported: true,
+};
 
 // Agent Calling: settings as the daemon reports them; listener changes only
 // take effect "after a restart", so they leave `listening`/`baseUrl` alone.
@@ -1235,6 +1260,8 @@ function route(request: SecureRequest): SecureResponse {
         return json(agentSshApproval);
       case '/v2/ssh/settings':
         return json(sshConnectionSettings);
+      case '/v2/ssh/capabilities':
+        return json(demoSshCapabilities);
       case '/v2/agent-browser/profiles':
         return json({ profiles: [{ id: 'default', name: '默认资料', createdAt: Date.now() }], workspaces: {} });
       case '/v2/git/workspace':
@@ -1430,8 +1457,21 @@ function route(request: SecureRequest): SecureResponse {
       ...(typeof body.serverAliveInterval === 'number' ? { serverAliveInterval: body.serverAliveInterval } : {}),
       ...(typeof body.serverAliveCountMax === 'number' ? { serverAliveCountMax: body.serverAliveCountMax } : {}),
       acceptNewHostKeys: body.acceptNewHostKeys !== false,
+      ...(isSshPqKexPolicy(body.pqKexPolicy) ? { pqKexPolicy: body.pqKexPolicy } : {}),
     };
     return json(sshConnectionSettings);
+  }
+  const testSshHost = path.match(/^\/v2\/ssh\/hosts\/([^/]+)\/test$/);
+  if (testSshHost && method === 'POST') {
+    const alias = decodeURIComponent(testSshHost[1]);
+    const host = fixtures.demoSshHosts.hosts.find((entry) => entry.alias === alias);
+    if (!host) return notFound(method, path);
+    return json({
+      ok: true,
+      durationMs: 42,
+      kexAlgorithm: 'mlkem768x25519-sha256',
+      postQuantumKex: true,
+    });
   }
   if (path === '/v2/ssh/agent-approval' && method === 'PUT') {
     if (typeof body.enabled !== 'boolean' || (body.scope !== 'host' && body.scope !== 'command')) {

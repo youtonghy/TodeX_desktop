@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { IconKey2Line } from '@/components/foundations/icons/icons';
-import type { FtpProtocol, FtpSite, FtpSiteInput, ManagedHost, SshAuthMethod, SshHostImportResult, SshKey } from '@todex/protocol/ssh';
+import { isSshHostPqKexPolicy, type FtpProtocol, type FtpSite, type FtpSiteInput, type ManagedHost, type SshAuthMethod, type SshHostImportResult, type SshHostPqKexPolicy, type SshKey } from '@todex/protocol/ssh';
 import { Field } from '../Field';
 import { useT } from '../../i18n';
 import { canRememberSshPasswords, loadSshPassword, saveSshPassword, sshPasswordsRememberable } from '../../lib/sshPasswordStore';
@@ -67,6 +67,7 @@ export function SshHostFormDialog({ api, backendId, host, keys, onClose, onSaved
   const [identityFile, setIdentityFile] = useState(host?.identityFile ?? '');
   const [proxyJump, setProxyJump] = useState(host?.proxyJump ?? '');
   const [authMethod, setAuthMethod] = useState<SshAuthMethod>(host?.authMethod ?? 'key');
+  const [pqKexPolicy, setPqKexPolicy] = useState<SshHostPqKexPolicy>(host?.pqKexPolicy ?? 'inherit');
   // Saved passwords live in this client's keychain, never in the host itself.
   const [hasSavedPassword, setHasSavedPassword] = useState(false);
   const [keychainReady, setKeychainReady] = useState(false);
@@ -112,6 +113,7 @@ export function SshHostFormDialog({ api, backendId, host, keys, onClose, onSaved
       ...(authMethod === 'key' && identityFile.trim() ? { identityFile: identityFile.trim() } : {}),
       ...(proxyJump.trim() ? { proxyJump: proxyJump.trim() } : {}),
       ...(authMethod === 'password' ? { authMethod } : {}),
+      ...(pqKexPolicy !== 'inherit' ? { pqKexPolicy } : {}),
       // Extra ssh_config options are not editable here; keep them intact.
       ...(host?.options?.length ? { options: host.options } : {}),
     };
@@ -214,6 +216,19 @@ export function SshHostFormDialog({ api, backendId, host, keys, onClose, onSaved
         </div>
       )}
       <Field label={t('ssh.hostForm.proxyJump')} value={proxyJump} onChange={setProxyJump} description={t('ssh.hostForm.proxyJumpHint')} />
+      <Select
+        label={t('ssh.hostForm.pqKexPolicy')}
+        hint={t('ssh.hostForm.pqKexPolicyHint')}
+        className="w-full"
+        popoverClassName="w-(--trigger-width)"
+        selectedKey={pqKexPolicy}
+        onSelectionChange={(key) => { if (isSshHostPqKexPolicy(key)) setPqKexPolicy(key); }}
+      >
+        <SelectItem id="inherit" textValue={t('ssh.hostForm.pqKexInherit')}>{t('ssh.hostForm.pqKexInherit')}</SelectItem>
+        <SelectItem id="prefer" textValue={t('sshSettings.pqKexPrefer')}>{t('sshSettings.pqKexPrefer')}</SelectItem>
+        <SelectItem id="require" textValue={t('sshSettings.pqKexRequire')}>{t('sshSettings.pqKexRequire')}</SelectItem>
+        <SelectItem id="classic" textValue={t('sshSettings.pqKexClassic')}>{t('sshSettings.pqKexClassic')}</SelectItem>
+      </Select>
     </DialogShell>
   );
 }

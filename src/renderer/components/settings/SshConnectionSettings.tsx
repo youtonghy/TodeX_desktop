@@ -1,11 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/base/buttons/button';
 import { Input } from '@/components/base/input/input';
+import { Select, SelectItem } from '@/components/base/select/select';
 import { Switch } from '@/components/base/switch/switch';
 import { ConnectionError } from '@todex/protocol/connectionError';
 import {
   SSH_SERVER_ALIVE_COUNT_MAX_RANGE,
   SSH_SERVER_ALIVE_INTERVAL_RANGE,
+  isNotFoundError,
+  isSshPqKexPolicy,
+  type SshCapabilities,
   type SshConnectionSettings as Settings,
 } from '@todex/protocol/ssh';
 import type { PanelBackendSession } from '../../session/sessionTypes';
@@ -16,6 +20,7 @@ import { AgentLocalTerminalSettings } from './AgentLocalTerminalSettings';
 import { AgentOutputFilterSettings } from './AgentOutputFilterSettings';
 import { AgentSshApprovalSettings } from './AgentSshApprovalSettings';
 import { BackendScopeRow } from './BackendScopeRow';
+import { Alert } from '../ui/alert';
 import { toast } from '../ui/toast-store';
 import { SettingsCard, SettingsNote, SettingsRow } from './SettingsRows';
 
@@ -55,10 +60,13 @@ function BackendSshSettings({ backend }: { backend: PanelBackend }) {
   );
   // `null`: the backend predates SSH connection settings.
   const [settings, setSettings] = useState<Settings | null | undefined>(undefined);
+  // `null`: older backend without `/v2/ssh/capabilities`.
+  const [capabilities, setCapabilities] = useState<SshCapabilities | null | undefined>(undefined);
   const [intervalText, setIntervalText] = useState('');
   const [countMaxText, setCountMaxText] = useState('');
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const requestSeq = useRef(0);
 
   const show = (next: Settings) => {
     setSettings(next);
@@ -67,10 +75,24 @@ function BackendSshSettings({ backend }: { backend: PanelBackend }) {
   };
 
   const refresh = useCallback(async () => {
+    const seq = ++requestSeq.current;
     setLoadError(null);
-    try {
-      show(await api.getSshSettings());
-    } catch (error) {
+    const [settingsResult, capabilitiesResult] = await Promise.allSettled([
+      api.getSshSettings(),
+      api.getSshCapabilities(),
+    ]);
+    if (seq !== requestSeq.current) return;
+    if (capabilitiesResult.status === 'fulfilled') {
+      setCapabilities(capabilitiesResult.value);
+    } else if (isNotFoundError(capabilitiesResult.reason)) {
+      setCapabilities(null);
+    } else {
+      setCapabilities(null);
+    }
+    if (settingsResult.status === 'fulfilled') {
+      show(settingsResult.value);
+    } else {
+      const error = settingsResult.reason;
       if (error instanceof ConnectionError && error.httpStatus === 404) setSettings(null);
       else setLoadError(error instanceof Error ? error.message : String(error));
     }
@@ -78,6 +100,7 @@ function BackendSshSettings({ backend }: { backend: PanelBackend }) {
   useEffect(() => {
     // Settings of another backend must not stand in while this one loads.
     setSettings(undefined);
+    setCapabilities(undefined);
     void refresh();
   }, [refresh]);
 
@@ -137,6 +160,61 @@ function BackendSshSettings({ backend }: { backend: PanelBackend }) {
             />
           </SettingsRow>
         </SettingsCard>
+      ) : null}
+      {/* Absent on backends that predate post-quantum KEX policies. */}
+      {settings?.pqKexPolicy !== undefined ? (
+        <div className="flex flex-col gap-3">
+          <SettingsCard>
+            <SettingsRow label={t('sshSettings.pqKexPolicy')} description={t('sshSettings.pqKexPolicyHint')} align="start">
+              <Select
+                size="sm"
+                aria-label={t('sshSettings.pqKexPolicy')}
+                className="w-52"
+                popoverClassName="w-(--trigger-width)"
+                selectedKey={settings.pqKexPolicy}
+                isDisabled={disabled}
+                onSelectionChange={(key) => {
+                  if (isSshPqKexPolicy(key) && key !== settings.pqKexPolicy) {
+                    void save({ ...settings, pqKexPolicy: key }, { keepDraft: true });
+                  }
+                }}
+              >
+                <SelectItem id="prefer" textValue={t('sshSettings.pqKexPrefer')}>{t('sshSettings.pqKexPrefer')}</SelectItem>
+                <SelectItem id="require" textValue={t('sshSettings.pqKexRequire')}>{t('sshSettings.pqKexRequire')}</SelectItem>
+                <SelectItem id="classic" textValue={t('sshSettings.pqKexClassic')}>{t('sshSettings.pqKexClassic')}</SelectItem>
+              </Select>
+            </SettingsRow>
+            {capabilities ? (
+              <SettingsNote tone={capabilities.postQuantumKexSupported ? 'muted' : 'warning'}>
+                {capabilities.postQuantumKexSupported ? (
+                  <span>
+                    {t('sshSettings.pqKexCapabilitiesLabel')}{' '}
+                    <span dir="ltr" className="font-mono text-text-primary">
+                      {capabilities.postQuantumKexAlgorithms.join(', ')}
+                    </span>
+                    {capabilities.openSshVersion ? (
+                      <span dir="ltr" className="ms-1.5 text-text-tertiary">({capabilities.openSshVersion})</span>
+                    ) : null}
+                  </span>
+                ) : (
+                  <span>
+                    {t('sshSettings.pqKexUnsupported')}
+                    {capabilities.openSshVersion ? (
+                      <span dir="ltr" className="ms-1.5 text-text-tertiary">({capabilities.openSshVersion})</span>
+                    ) : null}
+                  </span>
+                )}
+              </SettingsNote>
+            ) : null}
+          </SettingsCard>
+          {settings.pqKexPolicy === 'require' && capabilities !== undefined && capabilities !== null && !capabilities.postQuantumKexSupported ? (
+            <Alert
+              status="warning"
+              title={t('sshSettings.pqKexRequireUnsupportedTitle')}
+              description={t('sshSettings.pqKexRequireUnsupportedHint')}
+            />
+          ) : null}
+        </div>
       ) : null}
       <SettingsCard>
         <SettingsRow label={t('sshSettings.keepAlive')} description={detectSeconds === undefined ? undefined : t('sshSettings.keepAliveHint', { seconds: detectSeconds })}>
