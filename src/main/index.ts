@@ -737,6 +737,7 @@ const quitCoordinator = createQuitCoordinator({
     if (webAccess?.running) tasks.push(webAccess.stop());
     if (kindlePanel?.running) tasks.push(kindlePanel.stop());
     if (!debugLogger) return tasks;
+    if (tasks.length === 0 && !debugLogger.hasPendingWork()) return tasks;
     // Drain debug logs AFTER all other shutdown tasks finish (with a deadline)
     // so any errors emitted while stopping services are captured on disk.
     const logger = debugLogger;

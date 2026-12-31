@@ -197,6 +197,10 @@ export class DebugLogger {
     this.scheduleWrite();
   }
 
+  hasPendingWork(): boolean {
+    return this.info.enabled && (this.writing || this.pendingLines.length > 0 || this.droppedCount > 0);
+  }
+
   /** Flushes all queued and in-flight log lines asynchronously (used on clean shutdown and tests). */
   async flush(): Promise<void> {
     if (!this.info.enabled) return;
