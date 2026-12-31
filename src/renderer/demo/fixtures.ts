@@ -1101,6 +1101,7 @@ export const demoSshHosts: SshHostsResponse = {
 export const demoSshKeys: SshKeysResponse = {
   sshDirectory: '/home/demo/.ssh',
   agentAvailable: true,
+  supportedAlgorithms: ['ed25519', 'rsa', 'ecdsa', 'mldsa44-ed25519'],
   keys: [
     {
       name: 'id_ed25519',
@@ -1114,6 +1115,18 @@ export const demoSshKeys: SshKeysResponse = {
       loadedInAgent: true,
       publicKey: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoPreviewKeyOnlyNotARealKey000000000000 demo@todex',
       usedBy: ['build-box', 'gs-dev'],
+    },
+    {
+      name: 'id_mldsa44_ed25519',
+      privateKeyPath: '/home/demo/.ssh/id_mldsa44_ed25519',
+      publicKeyPath: '/home/demo/.ssh/id_mldsa44_ed25519.pub',
+      algorithm: 'ssh-mldsa44-ed25519',
+      fingerprint: 'SHA256:Pq9mK4vT2xL7wR0nB5cY8dF1hJ3sA6eU0iO2gW4zM9k',
+      comment: 'demo-pq@todex',
+      encrypted: false,
+      loadedInAgent: true,
+      publicKey: 'ssh-mldsa44-ed25519 AAAAE3NzaC1tbGRzYTQ0LWVkMjU1MTkAAAVADemoPostQuantumPreviewKeyOnlyNotARealKey demo-pq@todex',
+      usedBy: [],
     },
     {
       name: 'deploy_2026',

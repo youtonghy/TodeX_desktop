@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { IconAddLine, IconFileCopyLine, IconFolderOpenLine, IconKey2Line, IconShareForwardLine, IconUpload2Line } from '@/components/foundations/icons/icons';
-import { SSH_KEY_ALGORITHMS, isValidSshKeyName, type SshHost, type SshKey, type SshKeyAlgorithm, type SshKeysResponse } from '@todex/protocol/ssh';
+import { SSH_CLASSIC_KEY_ALGORITHMS, SSH_KEY_ALGORITHMS, isPostQuantumSshKeyAlgorithm, isValidSshKeyName, type SshHost, type SshKey, type SshKeyAlgorithm, type SshKeysResponse } from '@todex/protocol/ssh';
 import { Field } from '../Field';
 import { useT } from '../../i18n';
 import { SshKeyDeployDialog } from './SshKeyDeployDialog';
@@ -72,6 +72,7 @@ export function SshKeysTab({ api, backendId, askPassword, keys, hosts, onReload 
                   <div className="flex flex-wrap items-center gap-2">
                     <h4 className="truncate text-body-semibold text-text-primary">{key.name}</h4>
                     <Chip variant="caption" color="neutral">{key.algorithm}{key.bits ? ` · ${key.bits}` : ''}</Chip>
+                    {isPostQuantumSshKeyAlgorithm(key.algorithm) ? <Chip variant="caption" color="purple">{t('ssh.keys.postQuantum')}</Chip> : null}
                     {key.encrypted ? <Chip variant="caption" color="blue">{t('ssh.keys.encrypted')}</Chip> : null}
                     {key.loadedInAgent ? <Chip variant="caption" color="lime">{t('ssh.keys.inAgent')}</Chip> : null}
                     {!key.privateKeyPath ? <Chip variant="caption" color="yellow">{t('ssh.keys.publicOnly')}</Chip> : null}
@@ -109,7 +110,14 @@ export function SshKeysTab({ api, backendId, askPassword, keys, hosts, onReload 
       )}
       {/* Mounted only while open so secrets never outlive the dialog. */}
       {dialog === 'import' ? <ImportKeyDialog api={api} onClose={() => setDialog(null)} onSaved={onReload} /> : null}
-      {dialog === 'generate' ? <GenerateKeyDialog api={api} onClose={() => setDialog(null)} onSaved={onReload} /> : null}
+      {dialog === 'generate' ? (
+        <GenerateKeyDialog
+          api={api}
+          supportedAlgorithms={keys?.supportedAlgorithms ?? SSH_CLASSIC_KEY_ALGORITHMS}
+          onClose={() => setDialog(null)}
+          onSaved={onReload}
+        />
+      ) : null}
       {deploying ? (
         <SshKeyDeployDialog
           api={api}
@@ -223,14 +231,38 @@ function ImportKeyDialog({ api, onClose, onSaved }: { api: SshApi; onClose: () =
   );
 }
 
-function GenerateKeyDialog({ api, onClose, onSaved }: { api: SshApi; onClose: () => void; onSaved: () => void }) {
+function defaultKeyFileName(algorithm: SshKeyAlgorithm): string {
+  return `id_${algorithm.replace(/-/g, '_')}`;
+}
+
+function GenerateKeyDialog({ api, supportedAlgorithms, onClose, onSaved }: {
+  api: SshApi;
+  supportedAlgorithms: readonly SshKeyAlgorithm[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
   const t = useT();
+  const filteredAlgorithms = supportedAlgorithms.filter((item): item is SshKeyAlgorithm => SSH_KEY_ALGORITHMS.includes(item));
+  const algorithmOptions = filteredAlgorithms.length ? filteredAlgorithms : SSH_CLASSIC_KEY_ALGORITHMS;
   const [name, setName] = useState('id_ed25519');
   const [algorithm, setAlgorithm] = useState<SshKeyAlgorithm>('ed25519');
   const [comment, setComment] = useState('');
   const [passphrase, setPassphrase] = useState('');
   const [confirm, setConfirm] = useState('');
   const [saving, setSaving] = useState(false);
+
+  const algorithmOptionLabel = (item: SshKeyAlgorithm): { textValue: string; label: string } => {
+    switch (item) {
+      case 'ed25519':
+        return { textValue: 'Ed25519', label: `Ed25519 (${t('ssh.keys.recommended')})` };
+      case 'rsa':
+        return { textValue: 'RSA 4096', label: 'RSA 4096' };
+      case 'ecdsa':
+        return { textValue: 'ECDSA P-256', label: 'ECDSA P-256' };
+      case 'mldsa44-ed25519':
+        return { textValue: 'ML-DSA-44 + Ed25519', label: `ML-DSA-44 + Ed25519 (${t('ssh.keys.postQuantum')})` };
+    }
+  };
 
   const submit = async () => {
     const trimmedName = name.trim();
@@ -265,17 +297,21 @@ function GenerateKeyDialog({ api, onClose, onSaved }: { api: SshApi; onClose: ()
         popoverClassName="w-(--trigger-width)"
         selectedKey={algorithm}
         onSelectionChange={(key) => {
-          const next = SSH_KEY_ALGORITHMS.find((item) => item === key);
+          const next = algorithmOptions.find((item) => item === key);
           if (!next) return;
           setAlgorithm(next);
           // Follow the algorithm while the name is still a default one.
-          if (/^id_(ed25519|rsa|ecdsa)$/.test(name)) setName(`id_${next}`);
+          if (/^id_(ed25519|rsa|ecdsa|mldsa44_ed25519)$/.test(name)) setName(defaultKeyFileName(next));
         }}
       >
-        <SelectItem id="ed25519" textValue="Ed25519">Ed25519 ({t('ssh.keys.recommended')})</SelectItem>
-        <SelectItem id="rsa" textValue="RSA 4096">RSA 4096</SelectItem>
-        <SelectItem id="ecdsa" textValue="ECDSA P-256">ECDSA P-256</SelectItem>
+        {algorithmOptions.map((item) => {
+          const option = algorithmOptionLabel(item);
+          return <SelectItem key={item} id={item} textValue={option.textValue}>{option.label}</SelectItem>;
+        })}
       </Select>
+      {isPostQuantumSshKeyAlgorithm(algorithm) ? (
+        <Alert status="info" description={t('ssh.keys.postQuantumGenerateHint')} />
+      ) : null}
       <Field label={t('ssh.keys.comment')} value={comment} onChange={setComment} />
       <Field label={t('ssh.keys.passphraseOptional')} type="password" value={passphrase} onChange={setPassphrase} />
       <Field label={t('ssh.keys.passphraseConfirm')} type="password" value={confirm} onChange={setConfirm} />

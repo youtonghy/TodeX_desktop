@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { IconServerLine } from '@/components/foundations/icons/icons';
-import { isNotFoundError, type SshHost, type SshKey, type SshKeyDeployResult, type SshPasswordLoginReason } from '@todex/protocol/ssh';
+import { isNotFoundError, isPostQuantumSshKeyAlgorithm, type SshHost, type SshKey, type SshKeyDeployResult, type SshPasswordLoginReason } from '@todex/protocol/ssh';
 import { useT, type MessageKey } from '../../i18n';
 import { saveSshPassword } from '../../lib/sshPasswordStore';
 import { withSshPassword, type AskSshPassword } from './sshPasswordFlow';
@@ -155,6 +155,9 @@ export function SshKeyDeployDialog({ api, backendId, sshKey, hosts, askPassword,
       )}
     >
       {unsupported ? <Alert status="warning" title={t('ssh.keys.deploy.unsupported')} /> : null}
+      {isPostQuantumSshKeyAlgorithm(sshKey.algorithm) ? (
+        <Alert status="info" description={t('ssh.keys.deploy.postQuantumHint')} />
+      ) : null}
       {rows.length === 0 ? (
         <EmptyState size="sm" icon={IconServerLine} title={t('ssh.keys.deploy.noHosts')} />
       ) : (
