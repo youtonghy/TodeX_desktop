@@ -2564,3 +2564,64 @@ test('sidebar: multiple big workspaces, nested folders, and workspace-as-folder'
   await settle(page);
   await expect(sidebar).toHaveScreenshot('sidebar-multi-big-workspaces-light.png', { mask: volatile(page) });
 });
+
+test('sidebar: dragging collapsed folders and big workspaces preserves collapsed state', async ({ page, openDemo }) => {
+  await openDemo('light');
+  const sidebar = page.getByRole('complementary');
+  const lumenRow = sidebar.getByRole('row', { name: /Lumen/ });
+  await expect(lumenRow).toBeVisible();
+
+  // Collapse Lumen.
+  await lumenRow.click();
+  await expect(lumenRow).toHaveAttribute('aria-expanded', 'false');
+
+  // Dragging across the disclosure chevron must not expand the folder.
+  const chevron = lumenRow.locator('button').first();
+  const chevronBox = await chevron.boundingBox();
+  if (!chevronBox) throw new Error('Expected Lumen chevron bounding box');
+  await page.mouse.move(chevronBox.x + 2, chevronBox.y + chevronBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(chevronBox.x + chevronBox.width - 2, chevronBox.y + chevronBox.height / 2, { steps: 4 });
+  await expect(lumenRow).toHaveAttribute('aria-expanded', 'false');
+  await page.mouse.up();
+  await expect(lumenRow).toHaveAttribute('aria-expanded', 'false');
+
+  // Promoting a collapsed virtual folder into a new BigWorkspace via drop keeps it collapsed.
+  const lumenBox = await lumenRow.boundingBox();
+  if (!lumenBox) throw new Error('Expected Lumen row bounding box');
+  await page.mouse.move(lumenBox.x + lumenBox.width / 2, lumenBox.y + lumenBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(lumenBox.x + lumenBox.width / 2, lumenBox.y + lumenBox.height / 2 + 12, { steps: 3 });
+  const newBigDrop = sidebar.locator('[data-new-bigws-drop="true"]');
+  await expect(newBigDrop).toBeVisible();
+  const dropBox = await newBigDrop.boundingBox();
+  if (!dropBox) throw new Error('Expected new-bigws dropzone bounding box');
+  await page.mouse.move(dropBox.x + dropBox.width / 2, dropBox.y + dropBox.height / 2, { steps: 5 });
+  await page.mouse.up();
+  const renameDialog = page.getByRole('dialog', { name: '重命名大工作区' });
+  await expect(renameDialog).toBeVisible();
+  await renameDialog.getByRole('button', { name: '取消' }).click();
+  await expect(renameDialog).toBeHidden();
+
+  const promotedBigRow = sidebar.getByRole('treegrid', { name: 'Lumen' }).getByRole('row', { name: /Lumen/ });
+  await expect(promotedBigRow).toHaveAttribute('aria-expanded', 'false');
+
+  // Merging a collapsed BigWorkspace back into the primary BigWorkspace keeps the merged folder collapsed.
+  const primarySection = sidebar.locator('[data-bigws-section]').first();
+  const promotedBox = await promotedBigRow.boundingBox();
+  const primaryBox = await primarySection.boundingBox();
+  if (!promotedBox || !primaryBox) throw new Error('Expected BigWorkspace bounding boxes');
+  await page.mouse.move(promotedBox.x + promotedBox.width / 2, promotedBox.y + promotedBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(primaryBox.x + primaryBox.width / 2, primaryBox.y + primaryBox.height / 2, { steps: 6 });
+  await page.mouse.up();
+
+  const mergedLumenRow = sidebar.getByRole('row', { name: /Lumen/ });
+  await expect(mergedLumenRow).toHaveAttribute('aria-expanded', 'false');
+
+  // Normal chevron click and row click still toggle the folder.
+  await mergedLumenRow.locator('button').first().click();
+  await expect(mergedLumenRow).toHaveAttribute('aria-expanded', 'true');
+  await mergedLumenRow.click();
+  await expect(mergedLumenRow).toHaveAttribute('aria-expanded', 'false');
+});

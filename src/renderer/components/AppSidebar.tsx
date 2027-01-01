@@ -85,6 +85,7 @@ export function AppSidebar(props: Props) {
     dismissDocs,
     displayedConversations,
     docsDismissed,
+    dragSourceRef,
     draggingKey,
     dropTarget,
     feed,
@@ -109,7 +110,7 @@ export function AppSidebar(props: Props) {
     ownWorkspaces,
     paging,
     pins,
-    pointerToggleKeyRef,
+    pointerGestureRef,
     query,
     rail,
     renameBigWorkspace,
@@ -170,26 +171,62 @@ export function AppSidebar(props: Props) {
   const stopRowActionKeys = (event: KeyboardEvent) => {
     if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
   };
+  const DRAG_THRESHOLD_PX = 4;
   // React Aria Tree fires onSelectionChange on pointerdown, which would toggle a
-  // collapsed folder the instant the user starts dragging it. Defer mouse toggles
-  // to click so dragging leaves the folder's expanded/collapsed state untouched.
+  // collapsed folder the instant the user starts dragging it. Defer pointer toggles
+  // to click and suppress toggles/expansions once the pointer moves or drags.
   const onTreePointerDownCapture = (event: PointerEvent<HTMLElement>) => {
-    if (event.pointerType !== 'mouse' || event.button !== 0) {
-      pointerToggleKeyRef.current = null;
+    if (event.button !== 0) {
+      pointerGestureRef.current = null;
       return;
     }
     const target = event.target instanceof Element ? event.target : null;
-    if (!target || target.closest('button, a, [slot="chevron"]')) {
-      pointerToggleKeyRef.current = null;
+    const key = target?.closest<HTMLElement>('[data-key]')?.dataset.key ?? '';
+    if (!target || !key) {
+      pointerGestureRef.current = null;
       return;
     }
-    const key = target.closest<HTMLElement>('[data-key]')?.dataset.key ?? '';
-    pointerToggleKeyRef.current = key && isToggleTreeKey(key) ? key : null;
+    const isInteractive = Boolean(target.closest('button, a, [slot="chevron"]'));
+    pointerGestureRef.current = {
+      key,
+      toggleKey: !isInteractive && isToggleTreeKey(key) ? key : null,
+      x: event.clientX,
+      y: event.clientY,
+      moved: false,
+      dragged: false,
+    };
+  };
+  const onTreePointerMoveCapture = (event: PointerEvent<HTMLElement>) => {
+    const gesture = pointerGestureRef.current;
+    if (!gesture) return;
+    if ((event.buttons & 1) === 0 && !dragSourceRef.current) {
+      pointerGestureRef.current = null;
+      return;
+    }
+    if (!gesture.moved && Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) >= DRAG_THRESHOLD_PX) {
+      gesture.moved = true;
+    }
+  };
+  const onTreeKeyDownCapture = () => {
+    pointerGestureRef.current = null;
   };
   const onTreeClick = (event: MouseEvent<HTMLElement>) => {
-    const pendingKey = pointerToggleKeyRef.current;
-    pointerToggleKeyRef.current = null;
-    if (!pendingKey || event.detail === 0 || draggingKey) return;
+    const gesture = pointerGestureRef.current;
+    pointerGestureRef.current = null;
+    const moved = Boolean(
+      gesture && (
+        gesture.dragged
+        || gesture.moved
+        || (event.detail !== 0 && Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) >= DRAG_THRESHOLD_PX)
+      ),
+    );
+    if ((event.detail !== 0 && moved) || dragSourceRef.current || draggingKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    const pendingKey = gesture?.toggleKey ?? null;
+    if (!pendingKey || event.detail === 0) return;
     const target = event.target instanceof Element ? event.target : null;
     if (!target || target.closest('button, a, [slot="chevron"]')) return;
     const key = target.closest<HTMLElement>('[data-key]')?.dataset.key ?? '';
@@ -197,9 +234,24 @@ export function AppSidebar(props: Props) {
   };
   const onTreeSelectionChange = (keys: 'all' | Iterable<unknown>) => {
     const key = keys === 'all' ? '' : String([...keys][0] ?? '');
-    if (!key) return;
-    if (pointerToggleKeyRef.current === key && isToggleTreeKey(key)) return;
+    if (!key || dragSourceRef.current) return;
+    const gesture = pointerGestureRef.current;
+    if (isToggleTreeKey(key) && gesture && (gesture.key === key || gesture.dragged || gesture.moved)) return;
     activateTreeKey(key);
+  };
+  const handleTreeExpandedChange = (
+    branches: ReadonlyArray<{ key: string; foldId: string; toggle: () => void }>,
+    expandedKeys: ReadonlySet<string>,
+    keys: ReadonlySet<unknown>,
+  ) => {
+    const gesture = pointerGestureRef.current;
+    if (dragSourceRef.current || gesture?.dragged || gesture?.moved) return;
+    const toggled = new Set<string>();
+    for (const branch of branches) {
+      if (keys.has(branch.key) === expandedKeys.has(branch.key) || toggled.has(branch.foldId)) continue;
+      toggled.add(branch.foldId);
+      branch.toggle();
+    }
   };
 
   return (
@@ -317,6 +369,8 @@ export function AppSidebar(props: Props) {
                   ref={setWorkspaceArea}
                   className={cx('flex flex-col', multiBigWorkspaces ? 'gap-1' : 'gap-2.5')}
                   onPointerDownCapture={onTreePointerDownCapture}
+                  onPointerMoveCapture={onTreePointerMoveCapture}
+                  onKeyDownCapture={onTreeKeyDownCapture}
                   onClickCapture={onTreeClick}
                 >
                   <WorkspaceHoverTooltip disabled={Boolean(draggingKey) || Boolean(contextMenu)} renderContent={workspaceTooltipContent}>
@@ -385,14 +439,7 @@ export function AppSidebar(props: Props) {
                                 selectionBehavior="replace"
                                 selectedKeys={selectedKeys}
                                 expandedKeys={expandedKeys}
-                                onExpandedChange={(keys) => {
-                                  const toggled = new Set<string>();
-                                  for (const branch of branches) {
-                                    if (keys.has(branch.key) === expandedKeys.has(branch.key) || toggled.has(branch.foldId)) continue;
-                                    toggled.add(branch.foldId);
-                                    branch.toggle();
-                                  }
-                                }}
+                                onExpandedChange={(keys) => handleTreeExpandedChange(branches, expandedKeys, keys)}
                                 onSelectionChange={onTreeSelectionChange}
                               >
                                 <TreeViewItem
@@ -515,14 +562,7 @@ export function AppSidebar(props: Props) {
                                   selectionBehavior="replace"
                                   selectedKeys={selectedKeys}
                                   expandedKeys={expandedKeys}
-                                  onExpandedChange={(keys) => {
-                                    const toggled = new Set<string>();
-                                    for (const branch of branches) {
-                                      if (keys.has(branch.key) === expandedKeys.has(branch.key) || toggled.has(branch.foldId)) continue;
-                                      toggled.add(branch.foldId);
-                                      branch.toggle();
-                                    }
-                                  }}
+                                  onExpandedChange={(keys) => handleTreeExpandedChange(branches, expandedKeys, keys)}
                                   onSelectionChange={onTreeSelectionChange}
                                 >
                                   {bw.items.map((node) => renderTreeNode(bw.id, node))}

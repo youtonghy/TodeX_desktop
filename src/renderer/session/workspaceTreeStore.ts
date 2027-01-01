@@ -226,8 +226,15 @@ export function toggleBigWorkspaceCollapsed(bigWorkspaceId: string) {
   );
 }
 
-export function expandBigWorkspace(bigWorkspaceId: string) {
+export function setBigWorkspaceCollapsed(bigWorkspaceId: string, collapsed: boolean) {
   const current = collapsedBigStore.get();
-  if (!current.includes(bigWorkspaceId)) return;
-  collapsedBigStore.set(current.filter((id) => id !== bigWorkspaceId));
+  const has = current.includes(bigWorkspaceId);
+  if (collapsed === has) return;
+  collapsedBigStore.set(
+    collapsed ? [...current, bigWorkspaceId] : current.filter((id) => id !== bigWorkspaceId),
+  );
+}
+
+export function expandBigWorkspace(bigWorkspaceId: string) {
+  setBigWorkspaceCollapsed(bigWorkspaceId, false);
 }

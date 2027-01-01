@@ -45,9 +45,10 @@ import {
   type TimelineInfo,
   workspaceIdOfRow,
 } from './sidebarPrimitives';
-import { useSidebarGroupCollapse } from '../../session/useSidebarGroupCollapse';
+import { setGroupCollapsed, useSidebarGroupCollapse } from '../../session/useSidebarGroupCollapse';
 import {
   expandBigWorkspace,
+  setBigWorkspaceCollapsed,
   setStoredBigWorkspaces,
   toggleBigWorkspaceCollapsed,
   useCollapsedBigWorkspaces,
@@ -109,6 +110,15 @@ function matchTreeNodes(
   }
   return out;
 }
+
+export type SidebarPointerGesture = {
+  key: string;
+  toggleKey: string | null;
+  x: number;
+  y: number;
+  moved: boolean;
+  dragged: boolean;
+};
 
 export function useSidebarState(props: Props) {
   const {
@@ -219,9 +229,13 @@ export function useSidebarState(props: Props) {
   const { collapsedGroups, toggleGroupCollapsed, expandGroup } = useSidebarGroupCollapse();
   const storedBigWorkspaces = useStoredBigWorkspaces();
   const collapsedBigWorkspaces = useCollapsedBigWorkspaces();
+  const collapsedGroupsRef = useRef(collapsedGroups);
+  collapsedGroupsRef.current = collapsedGroups;
+  const collapsedBigWorkspacesRef = useRef(collapsedBigWorkspaces);
+  collapsedBigWorkspacesRef.current = collapsedBigWorkspaces;
 
   const dragSourceRef = useRef<SidebarDragSource | null>(null);
-  const pointerToggleKeyRef = useRef<string | null>(null);
+  const pointerGestureRef = useRef<SidebarPointerGesture | null>(null);
   const [draggingKey, setDraggingKey] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<SidebarDropTarget | null>(null);
   const [creatingFolder, setCreatingFolder] = useState<{ bigWorkspaceId: string; parentNodeId?: string | null } | null>(null);
@@ -531,7 +545,10 @@ export function useSidebarState(props: Props) {
     if (!workspaceArea) return;
     const finish = () => {
       dragSourceRef.current = null;
-      pointerToggleKeyRef.current = null;
+      if (pointerGestureRef.current) {
+        pointerGestureRef.current.dragged = true;
+        pointerGestureRef.current.moved = true;
+      }
       setDraggingKey(null);
       setDropTarget(null);
     };
@@ -620,8 +637,22 @@ export function useSidebarState(props: Props) {
     const start = (event: globalThis.DragEvent) => {
       const hit = parseDragEl(event.target);
       if (!hit) return;
-      event.stopPropagation();
-      pointerToggleKeyRef.current = null;
+      // Do not stop propagation: React Aria's usePress listens for dragstart at
+      // the React root to cancel an active press (critical in WebKit/Safari
+      // where pointercancel does not fire when native dragging begins).
+      if (pointerGestureRef.current) {
+        pointerGestureRef.current.dragged = true;
+        pointerGestureRef.current.moved = true;
+      } else {
+        pointerGestureRef.current = {
+          key: hit.el.dataset.key ?? '',
+          toggleKey: null,
+          x: event.clientX,
+          y: event.clientY,
+          moved: true,
+          dragged: true,
+        };
+      }
       dragSourceRef.current = hit.source;
       setDraggingKey(hit.key);
       event.dataTransfer?.setData('text/plain', hit.key);
@@ -650,18 +681,29 @@ export function useSidebarState(props: Props) {
       const current = bigWorkspacesRef.current;
 
       if (source.kind === 'bigws' && target.kind === 'bigws') {
-        const next = reorderOrMergeBigWorkspace(current, source.bigWorkspaceId, target.bigWorkspaceId, target.position);
+        const wasCollapsed = collapsedBigWorkspacesRef.current.includes(source.bigWorkspaceId);
+        const mergedFolderId = target.position === 'into' ? newWorkspaceFolderId() : undefined;
+        const next = reorderOrMergeBigWorkspace(current, source.bigWorkspaceId, target.bigWorkspaceId, target.position, mergedFolderId);
         commitBigWorkspaces(next);
-        if (target.position === 'into') expandBigWorkspace(target.bigWorkspaceId);
+        if (target.position === 'into') {
+          if (wasCollapsed && mergedFolderId) setGroupCollapsed(mergedFolderId, true);
+          expandBigWorkspace(target.bigWorkspaceId);
+        }
         return;
       }
 
       if (source.kind === 'ws-node') {
         if (target.kind === 'new-bigws') {
+          const sourceNode = findWorkspaceTreeNode(current, source.nodeId)?.node;
+          const keepCollapsed = Boolean(
+            sourceNode && sourceNode.kind === 'folder' && !sourceNode.workspaceId
+            && collapsedGroupsRef.current.includes(source.nodeId),
+          );
           const bigId = newBigWorkspaceId();
           const next = promoteNodeToBigWorkspace(current, source.nodeId, { id: bigId });
           commitBigWorkspaces(next);
-          expandBigWorkspace(bigId);
+          if (keepCollapsed) setBigWorkspaceCollapsed(bigId, true);
+          else expandBigWorkspace(bigId);
           const created = next.find((bw) => bw.id === bigId);
           if (created) setRenamingBigWorkspace({ id: created.id, name: created.name });
           return;
@@ -911,6 +953,7 @@ export function useSidebarState(props: Props) {
     dismissDocs,
     displayedConversations,
     docsDismissed,
+    dragSourceRef,
     draggingKey,
     dropTarget,
     duplicateWorkspaceNames,
@@ -946,7 +989,7 @@ export function useSidebarState(props: Props) {
     ownWorkspaces,
     paging,
     pins,
-    pointerToggleKeyRef,
+    pointerGestureRef,
     query,
     rail,
     renameBigWorkspace: (id: string, name: string) => commitBigWorkspaces(renameBigWorkspace(bigWorkspacesRef.current, id, name)),
