@@ -4,9 +4,16 @@ import { defineConfig } from 'electron-vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import type { Plugin } from 'vite';
+import { resolveBuildMetadata } from './scripts/build-metadata.ts';
 
 const desktopRoot = import.meta.dirname;
-const buildVersion = process.env.TODEX_BUILD_VERSION?.trim() || 'DEV0.0.0';
+const buildMeta = resolveBuildMetadata({ cwd: desktopRoot });
+const buildDefines = {
+  __TODEX_BUILD_VERSION__: JSON.stringify(buildMeta.version),
+  __TODEX_BUILD_DATE__: JSON.stringify(buildMeta.date),
+  __TODEX_BUILD_BRANCH__: JSON.stringify(buildMeta.branch),
+  __TODEX_BUILD_COMMIT__: JSON.stringify(buildMeta.commit),
+};
 const rendererDevPort = Number(process.env.TODEX_RENDERER_PORT) || 45173;
 
 /**
@@ -95,9 +102,7 @@ const syncBoundPort: Plugin = {
 
 export default defineConfig({
   main: {
-    define: {
-      __TODEX_BUILD_VERSION__: JSON.stringify(buildVersion),
-    },
+    define: buildDefines,
     // The agent desktop executor speaks the shared protocol from main.
     resolve: {
       alias: {
@@ -107,9 +112,7 @@ export default defineConfig({
     },
   },
   preload: {
-    define: {
-      __TODEX_BUILD_VERSION__: JSON.stringify(buildVersion),
-    },
+    define: buildDefines,
     build: {
       rolldownOptions: {
         output: {
@@ -123,9 +126,7 @@ export default defineConfig({
     },
   },
   renderer: {
-    define: {
-      __TODEX_BUILD_VERSION__: JSON.stringify(buildVersion),
-    },
+    define: buildDefines,
     server: {
       host: '127.0.0.1',
       port: rendererDevPort,

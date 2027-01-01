@@ -62,7 +62,12 @@ export default defineConfig({
   ],
   webServer: {
     command: 'node scripts/dev-demo.mjs',
-    env: { PORT: String(port) },
+    env: {
+      PORT: String(port),
+      TODEX_BUILD_DATE: '2026-10-20',
+      TODEX_BUILD_BRANCH: 'main',
+      TODEX_BUILD_COMMIT: 'a1b2c3d',
+    },
     url: `${rendererUrl}?demo`,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

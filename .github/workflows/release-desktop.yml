@@ -26,6 +26,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
+      build_date: ${{ steps.version.outputs.build_date }}
     steps:
       - name: Normalize version
         id: version
@@ -46,6 +47,7 @@ jobs:
 
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
           echo "tag=v${version}" >> "${GITHUB_OUTPUT}"
+          echo "build_date=$(date -u +%Y-%m-%d)" >> "${GITHUB_OUTPUT}"
 
       - name: Reject an existing release
         env:
@@ -244,6 +246,9 @@ jobs:
         env:
           BUILD_ARGS: ${{ matrix.args }}
           TODEX_BUILD_VERSION: ${{ needs.prepare.outputs.version }}
+          TODEX_BUILD_DATE: ${{ needs.prepare.outputs.build_date }}
+          TODEX_BUILD_BRANCH: ${{ github.ref_name }}
+          TODEX_BUILD_COMMIT: ${{ github.sha }}
           CSC_LINK: ${{ runner.os == 'macOS' && secrets.MAC_CSC_LINK || '' }}
           CSC_KEY_PASSWORD: ${{ runner.os == 'macOS' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
           APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}

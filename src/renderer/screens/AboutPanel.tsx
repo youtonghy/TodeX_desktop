@@ -3,6 +3,7 @@ import { Chip } from '@/components/base/badges/chip';
 import { Button } from '@/components/base/buttons/button';
 import { IconAction } from '@/components/ui/icon-action';
 import { toast } from '@/components/ui/toast-store';
+import { cx } from '@/utils/cx';
 import { AppIcon } from '../components/AppIcon';
 import type { AboutSession } from '../session/sessionTypes';
 import { connectionStateLabel } from '../session/helpers';
@@ -17,13 +18,25 @@ type Props = {
 };
 
 /** Settings-row recipe: label left, value (and copy action) right. */
-function InfoRow({ label, value, copyable = false }: { label: string; value: string; copyable?: boolean }) {
+function InfoRow({
+  label,
+  value,
+  copyable = false,
+  mono = false,
+}: {
+  label: string;
+  value: string;
+  copyable?: boolean;
+  mono?: boolean;
+}) {
   const t = useT();
   return (
     <div className="flex min-h-[52px] min-w-0 items-center justify-between gap-4 border-b border-separator-border py-2.5 pe-2.5 last:border-b-0">
       <dt className="shrink-0 text-body-regular text-text-primary">{label}</dt>
-      <dd className="flex min-w-0 items-center justify-end gap-1 text-right text-body-regular text-text-secondary">
-        <span className="truncate" title={value}>{value}</span>
+      <dd className="flex min-w-0 items-center justify-end gap-1 text-end text-body-regular text-text-secondary">
+        <span className={cx('truncate', mono && 'font-mono')} dir={mono ? 'ltr' : undefined} title={value}>
+          {value}
+        </span>
         {copyable ? (
           <IconAction
             icon={IconFileCopyLine}
@@ -43,6 +56,9 @@ export function AboutPanel({ session }: Props) {
   const t = useT();
   const { AboutExtras } = slots;
   const connected = session.connectionState === 'open';
+  const buildDate = __TODEX_BUILD_DATE__ || t('about.unknown');
+  const buildBranch = __TODEX_BUILD_BRANCH__ || t('about.unknown');
+  const buildCommit = __TODEX_BUILD_COMMIT__ || t('about.unknown');
   const backendVersion = session.serverVersion
     ? `${session.serverVersion.name} ${session.serverVersion.version}`
     : t('about.notLoaded');
@@ -70,6 +86,19 @@ export function AboutPanel({ session }: Props) {
         </div>
         <dl className="flex w-full flex-col rounded-2xl bg-background-secondary-default ps-3">
           <InfoRow label={t('about.appVersion')} value={__TODEX_BUILD_VERSION__} />
+          <InfoRow label={t('about.buildDate')} value={buildDate} />
+          <InfoRow
+            label={t('about.buildBranch')}
+            value={buildBranch}
+            copyable={Boolean(__TODEX_BUILD_BRANCH__)}
+            mono={Boolean(__TODEX_BUILD_BRANCH__)}
+          />
+          <InfoRow
+            label={t('about.buildCommit')}
+            value={buildCommit}
+            copyable={Boolean(__TODEX_BUILD_COMMIT__)}
+            mono={Boolean(__TODEX_BUILD_COMMIT__)}
+          />
           <InfoRow label={t('about.backendVersion')} value={backendVersion} />
           <InfoRow label={t('about.backendUrl')} value={session.settings.serverUrl || t('about.notConfigured')} copyable={Boolean(session.settings.serverUrl)} />
           <InfoRow label={t('about.workspace')} value={session.activeWorkspace?.path || t('about.notSelected')} copyable={Boolean(session.activeWorkspace?.path)} />

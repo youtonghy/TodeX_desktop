@@ -913,6 +913,15 @@ for (const [tab, slug] of Object.entries(SETTINGS_TABS)) {
     await openDemo('light');
     await page.getByRole('button', { name: '设置', exact: true }).click();
     await settingsSection(page, tab).click();
+    if (slug === 'about') {
+      const dialog = page.getByRole('dialog');
+      await expect(dialog).toContainText('构建日期');
+      await expect(dialog).toContainText('2026-10-20');
+      await expect(dialog).toContainText('构建分支');
+      await expect(dialog).toContainText('main');
+      await expect(dialog).toContainText('构建提交');
+      await expect(dialog).toContainText('a1b2c3d');
+    }
     await settle(page);
     await expect(page).toHaveScreenshot(`settings-${slug}-light.png`, { mask: volatile(page) });
   });
