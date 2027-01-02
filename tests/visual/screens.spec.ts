@@ -109,6 +109,69 @@ test('the voice button follows the speech service setting', async ({ page, openD
   await expect(section).toContainText('录音会发送给这个服务转写');
 });
 
+test('editable inputs hide placeholder text while focused and restore it on blur', async ({ page, openDemo }) => {
+  await openDemo();
+
+  // 1. Chat composer (contentEditable TokenInput using ::before placeholder)
+  const composer = page.getByRole('textbox', { name: '消息输入' });
+  await expect(composer).toHaveAttribute('aria-placeholder', /.+/);
+  const composerBeforeOpacity = () =>
+    composer.evaluate((el) => getComputedStyle(el, '::before').opacity);
+
+  await composer.blur();
+  await expect.poll(composerBeforeOpacity).toBe('1');
+
+  await composer.focus();
+  await expect.poll(composerBeforeOpacity).toBe('0');
+  await expect(composer).toHaveAttribute('aria-placeholder', /.+/);
+
+  await composer.blur();
+  await expect.poll(composerBeforeOpacity).toBe('1');
+
+  // 2. Sidebar quick search (<input> in dashboard-sidebar)
+  await page.getByRole('button', { name: '快速搜索' }).click();
+  const quickSearch = page.locator('input[type="search"], input[placeholder]').first();
+  await expect(quickSearch).toBeFocused();
+  await expect(quickSearch).toHaveAttribute('placeholder', /.+/);
+  const placeholderStyle = (locator: typeof quickSearch) =>
+    locator.evaluate((el) => {
+      const style = getComputedStyle(el, '::placeholder');
+      return { opacity: style.opacity, color: style.color };
+    });
+
+  await expect.poll(async () => (await placeholderStyle(quickSearch)).opacity).toBe('0');
+  await expect(quickSearch).toHaveAttribute('placeholder', /.+/);
+
+  await quickSearch.blur();
+  await expect.poll(async () => (await placeholderStyle(quickSearch)).opacity).toBe('1');
+  await page.keyboard.press('Escape');
+
+  // 3. Native <textarea> + BoardUI InputBase (create-ticket modal & workspace search)
+  await page.getByRole('button', { name: '计划', exact: true }).click();
+  await page.getByRole('button', { name: '新建任务', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '新建任务' });
+  const titleField = dialog.locator('textarea').first();
+  await expect(titleField).toHaveAttribute('placeholder', /.+/);
+  // Title auto-focuses when the modal opens, so its placeholder hides immediately.
+  await expect.poll(async () => (await placeholderStyle(titleField)).opacity).toBe('0');
+
+  const descField = dialog.locator('textarea').nth(1);
+  await expect(descField).toHaveAttribute('placeholder', /.+/);
+  await expect.poll(async () => (await placeholderStyle(descField)).opacity).toBe('1');
+
+  await descField.focus();
+  await expect.poll(async () => (await placeholderStyle(descField)).opacity).toBe('0');
+  await expect.poll(async () => (await placeholderStyle(titleField)).opacity).toBe('1');
+
+  await dialog.getByRole('button', { name: '工作区', exact: true }).click();
+  const workspaceSearch = page.getByRole('searchbox', { name: '搜索工作区…' });
+  await expect(workspaceSearch).toBeFocused();
+  await expect(workspaceSearch).toHaveAttribute('placeholder', /.+/);
+  await expect.poll(async () => (await placeholderStyle(workspaceSearch)).opacity).toBe('0');
+  await workspaceSearch.blur();
+  await expect.poll(async () => (await placeholderStyle(workspaceSearch)).opacity).toBe('1');
+});
+
 const SETTINGS_TABS = {
   功能: 'features',
   外观: 'appearance',
