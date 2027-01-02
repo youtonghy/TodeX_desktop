@@ -427,7 +427,7 @@ export function buildChatComposerProps(
   const openAttachmentSource = (item: ComposerAttachmentDraft) => {
     setPreviewAttachment(null);
     if (item.path) {
-      session.openPanel('Files', { filePath: item.path });
+      session.openPanel('FilePreview', { filePath: item.path });
       return;
     }
     if (item.messageId) {

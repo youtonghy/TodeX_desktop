@@ -68,7 +68,7 @@ export type TodeXDesktopApi = {
     onUpdated: (listener: (dark: boolean) => void) => () => void;
   };
   preview: {
-    open: (key: string, target: { url: string } | { html: string }) => Promise<void>;
+    open: (key: string, target: { url: string } | { html: string } | { svgDataUrl: string }) => Promise<void>;
     /** Where the preview's loopback requests are forwarded; null loads them on this machine. */
     setBackend: (backend: PreviewBackend | null) => Promise<void>;
     reload: (key: string) => Promise<void>;

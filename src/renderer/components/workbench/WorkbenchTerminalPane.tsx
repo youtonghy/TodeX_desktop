@@ -318,7 +318,7 @@ export function TerminalPane({ session, terminalId, isActive, shown, workspaceTa
     onProgress: ({ state, value }) => patchTerminalActivity(terminalId, { progress: state === 0 ? null : { state, value } }),
     onOpenFile: workspace ? (path) => {
       const resolved = resolveTerminalPath(path, liveCwdRef.current || terminal?.cwd || workspace.path, workspace.path);
-      if (resolved) session.openPanel('Files', { filePath: resolved });
+      if (resolved) session.openPanel('FilePreview', { filePath: resolved });
       else toast.info(t('xterm.fileOutsideWorkspace'));
     } : undefined,
   };

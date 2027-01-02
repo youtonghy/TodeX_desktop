@@ -162,7 +162,7 @@ const api = {
   },
   /** Workbench browser tabs, rendered as native views by the main process. */
   preview: {
-    open: (key: string, target: { url: string } | { html: string }) => invoke('preview:open', key, target) as Promise<void>,
+    open: (key: string, target: { url: string } | { html: string } | { svgDataUrl: string }) => invoke('preview:open', key, target) as Promise<void>,
     setBackend: (backend: PreviewBackend | null) => invoke('preview:setBackend', backend) as Promise<void>,
     reload: (key: string) => invoke('preview:reload', key) as Promise<void>,
     goBack: (key: string) => invoke('preview:goBack', key) as Promise<void>,

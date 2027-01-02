@@ -2533,18 +2533,50 @@ test('turn navigator reaches turns that are not loaded', async ({ page, openDemo
   await expect(navigator).toHaveScreenshot('turn-outline-revealed-light.png');
 });
 
-// `links=file`: agy links files with `file:///` URLs; a click previews the
-// file in the side panel, also one outside the workspace.
-test('agent file:// links open in the Files panel', async ({ page, openDemo }) => {
+// `links=file`: agy links files with `file:///` URLs; each click opens a
+// dedicated File preview tab in the side panel, also for files outside the workspace.
+test('agent file:// links open in dedicated File preview tabs', async ({ page, openDemo }) => {
   await openDemo('light', 'links=file');
   await page.getByText('梳理结账校验入口').first().click();
   await page.getByRole('link', { name: '结账 接口.md' }).click();
   await expect(page.getByText('// 结账 接口.md')).toBeVisible();
   await page.getByRole('link', { name: 'schema.ts' }).click();
   await expect(page.getByText('// schema.ts')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^文件预览 .*结账 接口\.md$/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^文件预览 .*schema\.ts$/ })).toBeVisible();
   await page.mouse.move(0, 0);
   await settle(page);
   await expect(page).toHaveScreenshot('file-link-preview-light.png', { mask: volatile(page) });
+});
+
+// The Files tab shows only the directory tree without an inline preview split.
+test('files tab shows directory only', async ({ page, openDemo }) => {
+  await openDemo('light');
+  await page.getByRole('button', { name: '打开右侧面板' }).click();
+  await page.getByRole('button', { name: '新建工作台标签' }).click();
+  await page.getByRole('menuitem', { name: '文件' }).click();
+  await expect(page.getByRole('row', { name: 'README.md' })).toBeVisible();
+  await expect(page.getByText('选择文件预览')).toHaveCount(0);
+  await page.mouse.move(0, 0);
+  await settle(page);
+  await expect(page).toHaveScreenshot('workbench-files-directory-light.png', { mask: volatile(page) });
+});
+
+// Clicking an unsupported format (.pdf) in the Files directory opens a
+// dedicated File preview tab showing the incompatible-format notice safely.
+test('unsupported file format opens incompatible preview tab', async ({ page, openDemo }) => {
+  await openDemo('light');
+  await page.getByRole('button', { name: '打开右侧面板' }).click();
+  await page.getByRole('button', { name: '新建工作台标签' }).click();
+  await page.getByRole('menuitem', { name: '文件' }).click();
+  await page.getByRole('row', { name: 'public' }).click();
+  await expect(page.getByRole('row', { name: 'terms.pdf' })).toBeVisible();
+  await page.getByRole('row', { name: 'terms.pdf' }).click();
+  await expect(page.getByText('格式不兼容，无法预览')).toBeVisible();
+  await expect(page.getByText('当前格式（.pdf）不在支持预览的安全白名单内。')).toBeVisible();
+  await page.mouse.move(0, 0);
+  await settle(page);
+  await expect(page).toHaveScreenshot('file-preview-incompatible-light.png', { mask: volatile(page) });
 });
 
 // Right-clicking a file link in chat opens the same local shell menu as the

@@ -38,7 +38,10 @@ import type { SubagentRun } from '@todex/protocol/v2';
 import { type AgentCallSession, isActiveAgentCallStatus } from '@todex/protocol/agentCalling';
 import { TerminalPane } from '../components/workbench/WorkbenchTerminalPane';
 import { FilesPane } from '../components/workbench/WorkbenchFilesPane';
+import { FilePreviewPane } from '../components/workbench/WorkbenchFilePreviewPane';
 import { GitDiffPane } from '../components/workbench/WorkbenchGitDiffPane';
+import { fileIcon } from '../components/workbench/fileIcons';
+import { classifyFilePreview, fileNameOf } from '../lib/filePreviewPolicy';
 
 type Props = {
   scopeKey?: string;
@@ -70,12 +73,13 @@ type StoredWorkbenchState = {
 };
 
 /** Types written to the tab store; 'ssh-exec', 'subagents', 'agent-calls', 'agent-browser' and 'agent-computer' tabs are session-only. */
-const WORKBENCH_TYPES = new Set<WorkbenchTab>(['terminal', ...(slots.BrowserPane ? ['browser' as const] : []), 'files', 'git-diff', 'chat']);
+const WORKBENCH_TYPES = new Set<WorkbenchTab>(['terminal', ...(slots.BrowserPane ? ['browser' as const] : []), 'files', 'file-preview', 'git-diff', 'chat']);
 
 const WORKBENCH_LABEL_KEYS: Record<WorkbenchTab, MessageKey> = {
   terminal: 'workbench.tabTerminal',
   browser: 'workbench.tabBrowser',
   files: 'workbench.tabFiles',
+  'file-preview': 'workbench.tabFilePreview',
   'git-diff': 'workbench.tabGitDiff',
   chat: 'workbench.tabChat',
   'ssh-exec': 'workbench.tabSshExec',
@@ -90,7 +94,8 @@ const workbenchLabel = (tab: WorkbenchTab) => t(WORKBENCH_LABEL_KEYS[tab]);
 const WORKBENCH_ICONS = {
   terminal: IconTerminalBoxLine,
   browser: IconGlobalLine,
-  files: IconFileTextLine,
+  files: IconFolder3Line,
+  'file-preview': IconFileTextLine,
   'git-diff': IconGitBranchLine,
   chat: IconChat3Line,
   'ssh-exec': IconTerminalWindowLine,
@@ -119,6 +124,7 @@ function parseStoredWorkbenchState(value: unknown, sessionItems: WorkbenchItem[]
       const entry = item as Partial<WorkbenchItem>;
       if (typeof entry.id !== 'string' || seen.has(entry.id)) return false;
       if (typeof entry.title !== 'string' || !WORKBENCH_TYPES.has(entry.type as WorkbenchTab)) return false;
+      if (entry.type === 'file-preview' && !entry.target?.filePath) return false;
       seen.add(entry.id);
       return true;
     })
@@ -132,7 +138,9 @@ function parseStoredWorkbenchState(value: unknown, sessionItems: WorkbenchItem[]
 
 function normalizeWorkbenchItem(item: WorkbenchItem): WorkbenchItem {
   const host = item.type === 'terminal' && typeof item.ssh?.host === 'string' ? item.ssh.host.trim() : '';
-  const remote = item.type === 'files' ? normalizeRemoteFilesBinding(item.remote) : undefined;
+  const remote = item.type === 'files' || item.type === 'file-preview' || item.type === 'browser'
+    ? normalizeRemoteFilesBinding(item.remote)
+    : undefined;
   const chatId = item.type === 'chat' && typeof item.chat?.conversationId === 'string' ? item.chat.conversationId : '';
   return {
     id: item.id,
@@ -183,6 +191,9 @@ export function WorkbenchPanel({ session, tab, target, onTabChange, scopeKey = s
   const [items, setItems] = useState<WorkbenchItem[]>([]);
   const [activeId, setActiveId] = useState('');
   const [restored, setRestored] = useState(false);
+  const [previewRefreshById, setPreviewRefreshById] = useState<Record<string, number>>({});
+  const dirtyPreviewIdsRef = useRef<Set<string>>(new Set());
+  const tabSeqRef = useRef(0);
   const vertical = useWorkbenchTabAxis() === 'vertical';
   const sshBackendId = sshBackendProp || session.activeBackendConnectionId;
   const sshSettings = session.settingsForBackend(sshBackendId);
@@ -237,29 +248,75 @@ export function WorkbenchPanel({ session, tab, target, onTabChange, scopeKey = s
 
   useEffect(() => {
     if (!restored) return;
+    if (target?.filePath || target?.url) return;
     if (items.some(item => item.id === activeId && item.type === tab)) return;
     const next = items.find((item) => item.type === tab);
     if (next && next.id !== activeId) {
       setActiveId(next.id);
     }
-  }, [activeId, items, restored, tab]);
+  }, [activeId, items, restored, tab, target?.filePath, target?.url]);
 
-  useEffect(() => {
-    if (!restored || !target || !(tab === 'files' && target.filePath
-      || tab === 'browser' && (target.url || target.filePath))) return;
-    if (openedTargetRef.current?.target === target && openedTargetRef.current.tab === tab) return;
-    openedTargetRef.current = { target, tab };
-    const existing = items.find(item => item.id === activeId && item.type === tab) ?? items.find(item => item.type === tab);
+  const openFileInWorkbench = useCallback((filePath: string, remote?: RemoteFilesBinding) => {
+    const route = classifyFilePreview(filePath, { browserPreviewSupported: Boolean(BrowserPane) });
+    const targetType: WorkbenchTab = route.kind === 'browser' ? 'browser' : 'file-preview';
+    const remoteId = remote?.connectionId ?? '';
+    const existing = itemsRef.current.find((item) => (
+      item.type === targetType
+      && item.target?.filePath === filePath
+      && (item.remote?.connectionId ?? '') === remoteId
+    ));
     if (existing) {
+      activeIdRef.current = existing.id;
       setActiveId(existing.id);
+      setPreviewRefreshById((current) => ({ ...current, [existing.id]: (current[existing.id] ?? 0) + 1 }));
+      onTabChange(existing.type);
       return;
     }
-    const item = { id: `${tab}-${Date.now()}`, type: tab, title: `${workbenchLabel(tab)} 1` };
-    setItems(current => [...current, item]);
+    const seq = ++tabSeqRef.current;
+    const item: WorkbenchItem = {
+      id: `${targetType}-${Date.now()}-${seq}`,
+      type: targetType,
+      title: fileNameOf(filePath) || workbenchLabel(targetType),
+      target: { filePath },
+      ...(remote ? { remote } : {}),
+    };
+    itemsRef.current = [...itemsRef.current, item];
+    setItems((current) => [...current, item]);
+    activeIdRef.current = item.id;
     setActiveId(item.id);
+    onTabChange(item.type);
+  }, [BrowserPane, onTabChange]);
+
+  useEffect(() => {
+    if (!restored || !target) return;
+    if ((tab === 'file-preview' || tab === 'files' || tab === 'browser') && target.filePath) {
+      if (openedTargetRef.current?.target === target && openedTargetRef.current.tab === tab) return;
+      openedTargetRef.current = { target, tab };
+      openFileInWorkbench(target.filePath);
+      onTargetConsumed?.();
+      return;
+    }
+    if (tab === 'browser' && target.url) {
+      if (openedTargetRef.current?.target === target && openedTargetRef.current.tab === tab) return;
+      openedTargetRef.current = { target, tab };
+      const existing = itemsRef.current.find(item => item.id === activeIdRef.current && item.type === 'browser' && !item.target?.filePath)
+        ?? itemsRef.current.find(item => item.type === 'browser' && !item.target?.filePath);
+      if (existing) {
+        activeIdRef.current = existing.id;
+        setActiveId(existing.id);
+        return;
+      }
+      const seq = ++tabSeqRef.current;
+      const count = itemsRef.current.filter(item => item.type === 'browser').length + 1;
+      const item: WorkbenchItem = { id: `browser-${Date.now()}-${seq}`, type: 'browser', title: `${workbenchLabel('browser')} ${count}` };
+      itemsRef.current = [...itemsRef.current, item];
+      setItems(current => [...current, item]);
+      activeIdRef.current = item.id;
+      setActiveId(item.id);
+    }
     // Consume an explicit open request, including repeated clicks on one path.
     // Tab-list changes alone must not steal focus from a manually selected tab.
-  }, [restored, tab, target]);
+  }, [onTargetConsumed, openFileInWorkbench, restored, tab, target]);
 
   const updateTabTarget = useCallback((id: string, nextTarget: OpenPanelOptions) => {
     setItems(current => current.some(item => item.id === id && item.target !== nextTarget)
@@ -326,11 +383,15 @@ export function WorkbenchPanel({ session, tab, target, onTabChange, scopeKey = s
   const closeTab = useCallback((id: string, confirmed = false) => {
     const item = items.find((entry) => entry.id === id);
     if (item && isSystemWorkbenchTab(item.type)) return;
+    if (!confirmed && item?.type === 'file-preview' && dirtyPreviewIdsRef.current.has(id)) {
+      if (!window.confirm(t('filePreview.discardChanges'))) return;
+    }
     // Shell integration knows when a command is still running: ask first.
     if (!confirmed && item?.type === 'terminal' && terminalActivity(terminalIdForConversation(scopeKey, id)).commandRunning) {
       setConfirmCloseId(id);
       return;
     }
+    dirtyPreviewIdsRef.current.delete(id);
     if (item?.type === 'terminal') {
       forgetTerminalActivity(terminalIdForConversation(scopeKey, id));
       terminalViews.close(session.terminalStreams.get(terminalIdForConversation(scopeKey, id)));
@@ -341,11 +402,14 @@ export function WorkbenchPanel({ session, tab, target, onTabChange, scopeKey = s
     }
     if (item?.remote) {
       const { connectionId, label } = item.remote;
-      void backendApi(sshSettings).closeRemoteConnection(connectionId).catch((reason) => {
-        // Already dropped by the backend (idle timeout or restart) is fine.
-        if (isNotFoundError(reason)) return;
-        toast.danger(t('ssh.remote.closeFailed', { label, error: reason instanceof Error ? reason.message : String(reason) }));
-      });
+      const stillReferenced = itemsRef.current.some((entry) => entry.id !== id && entry.remote?.connectionId === connectionId);
+      if (!stillReferenced) {
+        void backendApi(sshSettings).closeRemoteConnection(connectionId).catch((reason) => {
+          // Already dropped by the backend (idle timeout or restart) is fine.
+          if (isNotFoundError(reason)) return;
+          toast.danger(t('ssh.remote.closeFailed', { label, error: reason instanceof Error ? reason.message : String(reason) }));
+        });
+      }
     }
     removeTab(id);
   }, [items, removeTab, scopeKey, session, sshSettings, t]);
@@ -390,7 +454,12 @@ export function WorkbenchPanel({ session, tab, target, onTabChange, scopeKey = s
   }, [onTabChange]);
 
   const updateRemoteBinding = useCallback((id: string, remote: RemoteFilesBinding) => {
-    setItems(current => current.map(item => item.id === id ? { ...item, remote, title: remote.label } : item));
+    const previousId = itemsRef.current.find((item) => item.id === id)?.remote?.connectionId;
+    setItems(current => current.map((item) => {
+      if (item.id === id) return { ...item, remote, title: remote.label };
+      if (previousId && item.remote?.connectionId === previousId) return { ...item, remote };
+      return item;
+    }));
   }, []);
 
   useEffect(() => { onItemsChange?.(items); }, [items, onItemsChange]);
@@ -502,7 +571,11 @@ export function WorkbenchPanel({ session, tab, target, onTabChange, scopeKey = s
 
   const tabStrip = items.map((item, index) => {
     const tabShortcut = workbenchTabShortcut(index);
-    const Icon = item.ssh || item.remote ? REMOTE_ICONS[item.type === 'terminal' ? 'terminal' : 'files'] : WORKBENCH_ICONS[item.type];
+    const Icon = item.type === 'file-preview'
+      ? (item.target?.filePath ? fileIcon(fileNameOf(item.target.filePath)) : WORKBENCH_ICONS['file-preview'])
+      : item.ssh || (item.remote && item.type === 'files')
+        ? REMOTE_ICONS[item.type === 'terminal' ? 'terminal' : 'files']
+        : WORKBENCH_ICONS[item.type];
     const workspacePath = session.activeWorkspace?.path;
     const location = isSystemWorkbenchTab(item.type)
       ? ''
@@ -514,13 +587,15 @@ export function WorkbenchPanel({ session, tab, target, onTabChange, scopeKey = s
       ? session.conversations.find(conversation => conversation.id === item.chat?.conversationId)?.title?.trim() || t('chat.newConversation')
       : item.ssh
       ? `ssh ${item.ssh.host}`
-      : item.remote
-        ? `${item.remote.label}${item.target?.filePath ? ` ${item.target.filePath}` : ''}`
-        : item.type === 'terminal'
-          ? session.terminalById[terminalIdForConversation(scopeKey, item.id)]?.cwd || workspacePath
-          : item.type === 'browser'
-            ? item.target?.url || item.target?.filePath || ''
-            : item.target?.filePath || workspacePath;
+      : item.type === 'file-preview'
+        ? (item.remote ? `${item.remote.label} ${item.target?.filePath ?? ''}`.trim() : item.target?.filePath || '')
+        : item.remote
+          ? `${item.remote.label}${item.target?.filePath ? ` ${item.target.filePath}` : ''}`
+          : item.type === 'terminal'
+            ? session.terminalById[terminalIdForConversation(scopeKey, item.id)]?.cwd || workspacePath
+            : item.type === 'browser'
+              ? item.target?.url || item.target?.filePath || ''
+              : workspacePath;
     const title = isSystemWorkbenchTab(item.type) ? workbenchLabel(item.type) : location ? `${workbenchLabel(item.type)} ${location}` : item.title;
     const isActive = item.id === activeId;
     const closable = !isSystemWorkbenchTab(item.type);
@@ -635,8 +710,42 @@ export function WorkbenchPanel({ session, tab, target, onTabChange, scopeKey = s
                 autoConnect={!item.ssh || freshSshTabsRef.current.has(item.id)}
               />
             ) : null}
-            {item.type === 'browser' && BrowserPane ? <BrowserPane itemId={item.id} isActive={item.id === active?.id} workspacePath={session.activeWorkspace?.path} session={session} target={item.type === tab && item.id === active?.id && (target?.filePath || target?.url) ? target : item.target} onTargetChange={next => updateTabTarget(item.id, next)} /> : null}
-            {item.type === 'files' ? <FilesPane session={session} remote={item.remote} remoteBackendId={sshBackendId} onRemoteRebind={next => updateRemoteBinding(item.id, next)} target={item.type === tab && item.id === active?.id && (target?.filePath || target?.url) ? target : item.target} onTargetChange={next => updateTabTarget(item.id, next)} /> : null}
+            {item.type === 'browser' && BrowserPane ? (
+              <BrowserPane
+                itemId={item.id}
+                isActive={item.id === active?.id}
+                workspacePath={session.activeWorkspace?.path}
+                session={session}
+                remote={item.remote}
+                remoteBackendId={sshBackendId}
+                refreshToken={previewRefreshById[item.id] ?? 0}
+                target={item.type === tab && item.id === active?.id && target?.url && !item.target?.filePath ? target : item.target}
+                onTargetChange={next => updateTabTarget(item.id, next)}
+              />
+            ) : null}
+            {item.type === 'files' ? (
+              <FilesPane
+                session={session}
+                remote={item.remote}
+                remoteBackendId={sshBackendId}
+                onRemoteRebind={next => updateRemoteBinding(item.id, next)}
+                onOpenFile={(path, boundRemote) => openFileInWorkbench(path, boundRemote)}
+              />
+            ) : null}
+            {item.type === 'file-preview' ? (
+              <FilePreviewPane
+                session={session}
+                filePath={item.target?.filePath ?? ''}
+                refreshToken={previewRefreshById[item.id] ?? 0}
+                remote={item.remote}
+                remoteBackendId={sshBackendId}
+                onOpenFileLink={(path) => openFileInWorkbench(path)}
+                onDirtyChange={(dirty) => {
+                  if (dirty) dirtyPreviewIdsRef.current.add(item.id);
+                  else dirtyPreviewIdsRef.current.delete(item.id);
+                }}
+              />
+            ) : null}
             {item.type === 'git-diff' ? <GitDiffPane session={session} /> : null}
             {item.type === 'chat' ? (
               <SideChatPane

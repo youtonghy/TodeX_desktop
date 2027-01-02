@@ -6,6 +6,7 @@ import type { ComponentType, ReactNode } from 'react';
 import type { BackendConnectionProfile } from '@todex/protocol/todex';
 import type { TodeXSession } from '../session/useTodeXSession';
 import type { HistoryCacheStore } from '../session/historyCache';
+import type { RemoteFilesBinding } from '../session/fileSources';
 
 export type ThemeSource = 'system' | 'light' | 'dark';
 /** `hidden-inset`: macOS traffic lights over the page; `custom`: the app
@@ -25,7 +26,7 @@ export type PreviewPicked = { key: string; tag: string; id: string; text: string
 
 /** Native page views for the Workbench browser tab (desktop). */
 export type PlatformPreview = {
-  open: (key: string, target: { url: string } | { html: string }) => Promise<void>;
+  open: (key: string, target: { url: string } | { html: string } | { svgDataUrl: string }) => Promise<void>;
   /** Where loopback requests are forwarded; null loads them on this machine. */
   setBackend: (backend: PreviewBackend | null) => Promise<void>;
   reload: (key: string) => Promise<void>;
@@ -133,6 +134,9 @@ export type BrowserPaneProps = {
   isActive: boolean;
   workspacePath?: string;
   session: TodeXSession;
+  remote?: RemoteFilesBinding;
+  remoteBackendId?: string;
+  refreshToken?: number;
   target?: { url?: string; filePath?: string };
   onTargetChange?: (target: { url?: string; filePath?: string }) => void;
 };

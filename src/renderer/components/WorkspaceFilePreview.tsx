@@ -1,148 +1,28 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { IconFileReduceLine } from '@/components/foundations/icons/icons';
 import { Button } from '@/components/base/buttons/button';
 import { Textarea } from '@/components/base/textarea/textarea';
 import { CodeBlock } from '@/components/ui/code-block';
-import { Markdown } from '@/components/ui/markdown';
+import { EmptyState } from '@/components/ui/empty-state';
+import { externalHref, Markdown, type MarkdownComponents } from '@/components/ui/markdown';
 import { ConfirmDialog, Modal } from '@/components/ui/modal';
 import { SpinnerIcon } from '@/components/ui/spinner';
 import { toast } from '@/components/ui/toast-store';
 import { baseMarkdownComponents } from './markdownComponents';
 import { lineRangeForOffsets, selectionInside, selectionStartOffset, type TextLineRange } from '../lib/selection';
+import {
+  type IncompatiblePreviewReason,
+  type PreviewFileLike,
+  fileFormatLabel,
+  fileNameOf,
+  validatePreviewFile,
+} from '../lib/filePreviewPolicy';
 import { buildConflictMergeDocument, conflictMarkersRemain, WORKSPACE_FILE_MAX_TEXT_BYTES } from '../session/helpers';
+import { workspaceLinkTarget } from '../session/workspace/workspaceHelpers';
 import { utf8ByteLength } from '@todex/protocol/todex';
 import { useT } from '../i18n';
 
-function fileExtension(path: string): string {
-  return path.split(/[\\/]/).pop()?.split('.').pop()?.toLowerCase() || '';
-}
-
-function codeLanguage(path: string): string {
-  const name = path.split(/[\\/]/).pop()?.toLowerCase() || '';
-  const filenames: Record<string, string> = {
-    'cmakelists.txt': 'cmake',
-    'cargo.lock': 'toml',
-    'podfile.lock': 'yaml',
-    'dockerfile': 'dockerfile',
-    'makefile': 'makefile',
-    'gemfile': 'ruby',
-    'rakefile': 'ruby',
-    'podfile': 'ruby',
-    'brewfile': 'ruby',
-    'vagrantfile': 'ruby',
-    'jenkinsfile': 'groovy',
-    '.editorconfig': 'ini',
-    '.gitignore': 'gitignore',
-    '.dockerignore': 'gitignore',
-    '.npmignore': 'gitignore',
-    '.env': 'dotenv',
-  };
-  const languages: Record<string, string> = {
-    astro: 'astro',
-    bash: 'shellscript',
-    bat: 'bat',
-    c: 'c',
-    cc: 'cpp',
-    cfg: 'ini',
-    cjs: 'javascript',
-    clj: 'clojure',
-    cmake: 'cmake',
-    cpp: 'cpp',
-    cs: 'csharp',
-    css: 'css',
-    csv: 'csv',
-    cts: 'typescript',
-    cxx: 'cpp',
-    dart: 'dart',
-    diff: 'diff',
-    dockerfile: 'dockerfile',
-    editorconfig: 'ini',
-    elm: 'elm',
-    env: 'dotenv',
-    erl: 'erlang',
-    ex: 'elixir',
-    exs: 'elixir',
-    fs: 'fsharp',
-    fsx: 'fsharp',
-    go: 'go',
-    gradle: 'groovy',
-    graphql: 'graphql',
-    gql: 'graphql',
-    groovy: 'groovy',
-    h: 'c',
-    hcl: 'hcl',
-    hpp: 'cpp',
-    hs: 'haskell',
-    htm: 'html',
-    html: 'html',
-    http: 'http',
-    ini: 'ini',
-    ipynb: 'json',
-    java: 'java',
-    jl: 'julia',
-    js: 'javascript',
-    json: 'json',
-    json5: 'json5',
-    jsonc: 'jsonc',
-    jsx: 'jsx',
-    kt: 'kotlin',
-    kts: 'kotlin',
-    less: 'less',
-    lua: 'lua',
-    m: 'objective-c',
-    makefile: 'makefile',
-    md: 'markdown',
-    mdx: 'mdx',
-    mjs: 'javascript',
-    mm: 'objective-cpp',
-    mts: 'typescript',
-    nim: 'nim',
-    patch: 'diff',
-    php: 'php',
-    pl: 'perl',
-    plist: 'xml',
-    pm: 'perl',
-    prisma: 'prisma',
-    proto: 'proto',
-    ps1: 'powershell',
-    py: 'python',
-    r: 'r',
-    rb: 'ruby',
-    rs: 'rust',
-    sass: 'sass',
-    scala: 'scala',
-    scss: 'scss',
-    sh: 'shellscript',
-    sol: 'solidity',
-    sql: 'sql',
-    svelte: 'svelte',
-    swift: 'swift',
-    tex: 'latex',
-    tf: 'hcl',
-    toml: 'toml',
-    ts: 'typescript',
-    tsv: 'csv',
-    tsx: 'tsx',
-    typ: 'typst',
-    vb: 'vb',
-    vue: 'vue',
-    wat: 'wat',
-    xml: 'xml',
-    yaml: 'yaml',
-    yml: 'yaml',
-    zig: 'zig',
-    zsh: 'shellscript',
-  };
-  if (filenames[name]) return filenames[name];
-  if (name.startsWith('dockerfile')) return 'dockerfile';
-  if (name.startsWith('.env.')) return 'dotenv';
-  return languages[fileExtension(path)] || 'plaintext';
-}
-
-function isMarkdownFile(path: string): boolean {
-  return ['md', 'markdown', 'mdx', 'mdown', 'mkd'].includes(fileExtension(path));
-}
-
-export type PreviewFile = { name?: string; path: string; text?: string | null; mimeType: string; dataUrl?: string; sizeBytes?: number };
+export type PreviewFile = PreviewFileLike;
 
 export type ReferenceSelection = { text: string; lineStart?: number; lineEnd?: number };
 
@@ -152,8 +32,52 @@ export type WorkspaceFileSaveOutcome = 'saved' | 'conflict' | 'failed';
 
 type QuoteTarget = { text: string; left: number; top: number; range?: TextLineRange };
 
-export function WorkspaceFilePreview({ file, onAddReference, onSaveFile, onReloadFile, onDirtyChange }: {
+/** Safe incompatible-format view shown whenever a file falls outside the preview allowlist. */
+export function IncompatibleFilePreview({
+  path,
+  reason = 'incompatible-format',
+  formatLabel,
+}: {
+  path: string;
+  reason?: IncompatiblePreviewReason;
+  formatLabel?: string;
+}) {
+  const t = useT();
+  const format = formatLabel || fileFormatLabel(path);
+  const title = reason === 'browser-required'
+    ? t('filePreview.browserRequiredTitle')
+    : t('filePreview.incompatibleTitle');
+  const description = reason === 'browser-required'
+    ? t('filePreview.browserRequiredBody', { format })
+    : t('filePreview.incompatibleBody', { format });
+  return (
+    <EmptyState
+      size="sm"
+      icon={IconFileReduceLine}
+      title={title}
+      description={(
+        <span className="flex flex-col gap-1">
+          <span>{description}</span>
+          <span className="text-caption-1-regular text-text-tertiary">{t('filePreview.securityHint')}</span>
+        </span>
+      )}
+      className="py-12"
+    />
+  );
+}
+
+export function WorkspaceFilePreview({
+  file,
+  workspacePath,
+  onOpenFileLink,
+  onAddReference,
+  onSaveFile,
+  onReloadFile,
+  onDirtyChange,
+}: {
   file: PreviewFile | null;
+  workspacePath?: string;
+  onOpenFileLink?: (filePath: string) => void;
   onAddReference?: (selection: ReferenceSelection) => void;
   onSaveFile?: (path: string, text: string, expectedText: string) => Promise<WorkspaceFileSaveOutcome>;
   onReloadFile?: (path: string) => Promise<PreviewFile | null>;
@@ -163,7 +87,10 @@ export function WorkspaceFilePreview({ file, onAddReference, onSaveFile, onReloa
   const containerRef = useRef<HTMLDivElement>(null);
   const [quote, setQuote] = useState<QuoteTarget | null>(null);
 
-  const editable = Boolean(onSaveFile && file && typeof file.text === 'string');
+  const validated = useMemo(() => (file ? validatePreviewFile(file) : null), [file]);
+  const isTextPreview = Boolean(validated && validated.ok && validated.kind !== 'image');
+  const editable = Boolean(onSaveFile && file && isTextPreview && typeof file.text === 'string');
+
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [baseline, setBaseline] = useState('');
@@ -195,7 +122,7 @@ export function WorkspaceFilePreview({ file, onAddReference, onSaveFile, onReloa
   }, [dirty, onDirtyChange]);
 
   const beginEdit = () => {
-    if (!file || typeof file.text !== 'string') return;
+    if (!file || !isTextPreview || typeof file.text !== 'string') return;
     setDraft(file.text);
     setBaseline(file.text);
     setMergePending(false);
@@ -261,7 +188,7 @@ export function WorkspaceFilePreview({ file, onAddReference, onSaveFile, onReloa
     setEditing(true);
   };
 
-  const quotable = Boolean(!editing && onAddReference && file && typeof file.text === 'string' && file.text);
+  const quotable = Boolean(!editing && onAddReference && isTextPreview && file && typeof file.text === 'string' && file.text);
 
   useEffect(() => {
     if (!quotable) { setQuote(null); return; }
@@ -297,11 +224,37 @@ export function WorkspaceFilePreview({ file, onAddReference, onSaveFile, onReloa
     setQuote(null);
   };
 
-  const imageTypes: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
-    gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', avif: 'image/avif', bmp: 'image/bmp' };
+  // Hardened link handling for Markdown previews: only safe http(s)/mailto
+  // links open externally; safe workspace file links delegate to the preview
+  // opener; everything else (javascript:, data:, vbscript:, relative navigation) is blocked.
+  const previewMarkdownComponents = useMemo<MarkdownComponents>(() => ({
+    ...baseMarkdownComponents,
+    a: ({ href, children, node: _node, ref: _ref, ...props }) => {
+      const target = onOpenFileLink ? workspaceLinkTarget(href, workspacePath) : null;
+      const fileTarget = target && target.kind !== 'browser-url' ? target.filePath : null;
+      const external = !fileTarget && externalHref(href);
+      return (
+        <a
+          {...props}
+          href={external ? href : '#'}
+          {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+          onClick={(event) => {
+            if (fileTarget && onOpenFileLink) {
+              event.preventDefault();
+              onOpenFileLink(fileTarget);
+              return;
+            }
+            if (!external) event.preventDefault();
+          }}
+        >
+          {children}
+        </a>
+      );
+    },
+  }), [onOpenFileLink, workspacePath]);
 
   let content: React.ReactNode;
-  if (!file) {
+  if (!file || !validated) {
     content = <p className="text-caption-1-regular text-text-tertiary">{t('filePreview.hint')}</p>;
   } else if (editing) {
     content = (
@@ -314,22 +267,26 @@ export function WorkspaceFilePreview({ file, onAddReference, onSaveFile, onReloa
         inputClassName="font-mono text-caption-1-regular"
       />
     );
-  } else {
-    // Older backends report images as application/octet-stream with text: null.
-    const imageMime = file.mimeType.startsWith('image/') ? file.mimeType : imageTypes[fileExtension(file.path)];
-    if (imageMime) {
-      content = file.dataUrl?.startsWith(`data:${imageMime};base64,`)
-        ? <img src={file.dataUrl} alt={file.name || file.path.split('/').pop() || t('filePreview.imageAlt')} className="block h-auto max-w-full rounded-lg object-contain" />
-        : <p className="text-caption-1-regular text-text-tertiary">{t('filePreview.noImageData')}</p>;
-    } else if (typeof file.text !== 'string') {
-      content = <p className="text-caption-1-regular text-text-tertiary">{t('filePreview.unsupported')}</p>;
-    } else if (!file.text) {
-      content = <p className="text-caption-1-regular text-text-tertiary">{file.sizeBytes ? t('filePreview.noText') : t('filePreview.empty')}</p>;
-    } else if (isMarkdownFile(file.path)) {
-      content = <Markdown components={baseMarkdownComponents}>{file.text}</Markdown>;
+  } else if (!validated.ok) {
+    if (validated.reason === 'no-image-data') {
+      content = <p className="text-caption-1-regular text-text-tertiary">{t('filePreview.noImageData')}</p>;
     } else {
-      content = <CodeBlock code={file.text} language={codeLanguage(file.path)} className="my-0 min-w-0" />;
+      content = <IncompatibleFilePreview path={file.path} reason={validated.reason} formatLabel={validated.formatLabel} />;
     }
+  } else if (validated.kind === 'image') {
+    content = (
+      <img
+        src={validated.dataUrl}
+        alt={file.name || fileNameOf(file.path) || t('filePreview.imageAlt')}
+        className="block h-auto max-w-full rounded-lg object-contain"
+      />
+    );
+  } else if (validated.empty) {
+    content = <p className="text-caption-1-regular text-text-tertiary">{file.sizeBytes ? t('filePreview.noText') : t('filePreview.empty')}</p>;
+  } else if (validated.kind === 'markdown') {
+    content = <Markdown components={previewMarkdownComponents}>{validated.text}</Markdown>;
+  } else {
+    content = <CodeBlock code={validated.text} language={validated.language} className="my-0 min-w-0" />;
   }
 
   return (

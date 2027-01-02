@@ -399,8 +399,10 @@ export function useChatPanelState(props: Props) {
             event.preventDefault();
             if (target.kind === 'browser-url') {
               session.openPanel('Browser', { url: target.url });
+            } else if (target.kind === 'browser-file') {
+              session.openPanel('Browser', { filePath: target.filePath });
             } else {
-              session.openPanel('Files', { filePath: target.filePath });
+              session.openPanel('FilePreview', { filePath: target.filePath });
             }
           }}
           onContextMenu={hostPath ? (event) => {

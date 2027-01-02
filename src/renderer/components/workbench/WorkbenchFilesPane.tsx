@@ -1,18 +1,15 @@
-import { IconArrowLeftDoubleLine, IconArrowRightDoubleLine, IconBracesLine, IconDeleteBinLine, IconDownload2Line, IconEdit2Line, IconFileCodeLine, IconFileLine, IconFilePdf2Line, IconFileSettingsLine, IconFileTextLine, IconFileZipLine, IconFolder3Line, IconFolderAddLine, IconFolderOpenLine, IconImageLine, IconLink, IconLinksLine, IconLockLine, IconMarkdownLine, IconRefreshLine, IconTerminalBoxLine, IconUpload2Line } from '@/components/foundations/icons/icons';
+import { IconDeleteBinLine, IconDownload2Line, IconEdit2Line, IconEyeLine, IconFolder3Line, IconFolderAddLine, IconFolderOpenLine, IconLink, IconLinksLine, IconRefreshLine, IconUpload2Line } from '@/components/foundations/icons/icons';
 import { type FileSource, type FileSourceEntry, remoteFilesBinding, type RemoteFilesBinding, remoteFileSource, sortFileEntries, workspaceFileSource } from '../../session/fileSources';
 import type { TodeXSession } from '../../session/useTodeXSession';
-import type { OpenPanelOptions } from '../../lib/panels';
 import { useT } from '../../i18n';
 import { type MouseEvent as ReactMouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { attachmentId, backendApi, referenceToken, uniqueReferenceName } from '../../session/helpers';
+import { backendApi } from '../../session/helpers';
 import { platform } from '../../platform';
 import { systemShellPathResolver } from '../../session/hostPaths';
 import { isLocalBackendUrl } from '@todex/protocol/mobileParity';
 import { mapBackendPathToHost } from '@todex/protocol/pathMapping';
 import { useRemoteConnector } from '../ssh/useRemoteConnector';
 import type { Key, Selection } from 'react-aria-components';
-import { type PreviewFile, type ReferenceSelection, WorkspaceFilePreview, type WorkspaceFileSaveOutcome } from '../WorkspaceFilePreview';
-import { type PanelImperativeHandle, Resizable } from '@/components/ui/resizable';
 import { useNoticeToast } from '../useNoticeToast';
 import { isConflictError } from '@todex/protocol/connectionError';
 import { toast } from '@/components/ui/toast-store';
@@ -26,26 +23,7 @@ import { FileSystemContextMenu, type FileSystemContextMenuTarget } from './FileS
 import { ConfirmDialog, Modal } from '@/components/ui/modal';
 import { Button } from '@/components/base/buttons/button';
 import type { IconComponent } from '../../screens/WorkbenchPanel';
-
-const FILE_ICONS: Array<[RegExp, IconComponent]> = [
-  [/\.(tsx?|jsx?|mjs|cjs|rs|go|py|rb|java|kt|swift|c|cc|cpp|h|hpp|cs|php|vue|svelte|css|scss|less|html?|sql|lua|dart|zig)$/i, IconFileCodeLine],
-  [/\.(json|jsonc|json5)$/i, IconBracesLine],
-  [/(\.(ya?ml|toml|ini|conf|cfg|properties)|^\.env.*|^\.(git|npm|prettier|eslint|editor)[a-z]*rc?$|^\.gitignore$)$/i, IconFileSettingsLine],
-  [/\.(lock|lockb)$|^pnpm-lock\.yaml$/i, IconLockLine],
-  [/\.mdx?$/i, IconMarkdownLine],
-  [/\.(png|jpe?g|gif|svg|webp|ico|avif|bmp|tiff?)$/i, IconImageLine],
-  [/\.(sh|bash|zsh|fish|ps1|bat|cmd)$/i, IconTerminalBoxLine],
-  [/\.(zip|tar|gz|tgz|bz2|xz|7z|rar)$/i, IconFileZipLine],
-  [/\.pdf$/i, IconFilePdf2Line],
-  [/\.(txt|log|csv|tsv|rst)$/i, IconFileTextLine],
-];
-
-/** The tree icon for a file, by its name. */
-function fileIcon(name: string): IconComponent {
-  // Lock files first: `pnpm-lock.yaml` would otherwise read as config.
-  if (/\.(lock|lockb)$|^pnpm-lock\.yaml$/i.test(name)) return IconLockLine;
-  return FILE_ICONS.find(([pattern]) => pattern.test(name))?.[1] ?? IconFileLine;
-}
+import { fileIcon } from './fileIcons';
 
 type FileTreeEntry = FileSourceEntry & {
   children?: FileTreeEntry[];
@@ -72,19 +50,22 @@ type FileOperationDialog =
   | { kind: 'rename'; path: string }
   | { kind: 'delete'; path: string; isDirectory: boolean };
 
-export function FilesPane({ session, target, onTargetChange, remote, remoteBackendId, onRemoteRebind }: {
+/**
+ * Directory-only file browser for the Workbench `files` tab. Opening a file
+ * delegates to `onOpenFile`, which opens a dedicated preview tab (or isolated
+ * browser tab for HTML/SVG on desktop) in the Workbench sidebar.
+ */
+export function FilesPane({ session, remote, remoteBackendId, onRemoteRebind, onOpenFile }: {
   session: TodeXSession;
   /** Backend a remote binding's connection lives on. */
   remoteBackendId?: string;
-  target?: OpenPanelOptions;
-  onTargetChange?: (target: OpenPanelOptions) => void;
   /** Bind the pane to a remote SFTP/FTP connection instead of the workspace. */
   remote?: RemoteFilesBinding;
   onRemoteRebind?: (remote: RemoteFilesBinding) => void;
+  /** Open a file in its own Workbench preview tab. */
+  onOpenFile?: (path: string, remote?: RemoteFilesBinding) => void;
 }) {
   const t = useT();
-  const targetChangeRef = useRef(onTargetChange);
-  targetChangeRef.current = onTargetChange;
   // Remote tabs talk to the SSH view's backend; workspace files to the focused one.
   const filesBackendId = remote && remoteBackendId ? remoteBackendId : session.activeBackendConnectionId;
   const { serverUrl, deviceSecret, encryptionProtocol, encryptionPublicKey, transportVerified } = session.settingsForBackend(filesBackendId);
@@ -114,28 +95,10 @@ export function FilesPane({ session, target, onTargetChange, remote, remoteBacke
   const [expandedKeys, setExpandedKeys] = useState<Set<Key>>(new Set());
   // Directories whose listing is in flight (their placeholder row spins).
   const [loadingDirs, setLoadingDirs] = useState<Set<string>>(new Set());
-  // A narrow pane stacks the tree over the preview: side by side, the tree
-  // column shrank to icons only.
-  const splitRef = useRef<HTMLDivElement>(null);
-  const [stacked, setStacked] = useState(false);
-  useEffect(() => {
-    const node = splitRef.current;
-    if (!node) return;
-    const observer = new ResizeObserver(([entry]) => setStacked(entry.contentRect.width < 560));
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
-  const [file, setFile] = useState<PreviewFile | null>(null);
-  const [fileLoading, setFileLoading] = useState(false);
-  const fileRequestRef = useRef(0);
-  const fileDirtyRef = useRef(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [treeCollapsed, setTreeCollapsed] = useState(false);
-  const treePanelRef = useRef<PanelImperativeHandle>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
-  const appliedTargetRef = useRef<OpenPanelOptions | undefined>(undefined);
   const defaultPath = source.rootPath;
   const [currentPath, setCurrentPath] = useState(defaultPath);
   const [pathDraft, setPathDraft] = useState(defaultPath);
@@ -152,75 +115,6 @@ export function FilesPane({ session, target, onTargetChange, remote, remoteBacke
     if (!currentPath) return remote ? remote.label : 'workspace';
     return currentPath.split(/[/\\]/).filter(Boolean).pop() || currentPath;
   }, [currentPath, remote]);
-
-  const readFile = useCallback(async (path: string, sourceTarget?: OpenPanelOptions, force = false) => {
-    if (fileDirtyRef.current && path !== selected && !window.confirm(t('filePreview.discardChanges'))) return;
-    targetChangeRef.current?.(sourceTarget ?? { filePath: path });
-    const request = ++fileRequestRef.current;
-    setSelected(path);
-    setFile(null);
-    setFileLoading(true);
-    setError('');
-    try {
-      const next = await source.read(path, force ? { force: true } : undefined);
-      if (request === fileRequestRef.current) setFile(next);
-    } catch (reason) {
-      if (request === fileRequestRef.current) setError(reason instanceof Error ? reason.message : t('workbench.fileReadFailed'));
-    } finally {
-      if (request === fileRequestRef.current) setFileLoading(false);
-    }
-  }, [selected, source, t]);
-
-  const saveFile = useCallback(async (path: string, text: string, expectedText: string): Promise<WorkspaceFileSaveOutcome> => {
-    try {
-      const result = await source.save(path, text, expectedText);
-      if (!result?.saved) {
-        setError(t('workbench.fileSaveFailed'));
-        return 'failed';
-      }
-      setFile((current) => (current && current.path === path ? { ...current, text, sizeBytes: new TextEncoder().encode(text).length } : current));
-      return 'saved';
-    } catch (reason) {
-      if (isConflictError(reason)) return 'conflict';
-      setError(reason instanceof Error ? reason.message : t('workbench.fileSaveFailed'));
-      return 'failed';
-    }
-  }, [source, t]);
-
-  const reloadFile = useCallback(async (path: string): Promise<PreviewFile | null> => {
-    try {
-      const latest = await source.read(path, { force: true });
-      setFile((current) => (current && current.path === path ? latest : current));
-      return latest;
-    } catch {
-      return null;
-    }
-  }, [source]);
-
-  useEffect(() => () => { fileRequestRef.current += 1; }, []);
-
-  const addReferenceToChat = useCallback((selection: ReferenceSelection) => {
-    const conversationId = session.activeConversation?.id;
-    if (!conversationId || !file) {
-      toast.danger(t('workbench.pickConversation'));
-      return;
-    }
-    const baseName = file.name || file.path.split(/[\\/]/).pop() || file.path;
-    const base = selection.lineStart
-      ? `${baseName}:${selection.lineStart}${selection.lineEnd && selection.lineEnd !== selection.lineStart ? `-${selection.lineEnd}` : ''}`
-      : t('workbench.excerpt', { name: baseName });
-    const draft = session.chatDrafts[conversationId] ?? '';
-    const name = uniqueReferenceName(base, session.composerAttachments[conversationId] ?? [], draft);
-    session.setConversationAttachments(conversationId, (current) => [...current, {
-      id: attachmentId(), kind: 'reference', name, mimeType: 'text/plain',
-      sizeBytes: new TextEncoder().encode(selection.text).length, dataUrl: '',
-      textContent: selection.text, source: 'preview', path: file.path,
-      ...(selection.lineStart ? { lineStart: selection.lineStart, lineEnd: selection.lineEnd ?? selection.lineStart } : {}),
-    }]);
-    const token = referenceToken(name);
-    session.setConversationChatDraft(conversationId, (current) => current ? `${current}\n${token}` : token);
-    toast.success(t('workbench.referenceAdded', { name }));
-  }, [file, session]);
 
   const loadDirectory = useCallback(async (directory: string, quiet = false, force = false): Promise<boolean> => {
     setLoading(true);
@@ -242,27 +136,19 @@ export function FilesPane({ session, target, onTargetChange, remote, remoteBacke
         return next;
       });
     }
-  }, [currentPath, source]);
+  }, [currentPath, source, t]);
 
   useEffect(() => {
     setEntries([]);
     setSelected('');
     setFocused('');
-    setFile(null);
     setExpandedKeys(new Set());
-    appliedTargetRef.current = undefined;
-    fileRequestRef.current += 1;
-    setFileLoading(false);
     if (currentPath) void loadDirectory(currentPath);
   }, [currentPath, loadDirectory]);
 
   const handleNavigatePath = (path: string) => {
     const trimmed = path.trim();
     if (!trimmed) return;
-    if (fileDirtyRef.current && !window.confirm(t('filePreview.discardChanges'))) {
-      setPathDraft(currentPath);
-      return;
-    }
     setCurrentPath(trimmed);
   };
 
@@ -270,13 +156,16 @@ export function FilesPane({ session, target, onTargetChange, remote, remoteBacke
   const closeContextMenu = useCallback(() => setContextMenu(null), []);
   const canUseSystemShell = source.canUseSystemShell;
 
-  useEffect(() => {
-    if (!target?.filePath || target === appliedTargetRef.current) return;
-    appliedTargetRef.current = target;
-    void readFile(target.filePath, target, true);
-  }, [readFile, target]);
+  // File operations act on the focused tree entry (the last one clicked,
+  // directory or file); directories receive uploads and new folders.
+  const hasFileOperations = Boolean(source.upload || source.download || source.mkdir || source.rename || source.remove);
 
-  const handleAction = async (key: string) => {
+  const openPreview = useCallback((path: string) => {
+    setSelected(path);
+    onOpenFile?.(path, remote);
+  }, [onOpenFile, remote]);
+
+  const handleSelectEntry = async (key: string) => {
     const entry = findFileTreeEntry(entries, key);
     if (!entry) return;
     if (entry.kind === 'directory' || entry.children) {
@@ -284,25 +173,37 @@ export function FilesPane({ session, target, onTargetChange, remote, remoteBacke
       setExpandedKeys((current) => new Set([...current, entry.path]));
     } else if (entry.kind === 'symlink') {
       // A link may point at a directory or a file; listing tells them apart.
-      if (!(await loadDirectory(entry.path, true))) await readFile(entry.path);
+      if (!(await loadDirectory(entry.path, true)) && !hasFileOperations) {
+        openPreview(entry.path);
+      }
+    } else if (!hasFileOperations) {
+      openPreview(entry.path);
+    }
+  };
+
+  const handleActivateEntry = async (key: string) => {
+    const entry = findFileTreeEntry(entries, key);
+    if (!entry) return;
+    if (entry.kind === 'directory' || entry.children) {
+      if (!entry.children) await loadDirectory(entry.path);
+      setExpandedKeys((current) => new Set([...current, entry.path]));
+    } else if (entry.kind === 'symlink') {
+      if (!(await loadDirectory(entry.path, true))) openPreview(entry.path);
     } else {
-      await readFile(entry.path);
+      openPreview(entry.path);
     }
   };
 
   const openEntryContextMenu = (event: ReactMouseEvent, path: string) => {
     event.preventDefault();
     event.stopPropagation();
-    if (findFileTreeEntry(entries, path)) void handleAction(path);
-    else setSelected(path);
+    setSelected(path);
+    if (hasFileOperations) setFocused(path);
     // A container path no mapping covers does not exist on this machine.
     const hostPath = hostPathFor?.(path);
     if (hostPath) setContextMenu({ hostPath, x: event.clientX, y: event.clientY });
   };
 
-  // File operations act on the focused tree entry (the last one clicked,
-  // directory or file); directories receive uploads and new folders.
-  const hasFileOperations = Boolean(source.upload || source.download || source.mkdir || source.rename || source.remove);
   const focusedPath = focused || selected;
   const selectedEntry = focusedPath ? findFileTreeEntry(entries, focusedPath) : undefined;
   const selectedIsDirectory = focusedPath === currentPath || selectedEntry?.kind === 'directory' || Boolean(selectedEntry?.children);
@@ -358,7 +259,7 @@ export function FilesPane({ session, target, onTargetChange, remote, remoteBacke
       const parent = source.parentPath(current.path);
       await runOperation(t('ssh.files.rename'), async () => {
         await rename(current.path, source.joinPath(parent, name));
-        if (selected === current.path) { setSelected(''); setFile(null); }
+        if (selected === current.path) setSelected('');
         if (focused === current.path) setFocused('');
         await refreshDirectory(parent);
       });
@@ -367,7 +268,7 @@ export function FilesPane({ session, target, onTargetChange, remote, remoteBacke
       const parent = source.parentPath(current.path);
       await runOperation(t('ssh.files.delete'), async () => {
         await remove(current.path);
-        if (selected === current.path) { setSelected(''); setFile(null); }
+        if (selected === current.path) setSelected('');
         if (focused === current.path) setFocused('');
         await refreshDirectory(parent);
       });
@@ -428,6 +329,10 @@ export function FilesPane({ session, target, onTargetChange, remote, remoteBacke
         label={entry.name}
         // Dotfiles recede, as in most file managers.
         className={entry.name.startsWith('.') ? 'text-text-secondary' : undefined}
+        onClick={!directory && !hasFileOperations ? () => {
+          // Clicking an already-selected workspace file still opens its preview tab.
+          if (selected === entry.path) void handleActivateEntry(entry.path);
+        } : undefined}
         onContextMenu={canUseSystemShell ? (event) => openEntryContextMenu(event, entry.path) : undefined}
       >
         {directory ? directoryChildren(entry.path, entry.children) : null}
@@ -435,16 +340,10 @@ export function FilesPane({ session, target, onTargetChange, remote, remoteBacke
     );
   };
 
-  const toggleTree = () => {
-    if (treePanelRef.current?.isCollapsed()) treePanelRef.current.expand();
-    else treePanelRef.current?.collapse();
-  };
-
   const toolbarButton = (label: string, icon: IconComponent, onPress: () => void, isDisabled = false) => (
     <IconAction icon={icon} size="sm" aria-label={label} tooltip disabled={busy || isDisabled} onClick={onPress} />
   );
   const selectedRemovable = Boolean(selectedEntry);
-  // Sources with file operations highlight the operation target, others the previewed file.
   const treeSelection = hasFileOperations ? focusedPath : selected;
 
   return (
@@ -475,17 +374,15 @@ export function FilesPane({ session, target, onTargetChange, remote, remoteBacke
             onClick={() => currentPath && void loadDirectory(currentPath, false, true)}
             aria-label={t('workbench.refreshDir')}
           />
-          <ExpandableAction
-            icon={treeCollapsed ? IconArrowRightDoubleLine : IconArrowLeftDoubleLine}
-            label={treeCollapsed ? t('workbench.expandTree') : t('workbench.collapseTree')}
-            onClick={toggleTree}
-            aria-label={treeCollapsed ? t('workbench.showTree') : t('workbench.collapseTree')}
-          />
         </div>
       </div>
       {hasFileOperations ? (
         <div className="mb-3 flex items-center gap-1">
           {busy ? <Spinner size="sm" aria-label={t('ssh.files.working')} /> : null}
+          {toolbarButton(t('filePreview.openPreview'), IconEyeLine, () => {
+            if (!selectedEntry || selectedIsDirectory) return;
+            void handleActivateEntry(selectedEntry.path);
+          }, !selectedEntry || selectedIsDirectory)}
           {source.upload ? toolbarButton(t('ssh.files.upload'), IconUpload2Line, () => uploadInputRef.current?.click(), !currentPath) : null}
           {source.download ? toolbarButton(t('ssh.files.download'), IconDownload2Line, () => {
             const download = source.download;
@@ -520,81 +417,48 @@ export function FilesPane({ session, target, onTargetChange, remote, remoteBacke
           />
         </div>
       ) : null}
-      <div ref={splitRef} className="flex min-h-0 flex-1">
-      <Resizable
-        key={stacked ? 'stacked' : 'side'}
-        autoSaveId={stacked ? 'todex.files-pane.stacked' : 'todex.files-pane.v2'}
-        orientation={stacked ? 'vertical' : 'horizontal'}
-        className="min-h-0 flex-1"
-        onLayoutChange={() => setTreeCollapsed(Boolean(treePanelRef.current?.isCollapsed()))}
+      <ScrollArea
+        className="min-h-0 flex-1 overflow-hidden rounded-2xl border border-border-button-default bg-background-primary-default"
+        contentClassName="p-1.5"
       >
-        <Resizable.Panel
-          id="file-tree"
-          handleRef={treePanelRef}
-          defaultSize={stacked ? '45%' : '260px'}
-          minSize={stacked ? '120px' : '200px'}
-          maxSize={stacked ? '80%' : '60%'}
-          collapsedSize="0px"
-          collapsible
-          onCollapse={() => setTreeCollapsed(true)}
-          onExpand={() => setTreeCollapsed(false)}
-          className="min-h-0"
+        <TreeView
+          key={`${source.key}:${currentPath || 'empty'}`}
+          aria-label={remote ? t('ssh.files.treeLabel', { label: remote.label }) : t('workbench.workspaceFiles')}
+          size="sm"
+          className="rounded-none border-0 bg-transparent p-0"
+          selectedKeys={treeSelection ? new Set([treeSelection]) : new Set()}
+          expandedKeys={expandedKeys}
+          selectionMode="single"
+          selectionBehavior="replace"
+          onAction={(key) => { void handleActivateEntry(String(key)); }}
+          onSelectionChange={(keys: Selection) => {
+            const key = keys === 'all' ? '' : String([...keys][0] ?? '');
+            if (!key) return;
+            if (hasFileOperations) setFocused(key);
+            void handleSelectEntry(key);
+          }}
+          onExpandedChange={(keys) => {
+            // Expanding a directory that was never listed lists it.
+            for (const key of keys) {
+              if (expandedKeys.has(key)) continue;
+              const entry = findFileTreeEntry(entries, String(key));
+              if (entry?.kind === 'directory' && !entry.children) void loadDirectory(entry.path);
+            }
+            setExpandedKeys(keys);
+          }}
         >
-          <ScrollArea
-            className="h-full overflow-hidden rounded-2xl border border-border-button-default bg-background-primary-default"
-            contentClassName="p-1.5"
+          <TreeViewItem
+            key={currentPath || 'root'}
+            icon={IconFolder3Line}
+            expandedIcon={IconFolderOpenLine}
+            id={currentPath || 'root'}
+            label={rootName}
+            onContextMenu={canUseSystemShell && currentPath ? (event) => openEntryContextMenu(event, currentPath) : undefined}
           >
-            <TreeView
-              key={`${source.key}:${currentPath || 'empty'}`}
-              aria-label={remote ? t('ssh.files.treeLabel', { label: remote.label }) : t('workbench.workspaceFiles')}
-              size="sm"
-              className="rounded-none border-0 bg-transparent p-0"
-              selectedKeys={treeSelection ? new Set([treeSelection]) : new Set()}
-              expandedKeys={expandedKeys}
-              selectionMode="single"
-              selectionBehavior="replace"
-              onSelectionChange={(keys: Selection) => {
-                const key = keys === 'all' ? '' : String([...keys][0] ?? '');
-                if (!key) return;
-                if (hasFileOperations) setFocused(key);
-                void handleAction(key);
-              }}
-              onExpandedChange={(keys) => {
-                // Expanding a directory that was never listed lists it.
-                for (const key of keys) {
-                  if (expandedKeys.has(key)) continue;
-                  const entry = findFileTreeEntry(entries, String(key));
-                  if (entry?.kind === 'directory' && !entry.children) void loadDirectory(entry.path);
-                }
-                setExpandedKeys(keys);
-              }}
-            >
-              <TreeViewItem
-                key={currentPath || 'root'}
-                icon={IconFolder3Line}
-                expandedIcon={IconFolderOpenLine}
-                id={currentPath || 'root'}
-                label={rootName}
-                onContextMenu={canUseSystemShell && currentPath ? (event) => openEntryContextMenu(event, currentPath) : undefined}
-              >
-                {currentPath ? directoryChildren(currentPath, loadingDirs.has(currentPath) && entries.length === 0 ? undefined : entries) : null}
-              </TreeViewItem>
-            </TreeView>
-          </ScrollArea>
-        </Resizable.Panel>
-        <Resizable.Handle aria-label={t('workbench.resizeTree')} />
-        <Resizable.Panel defaultSize={stacked ? '55%' : '70%'} minSize={stacked ? '120px' : '240px'} className="min-h-0">
-          <ScrollArea
-            surface="secondary"
-            className="h-full overflow-hidden rounded-2xl bg-background-secondary-default"
-            contentClassName="p-3"
-          >
-            <p className="mb-2 truncate text-caption-1-regular text-text-tertiary">{selected || t('workbench.selectFile')}</p>
-            {fileLoading ? <Spinner size="sm" aria-label={t('workbench.readingFile')} /> : error ? null : <WorkspaceFilePreview file={file} onAddReference={source.canAddReference ? addReferenceToChat : undefined} onSaveFile={saveFile} onReloadFile={reloadFile} onDirtyChange={(dirty) => { fileDirtyRef.current = dirty; }} />}
-          </ScrollArea>
-        </Resizable.Panel>
-      </Resizable>
-      </div>
+            {currentPath ? directoryChildren(currentPath, loadingDirs.has(currentPath) && entries.length === 0 ? undefined : entries) : null}
+          </TreeViewItem>
+        </TreeView>
+      </ScrollArea>
       <FileSystemContextMenu target={contextMenu} onClose={closeContextMenu} />
       <Modal
         isOpen={operation?.kind === 'mkdir' || operation?.kind === 'rename'}

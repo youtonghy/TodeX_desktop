@@ -22,7 +22,8 @@ export function previewPartition(serverUrl: string | null): string {
 const INSPECT_WORLD = 'todex-inspect';
 const INSPECT_BINDING = '__todexInspect';
 
-export type PreviewTarget = { url: string } | { html: string };
+export type PreviewTarget = { url: string } | { html: string } | { svgDataUrl: string };
+const SAFE_SVG_DATA_URL_RE = /^data:image\/svg\+xml;base64,[A-Za-z0-9+/]+=*$/;
 export type PreviewState = { key: string; url: string; title: string; loading: boolean; canGoBack: boolean; error?: string };
 export type PickedElement = { key: string; tag: string; id: string; text: string };
 export type InspectColors = { hover: string; selected: string };
@@ -114,8 +115,13 @@ export class PreviewViews {
 
   async open(key: string, target: PreviewTarget): Promise<void> {
     if ('url' in target && !isLoopbackUrl(target.url)) throw new Error('only local addresses can be previewed');
+    if ('svgDataUrl' in target && !SAFE_SVG_DATA_URL_RE.test(target.svgDataUrl)) throw new Error('invalid SVG preview payload');
     const preview = this.previews.get(key) ?? this.create(key);
-    const url = 'url' in target ? target.url : `data:text/html;charset=utf-8,${encodeURIComponent(target.html)}`;
+    const url = 'url' in target
+      ? target.url
+      : 'svgDataUrl' in target
+        ? target.svgDataUrl
+        : `data:text/html;charset=utf-8,${encodeURIComponent(target.html)}`;
     try {
       await preview.view.webContents.loadURL(url);
     } catch (error) {
@@ -223,9 +229,17 @@ export class PreviewViews {
     const view = new WebContentsView({ webPreferences: { partition: this.partition(), sandbox: true, contextIsolation: true, nodeIntegration: false } });
     const preview: Preview = { view, inspect: null, listening: false };
     const contents = view.webContents;
-    const allowed = (url: string) => isLoopbackUrl(url) || url.startsWith('data:text/html') || url === 'about:blank';
+    const allowed = (url: string) => (
+      isLoopbackUrl(url)
+      || url.startsWith('data:text/html')
+      || url.startsWith('data:image/svg+xml;base64,')
+      || url === 'about:blank'
+    );
     contents.on('will-navigate', (event, url) => {
       if (!allowed(url)) event.preventDefault();
+    });
+    contents.on('will-frame-navigate', (details) => {
+      if (!details.isMainFrame && !allowed(details.url)) details.preventDefault();
     });
     contents.on('will-redirect', (event) => {
       if (event.isMainFrame && !allowed(event.url)) event.preventDefault();

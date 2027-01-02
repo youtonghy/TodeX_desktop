@@ -3,6 +3,7 @@ import { prepareWorkspaceSyncPayload } from '@todex/protocol/todex';
 import { isLoopbackUrl } from '@todex/protocol/mobileParity';
 import type { BackendDeployment } from '@todex/protocol/pathMapping';
 import { platform } from '../../platform';
+import { isBrowserPreviewFile } from '../../lib/filePreviewPolicy';
 import { t } from '../../i18n';
 import { backendFetch, readBackendError, type BackendTransportProfile } from '../connection/connectionHelpers';
 import { stringFromUnknown, type ConversationRecord } from '../conversation/conversationHelpers';
@@ -180,7 +181,11 @@ export function workspaceLinkTarget(href: string | undefined, workspacePath: str
       // Agents (agy) link files by absolute URL, also in sibling repositories;
       // the backend decides which roots it reads.
       const filePath = fileUrlPath(parsed);
-      return filePath ? { kind: 'file', filePath } : null;
+      if (!filePath) return null;
+      if (platform.preview && isBrowserPreviewFile(filePath)) {
+        return { kind: 'browser-file', filePath };
+      }
+      return { kind: 'file', filePath };
     }
     return null;
   } catch {
@@ -198,8 +203,7 @@ export function workspaceLinkTarget(href: string | undefined, workspacePath: str
   const root = normalizeWorkspacePath(workspacePath).replace(/\/$/, '');
   const candidate = normalizeWorkspacePath(decodedPath.startsWith('/') ? decodedPath : `${root}/${decodedPath}`);
   if (candidate !== root && !candidate.startsWith(`${root}/`)) return null;
-  const extension = candidate.split('/').pop()?.split('.').pop()?.toLowerCase() || '';
-  if (extension === 'html' || extension === 'htm' || extension === 'xhtml' || extension === 'svg') {
+  if (platform.preview && isBrowserPreviewFile(candidate)) {
     return { kind: 'browser-file', filePath: candidate };
   }
   return { kind: 'file', filePath: candidate };
